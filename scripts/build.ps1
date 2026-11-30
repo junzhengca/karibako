@@ -12,7 +12,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (!$Go) {
     $Go = Join-Path $root '.tools/go/bin/go.exe'
-    if (!(Test-Path -LiteralPath $Go)) { $Go = (Get-Command go.exe -CommandType Application).Source }
+    if (!(Test-Path -LiteralPath $Go)) {
+        $Go = (Get-Command go.exe -CommandType Application | Select-Object -First 1).Source
+    }
 }
 $Go = (Get-Item -LiteralPath $Go).FullName
 if ($ApkSource) { $ApkSource = (Get-Item -LiteralPath $ApkSource).FullName }
