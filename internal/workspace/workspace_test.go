@@ -1,0 +1,194 @@
+package workspace
+
+import (
+	"archive/tar"
+	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgSign=false", "-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %s (%v)", args, out, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// Substitute isolated local directories for the two guest paths. Git for
+// Windows includes the same shell, tar and Git plumbing used by these tests.
+func guest(t *testing.T) (Remote, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	dir, artifacts := filepath.Join(root, "workspace"), filepath.Join(root, "artifacts")
+	for _, d := range []string{dir, artifacts} {
+		if err := os.Mkdir(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return func(argv []string, in io.Reader, out, stderr io.Writer) error {
+		args := make([]string, len(argv))
+		for i, a := range argv {
+			args[i] = strings.NewReplacer("/workspace", filepath.ToSlash(dir), "/artifacts", filepath.ToSlash(artifacts)).Replace(a)
+		}
+		if args[0] == "sh" && runtime.GOOS == "windows" {
+			p, err := exec.LookPath("git")
+			if err != nil {
+				return err
+			}
+			args[0] = filepath.Join(filepath.Dir(filepath.Dir(p)), "bin", "sh.exe")
+		}
+		c := exec.Command(args[0], args[1:]...)
+		c.Dir = root
+		c.Stdin, c.Stdout, c.Stderr = in, out, stderr
+		c.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+		return c.Run()
+	}, dir, artifacts
+}
+
+func write(t *testing.T, dir, name, value string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCommittedRefRoundTripAndRecovery(t *testing.T) {
+	run, dir, artifacts := guest(t)
+	src, state := t.TempDir(), t.TempDir()
+	git(t, src, "init", "-b", "main")
+	write(t, src, "hello", "original\n")
+	git(t, src, "add", "hello")
+	git(t, src, "commit", "-m", "first")
+	first := git(t, src, "rev-parse", "HEAD")
+	git(t, src, "tag", "requested")
+	write(t, src, "hello", "later host version\n")
+	git(t, src, "commit", "-am", "second")
+	write(t, src, "secret", "untracked")
+	head, err := Import(run, src, "requested")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head != first || git(t, dir, "show", "HEAD:hello") != "original" {
+		t.Fatal("requested commit was not imported")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "secret")); !os.IsNotExist(err) {
+		t.Fatal("import exposed untracked file")
+	}
+	dirty := func(want bool) {
+		t.Helper()
+		got, err := Dirty(run, state, "box", head)
+		if err != nil || got != want {
+			t.Fatalf("dirty=%v, want %v, err=%v", got, want, err)
+		}
+	}
+	dirty(false)
+	write(t, dir, "hello", "guest version\n")
+	dirty(true)
+	git(t, dir, "commit", "-am", "guest commit")
+	commit := git(t, dir, "rev-parse", "HEAD")
+	dirty(true)
+	write(t, artifacts, "report.txt", "first")
+	if err := Export(run, state, "box"); err != nil {
+		t.Fatal(err)
+	}
+	dirty(false)
+	if got := git(t, filepath.Join(state, "staging.git"), "rev-parse", "refs/heads/box"); got != commit {
+		t.Fatalf("staged %s, want %s", got, commit)
+	}
+	write(t, artifacts, "report.txt", "second")
+	dirty(true)
+	if err := Export(run, state, "box"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Export(run, state, "box"); err != nil {
+		t.Fatal(err)
+	}
+	dirty(false)
+	matches, err := filepath.Glob(filepath.Join(state, "exports", "box", "*", "artifacts", "report.txt"))
+	if err != nil || len(matches) != 2 {
+		t.Fatalf("expected two durable exports, got %v (%v)", matches, err)
+	}
+	values := map[string]bool{}
+	for _, p := range matches {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		values[string(b)] = true
+	}
+	if !values["first"] || !values["second"] {
+		t.Fatal(values)
+	}
+	write(t, dir, "uncommitted", "not exported")
+	dirty(true)
+}
+
+func TestSnapshotCopiesDirtyBytesWithoutGitMetadata(t *testing.T) {
+	run, dir, _ := guest(t)
+	src := t.TempDir()
+	git(t, src, "init")
+	write(t, src, "file", "working bytes")
+	head, err := Snapshot(run, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, dir, "show", head+":file"); got != "working bytes" {
+		t.Fatal(got)
+	}
+	if got := git(t, dir, "ls-tree", "--name-only", head); got != "file" {
+		t.Fatal(got)
+	}
+}
+
+func TestRejectUnsafeArtifacts(t *testing.T) {
+	run, _, _ := guest(t)
+	if _, err := Import(run, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		entries []tar.Header
+	}{
+		{"escape", []tar.Header{{Name: "../escape"}}},
+		{"collision", []tar.Header{{Name: "REPORT/file"}, {Name: "report/other"}}},
+		{"device", []tar.Header{{Name: "nul.txt"}}},
+		{"alias", []tar.Header{{Name: "GIT~1/config"}}},
+		{"symlink", []tar.Header{{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "/tmp"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b bytes.Buffer
+			tw := tar.NewWriter(&b)
+			for _, h := range tc.entries {
+				if err := tw.WriteHeader(&h); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			remote := func(a []string, in io.Reader, out, stderr io.Writer) error {
+				if strings.Contains(strings.Join(a, " "), "/artifacts") {
+					_, err := io.Copy(out, bytes.NewReader(b.Bytes()))
+					return err
+				}
+				return run(a, in, out, stderr)
+			}
+			state := t.TempDir()
+			if err := Export(remote, state, "box"); err == nil {
+				t.Fatal("accepted unsafe guest archive")
+			}
+			files, _ := filepath.Glob(filepath.Join(state, "exports", "box", "*", "receipt.json"))
+			if len(files) > 0 {
+				t.Fatal("published failed export")
+			}
+		})
+	}
+}

@@ -1,0 +1,320 @@
+package workspace
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var instanceName = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,31}$")
+
+type receipt struct {
+	Head      string            `json:"head"`
+	Refs      map[string]string `json:"refs"`
+	Artifacts string            `json:"artifacts_sha256"`
+}
+
+func observe(run Remote) (receipt, error) {
+	h, err := head(run)
+	if err != nil {
+		return receipt{}, err
+	}
+	list, err := query(run, "git", "--no-replace-objects", "-C", "/workspace", "for-each-ref", "--format=%(objectname) %(refname)")
+	if err != nil {
+		return receipt{}, err
+	}
+	r := receipt{Head: h, Refs: map[string]string{}}
+	if list != "" {
+		for line := range strings.SplitSeq(list, "\n") {
+			o, n, ok := strings.Cut(strings.TrimSuffix(line, "\r"), " ")
+			if !ok || !oid.MatchString(o) || !strings.HasPrefix(n, "refs/") || len(n) > 1024 || !utf8Ref(n) || len(r.Refs) >= maxEntries {
+				return receipt{}, errors.New("invalid or oversized guest ref list")
+			}
+			if _, exists := r.Refs[n]; exists {
+				return receipt{}, errors.New("duplicate guest ref")
+			}
+			r.Refs[n] = o
+		}
+	}
+	return r, nil
+}
+func utf8Ref(n string) bool {
+	// JSON replaces invalid UTF-8, which could alias two distinct ref names.
+	return strings.ToValidUTF8(n, "") == n && strings.IndexFunc(n, func(r rune) bool { return r <= 32 || r == 127 }) < 0
+}
+func (r receipt) format() (string, []byte, error) {
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return "", nil, err
+	}
+	b = append(b, '\n')
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), b, nil
+}
+func (r receipt) tips() []string {
+	tips := []string{r.Head}
+	for _, v := range r.Refs {
+		tips = append(tips, v)
+	}
+	slices.Sort(tips)
+	return slices.Compact(tips)
+}
+func storageOK(dir, name string) error {
+	if !instanceName.MatchString(name) || !component(name) {
+		return errors.New("invalid instance name")
+	}
+	i, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if i.Mode().Type() != os.ModeDir {
+		return errors.New("state root must be an ordinary directory")
+	}
+	return nil
+}
+func bareDir(root string) (string, error) {
+	p := filepath.Join(root, "staging.git")
+	if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+		tmp, err := os.MkdirTemp(root, ".staging-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(tmp)
+		if err := hostGit(tmp, []string{"init", "-q", "--bare", "--template="}, nil, io.Discard); err != nil {
+			return "", err
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			if _, stat := os.Lstat(p); stat != nil {
+				return "", err
+			}
+		}
+	}
+	info, err := os.Lstat(p)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode().Type() != os.ModeDir {
+		return "", errors.New("unsafe staging repository")
+	}
+	bare, err := hostQuery(p, "rev-parse", "--is-bare-repository")
+	if err != nil {
+		return "", err
+	}
+	if bare != "true" {
+		return "", errors.New("staging repository must be bare")
+	}
+	return p, nil
+}
+
+func stageCommits(run Remote, stage string, r receipt) error {
+	f, err := os.CreateTemp("", "karibako-pack-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	lines := strings.Join(r.tips(), "\n") + "\n"
+	if err := execute(run, []string{"git", "--no-replace-objects", "-C", "/workspace", "pack-objects", "--revs", "--stdout"}, strings.NewReader(lines), &quota{f, maxTransfer}); err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		return err
+	}
+	if err := checkPack(f); err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		return err
+	}
+	return hostGit(stage, []string{"index-pack", "--strict", "--threads=1", "--max-input-size=268435456", "--stdin"}, f, io.Discard)
+}
+func pinRefs(stage, name, id string, r receipt) error {
+	var tx strings.Builder
+	for _, o := range r.tips() {
+		fmt.Fprintf(&tx, "update refs/karibako/exports/%s/%s/%s %s\n", name, id, o, o)
+	}
+	fmt.Fprintf(&tx, "update refs/heads/%s %s\n", name, r.Head)
+	return hostGit(stage, []string{"update-ref", "--stdin"}, strings.NewReader(tx.String()), io.Discard)
+}
+func writeReceipt(dir string, data []byte) error {
+	f, err := os.OpenFile(filepath.Join(dir, "receipt.json"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
+}
+func verifyFiles(dir string, data []byte, want string) error {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if fi.Mode().Type() != os.ModeDir {
+		return errors.New("invalid export directory")
+	}
+	p := filepath.Join(dir, "receipt.json")
+	fi, err = os.Lstat(p)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() != int64(len(data)) {
+		return errors.New("invalid export receipt")
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(b, data) {
+		return errors.New("export receipt mismatch")
+	}
+	t, err := snapshotTree(filepath.Join(dir, "artifacts"), io.Discard)
+	if err != nil {
+		return err
+	}
+	if t.digest() != want {
+		return errors.New("saved artifacts differ from receipt")
+	}
+	return nil
+}
+
+// Export writes an immutable artifact generation and pins every guest ref tip
+// under refs/karibako/exports/<name>/<generation>/<object>. refs/heads/<name>
+// is the latest successfully staged HEAD. receipt.json records the ref names.
+func Export(run Remote, stateDir, name string) error {
+	if err := storageOK(stateDir, name); err != nil {
+		return err
+	}
+	parent, err := subdir(stateDir, "exports")
+	if err != nil {
+		return err
+	}
+	parent, err = subdir(parent, name)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(parent, ".pending-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	dir, err := subdir(tmp, "artifacts")
+	if err != nil {
+		return err
+	}
+	r, err := observe(run)
+	if err != nil {
+		return err
+	}
+	t, err := guestTree(run, dir)
+	if err != nil {
+		return err
+	}
+	r.Artifacts = t.digest()
+	id, data, err := r.format()
+	if err != nil {
+		return err
+	}
+	final := filepath.Join(parent, id)
+	exists := false
+	if _, err := os.Lstat(final); err == nil {
+		if err := verifyFiles(final, data, r.Artifacts); err != nil {
+			return err
+		}
+		exists = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	stage, err := bareDir(stateDir)
+	if err != nil {
+		return err
+	}
+	if err := stageCommits(run, stage, r); err != nil {
+		return err
+	}
+	if err := writeReceipt(tmp, data); err != nil {
+		return err
+	}
+	if err := pinRefs(stage, name, id, r); err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		// A simultaneous export may have published the same generation.
+		if check := verifyFiles(final, data, r.Artifacts); check != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Dirty fails closed if the tree, refs, artifacts or saved receipt cannot be
+// inspected. Callers must preserve the VM on either a dirty result or an error.
+func Dirty(run Remote, stateDir, name, initialHEAD string) (bool, error) {
+	if err := storageOK(stateDir, name); err != nil {
+		return true, err
+	}
+	status, err := query(run, "git", "--no-replace-objects", "-C", "/workspace", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--ignore-submodules=none")
+	if err != nil || status != "" {
+		return true, err
+	}
+	r, err := observe(run)
+	if err != nil {
+		return true, err
+	}
+	t, err := guestTree(run, "")
+	if err != nil {
+		return true, err
+	}
+	if len(t) == 0 && r.Head == initialHEAD && len(r.Refs) == 1 && r.Refs["refs/heads/work"] == initialHEAD {
+		return false, nil
+	}
+	r.Artifacts = t.digest()
+	id, data, err := r.format()
+	if err != nil {
+		return true, err
+	}
+	p := stateDir
+	for _, part := range []string{"exports", name, id} {
+		p = filepath.Join(p, part)
+		fi, err := os.Lstat(p)
+		if errors.Is(err, os.ErrNotExist) {
+			return true, nil
+		}
+		if err != nil {
+			return true, err
+		}
+		if fi.Mode().Type() != os.ModeDir {
+			return true, errors.New("unsafe export path")
+		}
+	}
+	if err := verifyFiles(p, data, r.Artifacts); err != nil {
+		return true, err
+	}
+	stage := filepath.Join(stateDir, "staging.git")
+	fi, err := os.Lstat(stage)
+	if err != nil {
+		return true, err
+	}
+	if fi.Mode().Type() != os.ModeDir {
+		return true, errors.New("unsafe staging repository")
+	}
+	refs, err := hostQuery(stage, "for-each-ref", "--format=%(objectname)", "refs/karibako/exports/"+name+"/"+id+"/")
+	if err != nil {
+		return true, err
+	}
+	return refs != strings.Join(r.tips(), "\n"), nil
+}

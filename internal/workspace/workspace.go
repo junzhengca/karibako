@@ -1,0 +1,189 @@
+// Package workspace transfers committed work and artifacts across the VM boundary.
+package workspace
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// Remote executes argv as the agent inside the guest, preserving binary streams.
+type Remote func(argv []string, stdin io.Reader, stdout, stderr io.Writer) error
+
+const (
+	maxTransfer = 256 << 20
+	maxExpanded = 512 << 20
+	maxEntries  = 10000
+)
+
+var oid = regexp.MustCompile("^[0-9a-f]{40}$")
+
+type quota struct {
+	w    io.Writer
+	left int64
+}
+
+func (q *quota) Write(p []byte) (int, error) {
+	if int64(len(p)) > q.left {
+		return 0, errors.New("workspace transfer exceeds size limit")
+	}
+	n, err := q.w.Write(p)
+	q.left -= int64(n)
+	return n, err
+}
+
+// Keep only a bounded diagnostic even when a guest writes indefinitely to stderr.
+type diagnostic struct{ bytes.Buffer }
+
+func (d *diagnostic) Write(p []byte) (int, error) {
+	n := len(p)
+	if left := 4096 - d.Len(); left > 0 {
+		d.Buffer.Write(p[:min(left, n)])
+	}
+	return n, nil
+}
+func execute(run Remote, args []string, in io.Reader, out io.Writer) error {
+	var d diagnostic
+	if err := run(args, in, out, &d); err != nil {
+		return fmt.Errorf("%s: %w (%q)", args[0], err, d.String())
+	}
+	return nil
+}
+
+func query(run Remote, args ...string) (string, error) {
+	var out bytes.Buffer
+	err := execute(run, args, nil, &quota{&out, 1 << 20})
+	return strings.TrimSpace(out.String()), err
+}
+
+func hostGit(dir string, args []string, in io.Reader, out io.Writer) error {
+	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-C", dir}, args...)...)
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(e), "GIT_") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0")
+	var d diagnostic
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, &d
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git %s: %w (%q)", args[0], err, d.String())
+	}
+	return nil
+}
+func hostQuery(dir string, args ...string) (string, error) {
+	var out bytes.Buffer
+	err := hostGit(dir, args, nil, &quota{&out, 1 << 20})
+	return strings.TrimSpace(out.String()), err
+}
+
+const prepare = `set -eu
+cd /workspace
+test -z "$(ls -A .)" || { echo 'workspace already contains files' >&2; exit 1; }
+git init -q -b work --template= .
+git config user.name 'Karibako Agent'
+git config user.email 'agent@karibako.local'
+`
+
+func head(run Remote) (string, error) {
+	h, err := query(run, "git", "--no-replace-objects", "-C", "/workspace", "rev-parse", "--verify", "HEAD^{commit}")
+	if err == nil && !oid.MatchString(h) {
+		err = errors.New("expected a SHA-1 commit from the guest")
+	}
+	return h, err
+}
+
+// Import copies the history reachable from ref into an empty /workspace.
+// An empty repo argument requests a new repository with an initial empty commit.
+func Import(run Remote, repo, ref string) (string, error) {
+	if repo == "" {
+		if ref != "" {
+			return "", errors.New("ref requires a source repository")
+		}
+		if err := execute(run, []string{"sh", "-c", prepare + "git commit -q --allow-empty -m 'Initialize workspace'"}, nil, io.Discard); err != nil {
+			return "", err
+		}
+		return head(run)
+	}
+	if ref == "" {
+		ref = "HEAD"
+	}
+	h, err := hostQuery(repo, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	if !oid.MatchString(h) {
+		return "", errors.New("only SHA-1 Git repositories are supported")
+	}
+	objects, err := hostQuery(repo, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+	if err != nil {
+		return "", err
+	}
+	if strings.ContainsAny(objects, "\n\r") || !filepath.IsAbs(objects) {
+		return "", errors.New("invalid Git object directory")
+	}
+	// Pack from a fresh repository to keep source config, hooks and filters
+	// out of the host transfer process. No working tree is read.
+	tmp, err := os.MkdirTemp("", "karibako-import-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	if err := hostGit(tmp, []string{"init", "-q", "--bare", "--template="}, nil, io.Discard); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "objects", "info", "alternates"), []byte(filepath.ToSlash(objects)+"\n"), 0600); err != nil {
+		return "", err
+	}
+	pack, err := os.CreateTemp(tmp, "pack-")
+	if err != nil {
+		return "", err
+	}
+	defer pack.Close()
+	if err := hostGit(tmp, []string{"pack-objects", "--revs", "--stdout"}, strings.NewReader(h+"\n"), &quota{pack, maxTransfer}); err != nil {
+		return "", err
+	}
+	if _, err := pack.Seek(0, 0); err != nil {
+		return "", err
+	}
+	args := []string{"sh", "-c", prepare + `git index-pack --stdin --strict >/dev/null
+git -c core.hooksPath=/dev/null reset -q --hard "$1"`, "import", h}
+	if err := execute(run, args, pack, io.Discard); err != nil {
+		return "", err
+	}
+	got, err := head(run)
+	if err == nil && got != h {
+		err = errors.New("guest imported a different commit")
+	}
+	return got, err
+}
+
+// Snapshot explicitly copies the current directory contents, including ignored
+// and untracked files. Nested Git metadata is omitted. Links are rejected.
+func Snapshot(run Remote, dir string) (string, error) {
+	f, err := os.CreateTemp("", "karibako-snapshot-")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, err := snapshotTree(dir, &quota{f, maxTransfer}); err != nil {
+		return "", err
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		return "", err
+	}
+	script := prepare + `tar -xf -
+git add -f -- .
+git commit -q --allow-empty -m 'Import workspace snapshot'`
+	if err := execute(run, []string{"sh", "-c", script}, f, io.Discard); err != nil {
+		return "", err
+	}
+	return head(run)
+}

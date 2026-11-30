@@ -1,0 +1,293 @@
+package workspace
+
+import (
+	"archive/tar"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+var windowsDevice = regexp.MustCompile("^(CON|PRN|AUX|NUL|CLOCK\\$|CONIN\\$|CONOUT\\$|(COM|LPT)[0-9¹²³])$")
+var shortAlias = regexp.MustCompile("~[0-9]")
+
+func component(s string) bool {
+	if s == "" || len(s) > 240 || !utf8.ValidString(s) || strings.ContainsAny(s, "<>:\"/\\|?*") || strings.HasSuffix(s, ".") || strings.HasSuffix(s, " ") || strings.EqualFold(s, ".git") || shortAlias.MatchString(s) {
+		return false
+	}
+	base, _, _ := strings.Cut(s, ".")
+	return !windowsDevice.MatchString(strings.ToUpper(strings.TrimRight(base, " "))) && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
+type entry struct {
+	name                string
+	directory, explicit bool
+	sum                 [32]byte
+}
+type tree map[string]*entry
+
+func (t tree) add(name string, dir bool) (*entry, error) {
+	if len(name) > 1024 {
+		return nil, errors.New("path too long")
+	}
+	parts := strings.Split(name, "/")
+	var e *entry
+	for i, p := range parts {
+		if !component(p) {
+			return nil, fmt.Errorf("unsafe path component %q", p)
+		}
+		n := strings.Join(parts[:i+1], "/")
+		k := strings.ToUpper(n)
+		last := i == len(parts)-1
+		isDir := !last || dir
+		e = t[k]
+		if e == nil {
+			if len(t) >= maxEntries {
+				return nil, errors.New("too many files")
+			}
+			e = &entry{name: n, directory: isDir}
+			t[k] = e
+		} else if e.name != n || e.directory != isDir || (last && e.explicit) {
+			return nil, fmt.Errorf("conflicting path %q", n)
+		}
+		if last {
+			e.explicit = true
+		}
+	}
+	return e, nil
+}
+func (t tree) digest() string {
+	keys := make([]string, 0, len(t))
+	for k := range t {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	h := sha256.New()
+	for _, k := range keys {
+		e := t[k]
+		fmt.Fprintf(h, "%s%c%t%c%x\n", e.name, 0, e.directory, 0, e.sum)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// snapshotTree reads ordinary files only and never follows a directory link.
+// os.Root also bounds a file open if a host entry is renamed during the walk.
+func snapshotTree(dir string, out io.Writer) (tree, error) {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeType != os.ModeDir {
+		return nil, errors.New("snapshot root must be an ordinary directory")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	t := tree{}
+	tw := tar.NewWriter(out)
+	var size int64
+	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if name == "." {
+			return nil
+		}
+		if strings.EqualFold(d.Name(), ".git") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() && info.Mode().Type() != fs.ModeDir {
+			return fmt.Errorf("unsupported file %q (%s)", name, info.Mode().Type())
+		}
+		e, err := t.add(name, info.IsDir())
+		if err != nil {
+			return err
+		}
+		h := tar.Header{Name: name, Mode: 0644}
+		if info.IsDir() {
+			h.Typeflag = tar.TypeDir
+			h.Mode = 0755
+			return tw.WriteHeader(&h)
+		}
+		h.Typeflag = tar.TypeReg
+		h.Size = info.Size()
+		if info.Mode()&0111 != 0 {
+			h.Mode = 0755
+		}
+		if h.Size > maxExpanded-size {
+			return errors.New("snapshot exceeds size limit")
+		}
+		size += h.Size
+		if err := tw.WriteHeader(&h); err != nil {
+			return err
+		}
+		f, err := root.Open(filepath.FromSlash(name))
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		opened, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(opened, info) {
+			return fmt.Errorf("file changed while reading %q", name)
+		}
+		digest := sha256.New()
+		if _, err := io.CopyN(io.MultiWriter(tw, digest), f, h.Size); err != nil {
+			return err
+		}
+		copy(e.sum[:], digest.Sum(nil))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return t, tw.Close()
+}
+
+const artifactScript = `set -eu
+cd /artifacts
+test -z "$(find . ! -type d ! -type f -print | head -c 1)" || { echo 'artifacts must be ordinary files or directories' >&2; exit 1; }
+exec tar -cf - .`
+
+// guestTree processes the very same archive for export and destroy checks.
+// A missing output directory means hash only. Stage to a bounded seekable file
+// first so even a misbehaving guest cannot leave an unread pipe or exhaust RAM.
+func guestTree(run Remote, dest string) (tree, error) {
+	f, err := os.CreateTemp("", "karibako-artifacts-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if err := execute(run, []string{"sh", "-c", artifactScript}, nil, &quota{f, maxTransfer}); err != nil {
+		return nil, err
+	}
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil, err
+	}
+	if size < 1024 {
+		return nil, errors.New("incomplete artifacts archive")
+	}
+	// archive/tar accepts a missing end marker; require it for this protocol.
+	var end [1024]byte
+	if _, err := f.ReadAt(end[:], size-1024); err != nil {
+		return nil, err
+	}
+	if end != [1024]byte{} {
+		return nil, errors.New("incomplete tar end marker")
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		return nil, err
+	}
+	return unpackArtifacts(f, dest)
+}
+func unpackArtifacts(r io.Reader, dest string) (tree, error) {
+	tr := tar.NewReader(r)
+	t := tree{}
+	var total int64
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		dir := h.Typeflag == tar.TypeDir
+		if !dir && h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
+			return nil, fmt.Errorf("unsupported artifact type for %q", h.Name)
+		}
+		name := strings.TrimPrefix(h.Name, "./")
+		if dir {
+			name = strings.TrimSuffix(name, "/")
+			if (name == "" || name == ".") && (h.Name == "." || h.Name == "./") {
+				continue
+			}
+		}
+		e, err := t.add(name, dir)
+		if err != nil {
+			return nil, err
+		}
+		if h.Size > maxExpanded-total {
+			return nil, errors.New("artifacts exceed size limit")
+		}
+		total += h.Size
+		var target string
+		if dest != "" {
+			target = filepath.Join(dest, filepath.FromSlash(name))
+			parent := filepath.Dir(target)
+			if dir {
+				parent = target
+			}
+			if err := os.MkdirAll(parent, 0700); err != nil {
+				return nil, err
+			}
+		}
+		if dir {
+			continue
+		}
+		hash := sha256.New()
+		if err := copyArtifact(target, h.Size, hash, tr); err != nil {
+			return nil, err
+		}
+		copy(e.sum[:], hash.Sum(nil))
+	}
+	return t, nil
+}
+func copyArtifact(target string, size int64, hash io.Writer, r io.Reader) error {
+	if target == "" {
+		_, err := io.CopyN(hash, r, size)
+		return err
+	}
+	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = io.CopyN(io.MultiWriter(f, hash), r, size)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
+}
+
+// Safe top-level directories are created one component at a time beneath the
+// user's private state root. Reject an existing link or non-directory.
+func subdir(parent, name string) (string, error) {
+	if !component(name) || path.Base(name) != name {
+		return "", errors.New("invalid storage directory")
+	}
+	p := filepath.Join(parent, name)
+	if err := os.Mkdir(p, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return "", err
+	}
+	if fi.Mode().Type() != os.ModeDir {
+		return "", fmt.Errorf("unsafe storage directory %q", p)
+	}
+	return p, nil
+}
