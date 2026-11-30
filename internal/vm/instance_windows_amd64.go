@@ -1,0 +1,254 @@
+package vm
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/junzhengca/karibako/internal/seed"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/sys/windows"
+)
+
+// Prepare publishes the complete disk and seed together. A failed preparation has no public instance name.
+func (s Store) Prepare(name, base, bridge string, cpus, mem, diskGiB int) (Spec, error) {
+	var sp Spec
+	dir, err := s.Dir(name)
+	if err != nil {
+		return sp, err
+	}
+	if cpus < 1 || cpus > 32 || mem < 512 || mem > 65536 || diskGiB < 2 || diskGiB > 128 {
+		return sp, errors.New("require 1–32 CPUs, 512–65536 MiB RAM, and 2–128 GiB disk")
+	}
+	if _, err = os.Stat(dir); err == nil {
+		return sp, fmt.Errorf("sandbox %s already exists", name)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return sp, err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), ".prepare-")
+	if err != nil {
+		return sp, err
+	}
+	defer os.RemoveAll(tmp)
+	img, err := tool("qemu-img")
+	if err != nil {
+		return sp, err
+	}
+	out, err := exec.Command(img, "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, filepath.Join(tmp, "disk.qcow2"), fmt.Sprintf("%dG", diskGiB)).CombinedOutput()
+	if err != nil {
+		return sp, fmt.Errorf("create overlay: %w: %s", err, out)
+	}
+	if err = seed.Create(tmp, bridge); err != nil {
+		return sp, fmt.Errorf("prepare guest media: %w", err)
+	}
+	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem}
+	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
+		return sp, err
+	}
+	return sp, os.Rename(tmp, dir)
+}
+func (s Store) SetWorkspace(sp Spec, head string) error {
+	dir, err := s.Dir(sp.Name)
+	if err != nil {
+		return err
+	}
+	sp.InitialHEAD = head
+	sp.Imported = true
+	return writeJSON(filepath.Join(dir, "instance.json"), sp)
+}
+func (s Store) client(sp Spec, timeout time.Duration) (*ssh.Client, error) {
+	info, err := s.runtime(sp)
+	if err != nil {
+		return nil, err
+	}
+	dir, _ := s.Dir(sp.Name)
+	priv, err := os.ReadFile(filepath.Join(dir, "identity"))
+	if err != nil {
+		return nil, err
+	}
+	key, err := ssh.ParsePrivateKey(priv)
+	if err != nil {
+		return nil, err
+	}
+	known, err := os.ReadFile(filepath.Join(dir, "known_hosts"))
+	if err != nil {
+		return nil, err
+	}
+	_, hosts, hostKey, _, _, err := ssh.ParseKnownHosts(known)
+	if err != nil {
+		return nil, err
+	}
+	if len(hosts) != 1 || hosts[0] != "karibako" {
+		return nil, errors.New("invalid host key alias")
+	}
+	host, _, err := net.SplitHostPort(info.SSH)
+	if err != nil || host != "127.0.0.1" {
+		return nil, errors.New("invalid guest proxy endpoint")
+	}
+	conn, err := net.DialTimeout("tcp4", info.SSH, timeout)
+	if err != nil {
+		return nil, err
+	}
+	conn.SetDeadline(time.Now().Add(timeout))
+	c, ch, r, err := ssh.NewClientConn(conn, "karibako", &ssh.ClientConfig{User: "agent", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(hostKey)})
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	conn.SetDeadline(time.Time{})
+	return ssh.NewClient(c, ch, r), nil
+}
+func (s Store) Start(ctx context.Context, sp Spec) error {
+	dir, _ := s.Dir(sp.Name)
+	if !s.Running(sp) {
+		// An unresponsive supervisor still owns its disk until Windows releases the running lock.
+		lock, err := acquire(filepath.Join(dir, "running.lock"))
+		if err != nil {
+			return err
+		}
+		lock.Close()
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		log, err := os.OpenFile(filepath.Join(dir, "supervisor.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			return err
+		}
+		defer log.Close()
+		child := exec.Command(exe, "_supervise", sp.Name)
+		child.Stdout = log
+		child.Stderr = log
+		child.Env = append(os.Environ(), "KARIBAKO_HOME="+s.Home)
+		child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | 0x00000008}
+		if err = child.Start(); err != nil {
+			return err
+		}
+		_ = child.Process.Release()
+	}
+	var last error
+	for {
+		client, err := s.client(sp, 3*time.Second)
+		if err == nil {
+			client.Close()
+			return nil
+		}
+		last = err
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("boot %s: %w (%v); see %s", sp.Name, ctx.Err(), last, filepath.Join(dir, "console.log"))
+		case <-time.After(350 * time.Millisecond):
+		}
+	}
+}
+func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	text, err := command(argv)
+	if err != nil {
+		return err
+	}
+	c, err := s.client(sp, 8*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	session, err := c.NewSession()
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+	session.Stdin = stdin
+	session.Stdout = stdout
+	session.Stderr = stderr
+	if err = session.Start(text); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- session.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		_ = session.Signal(ssh.SIGINT)
+		return ctx.Err()
+	}
+}
+func (s Store) Shell(sp Spec) error {
+	info, err := s.runtime(sp)
+	if err != nil {
+		return err
+	}
+	dir, _ := s.Dir(sp.Name)
+	_, port, err := net.SplitHostPort(info.SSH)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command("ssh.exe", "-F", "none", "-tt", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "HostKeyAlias=karibako", "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile="+strconvQuotePath(filepath.Join(dir, "known_hosts")), "-i", filepath.Join(dir, "identity"), "-p", port, "agent@127.0.0.1", "cd /workspace && exec /bin/sh -l")
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+func strconvQuotePath(path string) string {
+	return "\"" + strings.ReplaceAll(filepath.ToSlash(path), "\"", "\\\"") + "\""
+}
+func (s Store) Stop(ctx context.Context, sp Spec, force bool) error {
+	dir, _ := s.Dir(sp.Name)
+	info, err := s.runtime(sp)
+	if err != nil {
+		if f, e := acquire(filepath.Join(dir, "running.lock")); e == nil {
+			f.Close()
+			return nil
+		}
+		return fmt.Errorf("supervisor unavailable while disk is in use: %w", err)
+	}
+	op := "/stop"
+	if force {
+		op = "/force"
+	}
+	if err = callControl(info, "POST", op); err != nil {
+		return err
+	}
+	for {
+		lock, err := acquire(filepath.Join(dir, "running.lock"))
+		if err == nil {
+			lock.Close()
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("shutdown pending; inspect logs before forcing stop: %w", ctx.Err())
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+func (s Store) Remove(sp Spec) error {
+	dir, err := s.Dir(sp.Name)
+	if err != nil {
+		return err
+	}
+	stored, err := s.Read(sp.Name)
+	if err != nil {
+		return err
+	}
+	if stored.ID != sp.ID {
+		return errors.New("sandbox identity changed")
+	}
+	lock, err := acquire(filepath.Join(dir, "running.lock"))
+	if err != nil {
+		return err
+	}
+	lock.Close()
+	tomb := filepath.Join(filepath.Dir(dir), ".deleting-"+sp.ID)
+	if err = os.Rename(dir, tomb); err != nil {
+		return err
+	}
+	return os.RemoveAll(tomb)
+}
