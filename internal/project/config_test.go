@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -127,6 +129,29 @@ func TestRepoCannotOwnItsHostGrants(t *testing.T) {
 	file(t, home, "config.toml", hostGrantTOML(repo))
 	if _, err := Load(repo, home); err == nil {
 		t.Fatal("accepted self-granted host access")
+	}
+}
+
+func TestHostGrantMatchesCheckoutThroughDirectoryAlias(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	repo, alias := filepath.Join(root, "real"), filepath.Join(root, "alias")
+	if err := os.Mkdir(repo, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		// A junction works on Windows CI without symbolic-link privileges.
+		cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", "alias", "real")
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("create junction: %v: %s", err, out)
+		}
+	} else if err := os.Symlink(repo, alias); err != nil {
+		t.Fatal(err)
+	}
+	file(t, repo, "karibako.toml", cacheRequest)
+	file(t, home, "config.toml", hostGrantTOML(alias))
+	if _, err := Load(repo, home); err != nil {
+		t.Fatal(err)
 	}
 }
 

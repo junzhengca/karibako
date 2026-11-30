@@ -182,12 +182,23 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 	if err := readManifest(hostDir, "config.toml", "", &host); err != nil {
 		return nil, fmt.Errorf("project services need host grants: %w", err)
 	}
+	checkout, err := os.Stat(repo)
+	if err != nil {
+		return nil, err
+	}
 	allowed := make(map[string]grant)
 	for _, g := range host.Grants {
 		if !filepath.IsAbs(g.Repo) {
 			return nil, errors.New("host grant repo must be an absolute canonical path")
 		}
-		if rel, err := filepath.Rel(repo, g.Repo); err != nil || rel != "." {
+		granted, err := os.Stat(g.Repo)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("resolve host grant checkout %s: %w", g.Repo, err)
+		}
+		if !os.SameFile(checkout, granted) {
 			continue
 		}
 		if _, exists := allowed[g.Name]; exists {
