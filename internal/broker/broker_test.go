@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/hashicorp/yamux"
 )
 
 func exchange(t *testing.T, grant Grant, id, method, target, header, body string) (*http.Response, string) {
@@ -144,5 +146,45 @@ func TestExpiredGrantCannotUseHostService(t *testing.T) {
 	r, _ := exchange(t, g, "cache", "GET", "/ac/"+strings.Repeat("f", 64), "", "")
 	if r.StatusCode != 403 || hits.Load() != 0 {
 		t.Fatalf("expired grant status %d, upstream hits %d", r.StatusCode, hits.Load())
+	}
+}
+
+func TestYamuxIncompleteRequestExpires(t *testing.T) {
+	a, b := net.Pipe()
+	client, err := yamux.Client(a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	server, err := yamux.Server(b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	done := make(chan error, 1)
+	go func() {
+		stream, err := server.AcceptStream()
+		if err != nil {
+			done <- err
+			return
+		}
+		g := Grant{Name: "short", Kind: "http", Endpoint: "http://127.0.0.1", ExpiresAt: time.Now().Add(100 * time.Millisecond)}
+		done <- Serve(stream, map[string]Grant{"short": g})
+	}()
+	stream, err := client.OpenStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if _, err := io.WriteString(stream, "short\nGET "); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("incomplete request succeeded")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("stalled guest kept the stream alive after grant expiry")
 	}
 }

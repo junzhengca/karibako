@@ -117,6 +117,16 @@ func readRequest(br *bufio.Reader) (*http.Request, error) {
 	return req, nil
 }
 
+// A yamux Close is a half-close. Its read and write deadlines interrupt I/O
+// even if the guest keeps its side of the stream open.
+func setStreamDeadline(ctx context.Context, conn io.ReadWriteCloser) error {
+	if stream, ok := conn.(interface{ SetDeadline(time.Time) error }); ok {
+		deadline, _ := ctx.Deadline()
+		return stream.SetDeadline(deadline)
+	}
+	return nil
+}
+
 // Serve owns conn. The guest sends "<service-name>\n" followed by one HTTP/1.1
 // request. No HTTP client, cookie jar, redirect logic or environment proxy is
 // shared with the guest. Only the configured endpoint is dialed.
@@ -124,6 +134,9 @@ func Serve(conn io.ReadWriteCloser, grants map[string]Grant) error {
 	defer conn.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), streamLifetime)
 	defer cancel()
+	if err := setStreamDeadline(ctx, conn); err != nil {
+		return err
+	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	select {
@@ -149,6 +162,9 @@ func Serve(conn io.ReadWriteCloser, grants map[string]Grant) error {
 		var end context.CancelFunc
 		ctx, end = context.WithDeadline(ctx, g.ExpiresAt)
 		defer end()
+		if err := setStreamDeadline(ctx, conn); err != nil {
+			return err
+		}
 		stopExpiry := context.AfterFunc(ctx, func() { conn.Close() })
 		defer stopExpiry()
 	}
