@@ -1,0 +1,119 @@
+package seed
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/pem"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/kdomanski/iso9660"
+	"golang.org/x/crypto/ssh"
+)
+
+//go:embed apks.sha256
+var apkManifest string
+
+//go:embed user-data.sh
+var userData []byte
+
+// Create writes a fresh VM's NoCloud ISO, SSH identity, and host key pin.
+// The signed Alpine packages in apks.sha256 live beside guestBridge in apks/.
+func Create(dir, guestBridge string) error { return create(dir, guestBridge, apkManifest) }
+
+func create(dir, guestBridge, manifest string) (err error) {
+	writer, err := iso9660.NewWriter()
+	if err != nil {
+		return err
+	}
+	defer writer.Cleanup()
+	clientPriv, clientPub, err := keyPair()
+	if err != nil {
+		return err
+	}
+	hostPriv, hostPub, err := keyPair()
+	if err != nil {
+		return err
+	}
+	metadata := fmt.Sprintf("instance-id: kb-%x\nlocal-hostname: karibako\nnetwork-interfaces: |\n  auto lo\n  iface lo inet loopback\n", sha256.Sum256(hostPub))
+	for name, data := range map[string][]byte{"user-data": bytes.ReplaceAll(userData, []byte("\r\n"), []byte("\n")), "meta-data": []byte(metadata), "hostkey": hostPriv, "authorized": clientPub} {
+		if err = writer.AddFile(bytes.NewReader(data), name); err != nil {
+			return err
+		}
+	}
+	if err = writer.AddLocalFile(guestBridge, "guestbridge"); err != nil {
+		return err
+	}
+	for i, line := range strings.Split(strings.TrimSpace(manifest), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			return fmt.Errorf("invalid APK manifest line %d", i+1)
+		}
+		data, err := os.ReadFile(filepath.Join(filepath.Dir(guestBridge), "apks", fields[1]))
+		if err != nil {
+			return err
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(data)) != fields[0] {
+			return fmt.Errorf("SHA-256 mismatch for %s", fields[1])
+		}
+		// Short aliases preserve the extension under ISO9660 filename mangling.
+		if err = writer.AddFile(bytes.NewReader(data), fmt.Sprintf("apks/pkg%d.apk", i)); err != nil {
+			return err
+		}
+	}
+	var created []string
+	defer func() {
+		if err != nil {
+			for _, path := range created {
+				_ = os.Remove(path)
+			}
+		}
+	}()
+	for _, file := range []struct {
+		name string
+		data []byte
+	}{
+		{"identity", clientPriv}, {"known_hosts", append([]byte("karibako "), hostPub...)}, {"seed.iso", nil},
+	} {
+		path := filepath.Join(dir, file.name)
+		f, e := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+		if e != nil {
+			return e
+		}
+		created = append(created, path)
+		if file.data == nil {
+			e = writer.WriteTo(f, "CIDATA")
+		} else {
+			_, e = f.Write(file.data)
+		}
+		closeErr := f.Close()
+		if e != nil {
+			return e
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
+}
+
+func keyPair() (private, public []byte, err error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	block, err := ssh.MarshalPrivateKey(priv, "karibako")
+	if err != nil {
+		return nil, nil, err
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pem.EncodeToMemory(block), ssh.MarshalAuthorizedKey(key), nil
+}
