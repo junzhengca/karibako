@@ -106,7 +106,7 @@ func head(run Remote) (string, error) {
 // An empty repo argument requests a new repository with an initial empty commit.
 func Import(run Remote, repo, ref string) (string, error) {
 	if repo == "" {
-		if ref != "" {
+		if ref != "" && ref != "HEAD" {
 			return "", errors.New("ref requires a source repository")
 		}
 		if err := execute(run, []string{"sh", "-c", prepare + "git commit -q --allow-empty -m 'Initialize workspace'"}, nil, io.Discard); err != nil {

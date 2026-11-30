@@ -148,6 +148,17 @@ func TestSnapshotCopiesDirtyBytesWithoutGitMetadata(t *testing.T) {
 	}
 }
 
+func TestEmptyWorkspaceAcceptsDefaultHEAD(t *testing.T) {
+	run, dir, _ := guest(t)
+	head, err := Import(run, "", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if git(t, dir, "rev-parse", "HEAD") != head {
+		t.Fatal("initial commit differs from the recorded baseline")
+	}
+}
+
 func TestRejectUnsafeArtifacts(t *testing.T) {
 	run, _, _ := guest(t)
 	if _, err := Import(run, "", ""); err != nil {
