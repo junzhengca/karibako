@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -45,50 +46,65 @@ func tool(name string) (string, error) {
 
 func whp() error {
 	dll := windows.NewLazySystemDLL("WinHvPlatform.dll")
-	proc := dll.NewProc("WHvGetCapability")
-	if err := proc.Find(); err != nil {
-		return err
+	create := dll.NewProc("WHvCreatePartition")
+	set := dll.NewProc("WHvSetPartitionProperty")
+	setup := dll.NewProc("WHvSetupPartition")
+	release := dll.NewProc("WHvDeletePartition")
+	for _, proc := range []*windows.LazyProc{create, set, setup, release} {
+		if err := proc.Find(); err != nil {
+			return err
+		}
 	}
-	var present, written uint32
-	hr, _, _ := proc.Call(0, uintptr(unsafe.Pointer(&present)), 4, uintptr(unsafe.Pointer(&written)))
-	if hr != 0 || written != 4 || present == 0 {
-		return fmt.Errorf("Windows Hypervisor Platform unavailable (HRESULT %#x)", uint32(hr))
+	var partition uintptr
+	if hr, _, _ := create.Call(uintptr(unsafe.Pointer(&partition))); hr != 0 {
+		return fmt.Errorf("WHvCreatePartition: HRESULT %#08x", uint32(hr))
+	}
+	defer release.Call(partition)
+	// WHvSetupPartition creates the hypervisor partition, after its CPU count is set.
+	const processorCountProperty = 0x1fff
+	count := uint32(1)
+	if hr, _, _ := set.Call(partition, processorCountProperty, uintptr(unsafe.Pointer(&count)), unsafe.Sizeof(count)); hr != 0 {
+		return fmt.Errorf("WHvSetPartitionProperty: HRESULT %#08x", uint32(hr))
+	}
+	if hr, _, _ := setup.Call(partition); hr != 0 {
+		return fmt.Errorf("WHvSetupPartition: HRESULT %#08x", uint32(hr))
 	}
 	return nil
 }
+
 func Doctor() Diagnostics {
 	d := Diagnostics{Host: "windows/amd64", Guest: "linux/amd64", Problems: []string{}}
-	if err := whp(); err != nil {
-		d.Problems = append(d.Problems, err.Error())
-	} else {
-		d.WHPX = true
+	hypervisorErr := whp()
+	if hypervisorErr != nil {
+		d.Problems = append(d.Problems, fmt.Sprintf("WHPX partition unavailable: %v. Enable firmware virtualization and Windows Hypervisor Platform, then restart Windows.", hypervisorErr))
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	q, err := tool("qemu-system-x86_64")
 	if err != nil {
 		d.Problems = append(d.Problems, err.Error())
 	} else {
 		d.QEMU = q
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
 		ver, err := exec.CommandContext(ctx, q, "--version").Output()
 		if err != nil {
-			d.Problems = append(d.Problems, err.Error())
+			d.Problems = append(d.Problems, fmt.Sprintf("run %s --version: %v", q, err))
 		} else {
 			d.QEMUVersion = strings.TrimSpace(strings.SplitN(string(ver), "\n", 2)[0])
-		}
-		out, err := exec.CommandContext(ctx, q, "-accel", "help").Output()
-		found := false
-		for _, line := range strings.Split(string(out), "\n") {
-			if strings.TrimSpace(line) == "whpx" {
-				found = true
+			out, err := exec.CommandContext(ctx, q, "-accel", "help").Output()
+			if err != nil {
+				d.Problems = append(d.Problems, fmt.Sprintf("query QEMU accelerators: %v", err))
+			} else if !slices.Contains(strings.Fields(string(out)), "whpx") {
+				d.Problems = append(d.Problems, "QEMU build lacks the WHPX accelerator")
+			} else {
+				d.WHPX = hypervisorErr == nil
 			}
 		}
-		if err != nil || !found {
-			d.Problems = append(d.Problems, "QEMU build lacks the WHPX accelerator")
-		}
 	}
-	if _, err := tool("qemu-img"); err != nil {
+	img, err := tool("qemu-img")
+	if err != nil {
 		d.Problems = append(d.Problems, err.Error())
+	} else if err := exec.CommandContext(ctx, img, "--version").Run(); err != nil {
+		d.Problems = append(d.Problems, fmt.Sprintf("run %s --version: %v", img, err))
 	}
 	if _, err := exec.LookPath("git"); err != nil {
 		d.Problems = append(d.Problems, "Git for Windows is missing")
