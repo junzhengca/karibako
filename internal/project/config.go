@@ -23,6 +23,7 @@ type Config struct {
 	DiskGiB   int                 `json:"disk_gib"`
 	Tasks     map[string][]string `json:"tasks,omitempty"`
 	Hooks     [][]string          `json:"hooks,omitempty"`
+	Files     []File              `json:"files,omitempty"`
 	Services  []Service           `json:"services,omitempty"`
 }
 
@@ -89,18 +90,8 @@ func Load(repo, home string) (Config, error) {
 		return Config{}, errors.New("resources require 1–32 vcpus, 512–65536 memory_mib, and 2–128 disk_gib")
 	}
 	cfg.Tasks = project.Tasks
-	for _, p := range project.Packs {
-		if home == "" || !validName.MatchString(p.Name) || !validVersion.MatchString(p.Version) || len(p.SHA256) != 64 {
-			return Config{}, fmt.Errorf("invalid installed pack %q version %q (name, version and SHA-256 required)", p.Name, p.Version)
-		}
-		var recipe struct {
-			Setup [][]string `toml:"setup"`
-		}
-		name := filepath.Join("packs", p.Name, p.Version, "pack.toml")
-		if err := readManifest(home, name, p.SHA256, &recipe); err != nil {
-			return Config{}, err
-		}
-		cfg.Hooks = append(cfg.Hooks, recipe.Setup...)
+	if err := resolvePacks(home, project.Packs, &cfg); err != nil {
+		return Config{}, err
 	}
 	cfg.Hooks = append(cfg.Hooks, project.Hooks.Setup...)
 	for name, argv := range cfg.Tasks {
@@ -132,6 +123,10 @@ func readManifest(dir, name, digest string, v any) error {
 		return err
 	}
 	defer root.Close()
+	return readManifestAt(root, name, digest, v)
+}
+
+func readManifestAt(root *os.Root, name, digest string, v any) error {
 	info, err := root.Lstat(name)
 	if err != nil {
 		return err
