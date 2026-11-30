@@ -187,29 +187,33 @@ func guestTree(run Remote, dest string) (tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	if size < 1024 {
-		return nil, errors.New("incomplete artifacts archive")
-	}
-	// archive/tar accepts a missing end marker; require it for this protocol.
-	var end [1024]byte
-	if _, err := f.ReadAt(end[:], size-1024); err != nil {
-		return nil, err
-	}
-	if end != [1024]byte{} {
-		return nil, errors.New("incomplete tar end marker")
-	}
 	if _, err := f.Seek(0, 0); err != nil {
 		return nil, err
 	}
-	return unpackArtifacts(f, dest)
+	return unpackArtifacts(&io.LimitedReader{R: f, N: size}, dest)
 }
-func unpackArtifacts(r io.Reader, dest string) (tree, error) {
+func unpackArtifacts(r *io.LimitedReader, dest string) (tree, error) {
 	tr := tar.NewReader(r)
 	t := tree{}
 	var total int64
 	for {
+		before := r.N
 		h, err := tr.Next()
 		if err == io.EOF {
+			// archive/tar accepts EOF without either zero end block. Count
+			// them after the last payload, then allow only tar block padding.
+			if before-r.N < 1024 || r.N%512 != 0 {
+				return nil, errors.New("incomplete artifact archive")
+			}
+			var block [512]byte
+			for r.N > 0 {
+				if _, err := io.ReadFull(r, block[:]); err != nil {
+					return nil, err
+				}
+				if block != [512]byte{} {
+					return nil, errors.New("unexpected data after artifact archive")
+				}
+			}
 			break
 		}
 		if err != nil {

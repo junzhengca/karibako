@@ -160,6 +160,30 @@ func TestEmptyWorkspaceAcceptsDefaultHEAD(t *testing.T) {
 	}
 }
 
+func TestArtifactArchiveRequiresOneCompleteEndMarker(t *testing.T) {
+	var b bytes.Buffer
+	tw := tar.NewWriter(&b)
+	if err := tw.WriteHeader(&tar.Header{Name: "last", Size: 1024}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(make([]byte, 1024)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive := b.Bytes()
+	cases := map[string][]byte{"ends in file data": archive[:len(archive)-1024], "concatenated": append(append([]byte(nil), archive...), archive...)}
+	for name, data := range cases {
+		t.Run(name, func(t *testing.T) {
+			run := func(_ []string, _ io.Reader, out, _ io.Writer) error { _, err := out.Write(data); return err }
+			if _, err := guestTree(run, ""); err == nil {
+				t.Fatal("incomplete or ambiguous transfer looked complete")
+			}
+		})
+	}
+}
+
 func TestRejectUnsafeArtifacts(t *testing.T) {
 	run, _, _ := guest(t)
 	if _, err := Import(run, "", ""); err != nil {
