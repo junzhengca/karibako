@@ -13,7 +13,8 @@ if (Compare-Object ($ReleaseFiles | Sort-Object) ($entries.Keys | Sort-Object)) 
 foreach ($name in $ReleaseFiles) { Assert-FileDigest (Join-Path $PSScriptRoot $name) $entries[$name] }
 
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
-$id = (Get-FileHash -LiteralPath $manifest).Hash.Substring(0, 16).ToLowerInvariant()
+$manifestHash = (Get-FileHash -LiteralPath $manifest).Hash
+$id = $manifestHash.Substring(0, 16).ToLowerInvariant()
 $destination = Join-Path $InstallRoot "windows-amd64-$id"
 if (!(Test-Path -LiteralPath $destination)) {
     $stage = New-StagingDirectory $InstallRoot
@@ -29,6 +30,7 @@ if (!(Test-Path -LiteralPath $destination)) {
         Remove-StagingDirectory $InstallRoot $stage
     }
 }
+Assert-FileDigest (Join-Path $destination 'SHA256SUMS') $manifestHash
 foreach ($name in $ReleaseFiles) { Assert-FileDigest (Join-Path $destination $name) $entries[$name] }
 $apks = Read-Checksums (Join-Path $destination 'apks.sha256')
 foreach ($name in $apks.Keys) { Assert-FileDigest (Join-Path $destination "apks/$name") $apks[$name] }

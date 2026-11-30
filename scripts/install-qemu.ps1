@@ -8,6 +8,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'distribution.ps1')
+function Assert-QemuFiles([string]$Directory) {
+    foreach ($file in 'qemu-system-x86_64.exe', 'qemu-img.exe', 'share/bios-256k.bin') {
+        if (!(Test-Path -LiteralPath (Join-Path $Directory $file) -PathType Leaf)) { throw "QEMU installation $Directory lacks $file" }
+    }
+}
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 $destination = Join-Path $InstallRoot '11.1.0-20260811'
 if (!(Test-Path -LiteralPath $destination)) {
@@ -28,15 +33,13 @@ if (!(Test-Path -LiteralPath $destination)) {
         $unpacked = Join-Path $stage 'qemu'
         & $SevenZip x -y "-o$unpacked" $Installer | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "7-Zip extraction failed ($LASTEXITCODE)" }
-        foreach ($file in 'qemu-system-x86_64.exe', 'qemu-img.exe', 'share/bios-256k.bin') {
-            if (!(Test-Path -LiteralPath (Join-Path $unpacked $file) -PathType Leaf)) { throw "QEMU installation lacks $file" }
-        }
+        Assert-QemuFiles $unpacked
         try { [IO.Directory]::Move($unpacked, $destination) }
         catch [IO.IOException] { if (!(Test-Path -LiteralPath $destination -PathType Container)) { throw } }
     } finally {
         Remove-StagingDirectory $InstallRoot $stage
     }
 }
-if (!(Test-Path -LiteralPath (Join-Path $destination 'qemu-system-x86_64.exe') -PathType Leaf)) { throw "Incomplete QEMU installation at $destination" }
+Assert-QemuFiles $destination
 Write-Host "QEMU directory for KARIBAKO_QEMU_DIR is $destination"
 $destination

@@ -67,7 +67,7 @@ Copy-Item -LiteralPath (Join-Path $transfer $baseName) -Destination (Join-Path $
 & $karibako image pull --offline
 ```
 
-`image pull --offline` verifies the cached image's SHA-512. `create --offline` and `run --offline` also require a verified cached image. The pinned base is 125,501,440 bytes and is shared by VM overlays. Preserve the base while its overlays exist. [Pinned Alpine image](https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/cloud/nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2)
+`image pull --offline` verifies the cached image's SHA-512. For example, `& $karibako run --offline -- uname -sm` starts a guest using that cache. The pinned base is 125,501,440 bytes and is shared by VM overlays. Preserve the base while its overlays exist. [Pinned Alpine image](https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/cloud/nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2)
 
 ## Build and verify from source
 
@@ -77,9 +77,11 @@ Use Go 1.26 or newer on Windows x64. The script uses `.tools\go\bin\go.exe` when
 .\scripts\build.ps1
 .\scripts\test-setup.ps1
 $env:KARIBAKO_TEST_APKS = (Resolve-Path .\build\apks).Path
-.\scripts\test-setup.ps1 -ReleaseZip .\build\karibako-windows-amd64.zip
+.\scripts\test-setup.ps1 -ReleaseZip .\build\karibako-windows-amd64.zip -ExpectedVersion dev
 ```
 
 The build writes `build\karibako.exe`, the static Linux x64 `build\guestbridge`, verified `build\apks`, the release ZIP, and its SHA-256 sidecar. Use `-Version vX.Y.Z` to stamp a release version. For an offline build, prefetch the modules in `go.sum`, supply the APK directory via `-ApkSource`, and pass `-Offline`. Repeat builds with the same checkout bytes, version, Go toolchain, PowerShell runtime and dependencies use fixed ZIP timestamps and entry order.
 
 The ZIP includes `THIRD-PARTY.txt` with Go and linked-module license notices and module source locations. QEMU and the Alpine assets are obtained from their upstream distributors during setup.
+
+The Windows CI job runs Go tests, builds the ZIP and verifies the installed CLI version under a Windows Server runner. Run `karibako doctor --boot-test` separately on a Windows 11 WHPX host to check guest execution.
