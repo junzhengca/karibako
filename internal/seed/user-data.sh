@@ -24,13 +24,20 @@ AuthenticationMethods publickey
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
-DisableForwarding yes
+AllowTcpForwarding local
+PermitOpen 127.0.0.1:*
+AllowStreamLocalForwarding no
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no
 Subsystem sftp internal-sftp
 EOF
 sshd -t
 rc-update add sshd default
 rc-service sshd restart
 mkdir -p /usr/local/bin
+cp "$mnt/services" /etc/karibako-services.json
+chmod 600 /etc/karibako-services.json
 cp "$mnt/guestbridge" /usr/local/bin/karibako-guestbridge
 chmod 755 /usr/local/bin/karibako-guestbridge
 cat >/etc/init.d/karibako-bridge <<'EOF'

@@ -13,10 +13,12 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/vm"
 	"github.com/junzhengca/karibako/internal/workspace"
 	"golang.org/x/crypto/ssh"
@@ -32,6 +34,8 @@ const usage = `Karibako · local coding sandboxes
   karibako create NAME [--repo PATH] [--ref HEAD] [--snapshot] [--offline]
   karibako run [--repo PATH] [--offline] -- COMMAND [ARG...]
   karibako exec NAME -- COMMAND [ARG...]
+  karibako task NAME TASK [ARG...]
+  karibako forward NAME HOST_PORT GUEST_PORT
   karibako shell NAME
   karibako export NAME [--commits --artifacts]
   karibako stop NAME [--force] | start NAME
@@ -95,12 +99,12 @@ func afterDash(a []string) ([]string, []string) {
 }
 
 type options struct {
-	repo, ref          string
-	offline, snapshot  bool
-	memory, cpus, disk int
+	repo, ref         string
+	offline, snapshot bool
+	config            project.Config
 }
 
-func parseOptions(args []string) (options, error) {
+func parseOptions(args []string, home string) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -108,9 +112,9 @@ func parseOptions(args []string) (options, error) {
 	fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
 	fs.BoolVar(&o.offline, "offline", false, "use cached image")
 	fs.BoolVar(&o.snapshot, "snapshot", false, "copy selected directory")
-	fs.IntVar(&o.memory, "memory", 1024, "guest RAM in MiB")
-	fs.IntVar(&o.cpus, "cpus", 2, "guest cores")
-	fs.IntVar(&o.disk, "disk", 12, "guest disk GiB")
+	memory := fs.Int("memory", 1024, "guest RAM in MiB")
+	cpus := fs.Int("cpus", 2, "guest cores")
+	disk := fs.Int("disk", 12, "guest disk GiB")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
@@ -120,6 +124,34 @@ func parseOptions(args []string) (options, error) {
 	if o.snapshot && (o.repo == "" || o.ref != "HEAD") {
 		return o, errors.New("--snapshot needs --repo and cannot select a Git ref")
 	}
+	if o.repo != "" {
+		abs, err := filepath.Abs(o.repo)
+		if err != nil {
+			return o, err
+		}
+		o.repo, err = filepath.EvalSymlinks(abs)
+		if err != nil {
+			return o, err
+		}
+	}
+	cfg, err := project.Load(o.repo, home)
+	if err != nil {
+		return o, err
+	}
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "memory":
+			cfg.MemoryMiB = *memory
+		case "cpus":
+			cfg.CPUs = *cpus
+		case "disk":
+			cfg.DiskGiB = *disk
+		}
+	})
+	if cfg.CPUs < 1 || cfg.CPUs > 32 || cfg.MemoryMiB < 512 || cfg.MemoryMiB > 65536 || cfg.DiskGiB < 2 || cfg.DiskGiB > 128 {
+		return o, errors.New("require 1–32 CPUs, 512–65536 MiB RAM, and 2–128 GiB disk")
+	}
+	o.config = cfg
 	return o, nil
 }
 func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, error) {
@@ -140,7 +172,7 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 		return sp, err
 	}
 	defer lock.Close()
-	sp, err = s.Prepare(name, base, filepath.Join(filepath.Dir(exe), "guestbridge"), o.cpus, o.memory, o.disk)
+	sp, err = s.Prepare(name, base, filepath.Join(filepath.Dir(exe), "guestbridge"), o.repo, o.config)
 	if err != nil {
 		return sp, err
 	}
@@ -158,6 +190,11 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	}
 	if err = s.SetWorkspace(sp, head); err != nil {
 		return sp, err
+	}
+	for i, argv := range o.config.Hooks {
+		if err = s.Run(ctx, sp, argv, nil, os.Stderr, os.Stderr); err != nil {
+			return sp, fmt.Errorf("guest setup command %d failed in %s (guest retained): %w", i+1, name, err)
+		}
 	}
 	return s.Read(name)
 }
@@ -206,7 +243,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		if *bootTest {
 			name := tempName()
-			sp, err := create(ctx, s, name, options{ref: "HEAD", cpus: 2, memory: 1024, disk: 4})
+			sp, err := create(ctx, s, name, options{ref: "HEAD", config: project.Config{CPUs: 2, MemoryMiB: 1024, DiskGiB: 4}})
 			if err != nil {
 				return err
 			}
@@ -245,12 +282,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return errors.New("run needs -- COMMAND")
 			}
 		}
-		o, err := parseOptions(a)
+		o, err := parseOptions(a, s.Home)
 		if err != nil {
 			return err
 		}
 		if op == "plan" {
-			return jsonOut(out, map[string]any{"provider": "qemu-whpx", "host": "windows/amd64", "guest": "linux/amd64", "network": "none", "repo": o.repo, "ref": o.ref, "snapshot": o.snapshot, "cpus": o.cpus, "memory_mib": o.memory, "disk_gib": o.disk, "base_sha512": assets.BaseSHA512})
+			return jsonOut(out, map[string]any{"provider": "qemu-whpx", "host": "windows/amd64", "guest": "linux/amd64", "network": "none", "repo": o.repo, "ref": o.ref, "snapshot": o.snapshot, "cpus": o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB, "tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "base_sha512": assets.BaseSHA512})
 		}
 		fmt.Fprintln(errout, "sandbox", name)
 		sp, err := create(ctx, s, name, o)
@@ -258,6 +295,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		if op == "run" {
+			lock, err := s.SessionLock(sp.Name)
+			if err != nil {
+				return err
+			}
+			defer lock.Close()
 			return s.Run(ctx, sp, cmd, in, out, errout)
 		}
 		fmt.Fprintln(out, sp.Name)
@@ -295,12 +337,20 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return nil
 	}
 	switch op {
-	case "exec", "shell", "start", "stop", "inspect", "logs", "export", "destroy":
+	case "exec", "task", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy":
 	default:
 		return fmt.Errorf("unknown command %q", op)
 	}
 	if len(a) == 0 {
 		return fmt.Errorf("%s needs a sandbox name", op)
+	}
+	switch op {
+	case "exec", "shell", "task", "forward":
+		lock, err := s.SessionLock(a[0])
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
 	}
 	sp, err := s.Read(a[0])
 	if err != nil {
@@ -308,6 +358,28 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	a = a[1:]
 	switch op {
+	case "task":
+		if len(a) == 0 {
+			return errors.New("usage: task NAME TASK [ARG...]")
+		}
+		argv, ok := sp.Tasks[a[0]]
+		if !ok {
+			return fmt.Errorf("unknown task %q", a[0])
+		}
+		return s.Run(ctx, sp, append(argv, a[1:]...), in, out, errout)
+	case "forward":
+		if len(a) != 2 {
+			return errors.New("usage: forward NAME HOST_PORT GUEST_PORT")
+		}
+		hostPort, err := strconv.ParseUint(a[0], 10, 16)
+		if err != nil {
+			return errors.New("invalid host port")
+		}
+		guestPort, err := strconv.ParseUint(a[1], 10, 16)
+		if err != nil || guestPort == 0 {
+			return errors.New("invalid guest port")
+		}
+		return s.Forward(ctx, sp, int(hostPort), int(guestPort), out)
 	case "exec":
 		if len(a) > 0 && a[0] == "--" {
 			a = a[1:]
@@ -379,15 +451,21 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		return halt(ctx, s, sp, len(a) == 1)
 	case "export":
+		commits, artifacts := len(a) == 0, len(a) == 0
 		for _, v := range a {
-			if v != "--commits" && v != "--artifacts" {
+			switch v {
+			case "--commits":
+				commits = true
+			case "--artifacts":
+				artifacts = true
+			default:
 				return fmt.Errorf("unknown export option %s", v)
 			}
 		}
 		if err = boot(ctx, s, sp); err != nil {
 			return err
 		}
-		if err = workspace.Export(remote(ctx, s, sp), s.Home, sp.Name); err != nil {
+		if err = workspace.ExportSelected(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, filepath.Join(s.Home, "exports", sp.Name))

@@ -171,6 +171,7 @@ func (s Store) Supervise(name string) error {
 			return
 		}
 		defer mux.Close()
+		go s.serveServices(mux, sp, dir)
 		for {
 			local, err := proxy.Accept()
 			if err != nil {

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	_ "embed"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"os"
@@ -24,14 +25,32 @@ var userData []byte
 
 // Create writes a fresh VM's NoCloud ISO, SSH identity, and host key pin.
 // The signed Alpine packages in apks.sha256 live beside guestBridge in apks/.
-func Create(dir, guestBridge string) error { return create(dir, guestBridge, apkManifest) }
+type Services struct {
+	Token string         `json:"token,omitempty"`
+	Ports map[string]int `json:"ports,omitempty"`
+}
 
-func create(dir, guestBridge, manifest string) (err error) {
+func Create(dir, guestBridge string, services ...Services) error {
+	return create(dir, guestBridge, apkManifest, services...)
+}
+
+func create(dir, guestBridge, manifest string, services ...Services) (err error) {
 	writer, err := iso9660.NewWriter()
 	if err != nil {
 		return err
 	}
 	defer writer.Cleanup()
+	var bindings Services
+	if len(services) > 0 {
+		bindings = services[0]
+	}
+	data, err := json.Marshal(bindings)
+	if err != nil {
+		return err
+	}
+	if err = writer.AddFile(bytes.NewReader(data), "services"); err != nil {
+		return err
+	}
 	clientPriv, clientPub, err := keyPair()
 	if err != nil {
 		return err

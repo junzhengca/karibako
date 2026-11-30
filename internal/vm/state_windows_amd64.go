@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/junzhengca/karibako/internal/project"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -36,12 +38,16 @@ func command(args []string) (string, error) {
 
 type Store struct{ Home string }
 type Spec struct {
-	Name        string `json:"name"`
-	ID          string `json:"id"`
-	CPUs        int    `json:"cpus"`
-	MemoryMiB   int    `json:"memory_mib"`
-	InitialHEAD string `json:"initial_head,omitempty"`
-	Imported    bool   `json:"imported"`
+	Name        string              `json:"name"`
+	ID          string              `json:"id"`
+	CPUs        int                 `json:"cpus"`
+	MemoryMiB   int                 `json:"memory_mib"`
+	InitialHEAD string              `json:"initial_head,omitempty"`
+	Imported    bool                `json:"imported"`
+	DiskGiB     int                 `json:"disk_gib,omitempty"`
+	Repo        string              `json:"repo,omitempty"`
+	Tasks       map[string][]string `json:"tasks,omitempty"`
+	Services    []project.Service   `json:"services,omitempty"`
 }
 type runtimeInfo struct {
 	Control  string
@@ -119,11 +125,22 @@ func (s Store) Lock(name string) (*os.File, error) {
 	return acquire(filepath.Join(s.Home, "locks", name+".lock"))
 }
 func acquire(path string) (*os.File, error) {
+	return fileLock(path, windows.LOCKFILE_EXCLUSIVE_LOCK)
+}
+
+func (s Store) SessionLock(name string) (*os.File, error) {
+	if _, err := s.Dir(name); err != nil {
+		return nil, err
+	}
+	return fileLock(filepath.Join(s.Home, "locks", name+".lock"), 0)
+}
+
+func fileLock(path string, flags uint32) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
-	err = windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{})
+	err = windows.LockFileEx(windows.Handle(f.Fd()), flags|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{})
 	if err != nil {
 		f.Close()
 		return nil, fmt.Errorf("sandbox operation in progress: %w", err)

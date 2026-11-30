@@ -13,14 +13,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/windows"
 )
 
 // Prepare publishes the complete disk and seed together. A failed preparation has no public instance name.
-func (s Store) Prepare(name, base, bridge string, cpus, mem, diskGiB int) (Spec, error) {
+func (s Store) Prepare(name, base, bridge, repo string, config project.Config) (Spec, error) {
 	var sp Spec
+	cpus, mem, diskGiB := config.CPUs, config.MemoryMiB, config.DiskGiB
 	dir, err := s.Dir(name)
 	if err != nil {
 		return sp, err
@@ -46,10 +48,21 @@ func (s Store) Prepare(name, base, bridge string, cpus, mem, diskGiB int) (Spec,
 	if err != nil {
 		return sp, fmt.Errorf("create overlay: %w: %s", err, out)
 	}
-	if err = seed.Create(tmp, bridge); err != nil {
+	bindings := seed.Services{}
+	if len(config.Services) > 0 {
+		bindings.Token = newID() + newID()
+		bindings.Ports = make(map[string]int, len(config.Services))
+		for _, svc := range config.Services {
+			bindings.Ports[svc.Name] = svc.Port
+		}
+		if err = os.WriteFile(filepath.Join(tmp, "service.key"), []byte(bindings.Token), 0600); err != nil {
+			return sp, err
+		}
+	}
+	if err = seed.Create(tmp, bridge, bindings); err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)
 	}
-	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem}
+	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem, DiskGiB: diskGiB, Repo: repo, Tasks: config.Tasks, Services: config.Services}
 	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err
 	}

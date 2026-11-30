@@ -1,12 +1,47 @@
 package main
 
 import (
+	"bufio"
 	"github.com/hashicorp/yamux"
 	"io"
 	"net"
 	"testing"
 	"time"
 )
+
+func TestServiceStreamCarriesGuestTokenAndNamedRequest(t *testing.T) {
+	host, guest := net.Pipe()
+	client, bridge := net.Pipe()
+	defer client.Close()
+	go func() {
+		session, err := yamux.Server(guest, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer session.Close()
+		sendService(bridge, session, "unique-token", "cache")
+	}()
+	mux, err := yamux.Client(host, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mux.Close()
+	go io.WriteString(client, "GET /example HTTP/1.1\r\n")
+	stream, err := mux.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	stream.SetDeadline(time.Now().Add(2 * time.Second))
+	r := bufio.NewReader(stream)
+	for _, want := range []string{"unique-token\n", "cache\n", "GET /example HTTP/1.1\r\n"} {
+		got, err := r.ReadString('\n')
+		if err != nil || got != want {
+			t.Fatalf("%q (%v), want %q", got, err, want)
+		}
+	}
+}
 
 func TestBridgeCarriesIndependentSSHStreams(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
