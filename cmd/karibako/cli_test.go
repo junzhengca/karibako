@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"path/filepath"
 	"testing"
 )
 
@@ -21,5 +23,21 @@ func TestUnknownCommandFailsAndHelpNamesLifecycle(t *testing.T) {
 		if !bytes.Contains(out.Bytes(), []byte(s)) {
 			t.Errorf("missing %s", s)
 		}
+	}
+}
+
+func TestDoctorBootTestJSONReportsFailedProbe(t *testing.T) {
+	t.Setenv("KARIBAKO_HOME", t.TempDir())
+	t.Setenv("KARIBAKO_QEMU_DIR", filepath.Join(t.TempDir(), "missing"))
+	var out, diag bytes.Buffer
+	err := cli(context.Background(), []string{"doctor", "--json", "--boot-test"}, nil, &out, &diag)
+	if err == nil {
+		t.Fatal("unavailable QEMU passed doctor")
+	}
+	var result struct {
+		Boot string `json:"boot_test"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.Boot != "skipped" {
+		t.Fatalf("boot result %q, err %v: %s", result.Boot, err, out.Bytes())
 	}
 }

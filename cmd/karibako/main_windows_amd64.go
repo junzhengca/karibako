@@ -231,28 +231,33 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if fs.NArg() > 0 {
 			return errors.New("unexpected doctor argument")
 		}
-		d := vm.Doctor()
+		d := struct {
+			vm.Diagnostics
+			BootTest string `json:"boot_test,omitempty"`
+		}{Diagnostics: vm.Doctor()}
+		if *bootTest {
+			d.BootTest = "skipped"
+			if len(d.Problems) == 0 {
+				if err := probeBoot(ctx, s, errout); err != nil {
+					d.BootTest = "failed"
+					d.Problems = append(d.Problems, err.Error())
+				} else {
+					d.BootTest = "passed"
+				}
+			}
+		}
 		if *asJSON {
 			if err = jsonOut(out, d); err != nil {
 				return err
 			}
 		} else {
 			fmt.Fprintf(out, "%s -> %s   WHPX: %t\n%s\n", d.Host, d.Guest, d.WHPX, d.QEMUVersion)
+			if *bootTest {
+				fmt.Fprintln(out, "Guest boot test:", d.BootTest)
+			}
 		}
 		if len(d.Problems) > 0 {
 			return errors.New(strings.Join(d.Problems, "; "))
-		}
-		if *bootTest {
-			name := tempName()
-			sp, err := create(ctx, s, name, options{ref: "HEAD", config: project.Config{CPUs: 2, MemoryMiB: 1024, DiskGiB: 4}})
-			if err != nil {
-				return err
-			}
-			err = s.Run(ctx, sp, []string{"uname", "-sm"}, nil, errout, errout)
-			if stopErr := halt(ctx, s, sp, true); stopErr != nil {
-				return errors.Join(err, stopErr)
-			}
-			return errors.Join(err, s.Remove(sp))
 		}
 		return nil
 	case "image":
@@ -497,4 +502,23 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return s.Remove(sp)
 	}
 	return errors.New("unhandled operation")
+}
+
+func probeBoot(ctx context.Context, s vm.Store, out io.Writer) error {
+	name := tempName()
+	sp, err := create(ctx, s, name, options{ref: "HEAD", config: project.Config{CPUs: 2, MemoryMiB: 1024, DiskGiB: 4}})
+	if err == nil {
+		err = s.Run(ctx, sp, []string{"uname", "-sm"}, nil, out, out)
+	}
+	if sp.ID == "" {
+		return err
+	}
+	stored, readErr := s.Read(name)
+	if readErr != nil || stored.ID != sp.ID {
+		return errors.Join(err, readErr, errors.New("diagnostic VM unavailable for cleanup"))
+	}
+	if stopErr := halt(context.Background(), s, sp, err != nil); stopErr != nil {
+		return errors.Join(err, fmt.Errorf("diagnostic VM %s retained: %w", name, stopErr))
+	}
+	return errors.Join(err, s.Remove(sp))
 }
