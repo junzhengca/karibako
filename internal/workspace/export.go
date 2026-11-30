@@ -1,13 +1,13 @@
 package workspace
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -156,29 +156,35 @@ func writeReceipt(dir string, data []byte) error {
 	}
 	return errors.Join(err, f.Close())
 }
-func verifyFiles(dir string, data []byte, want string) error {
+func readReceipt(dir string) (receipt, error) {
+	var r receipt
 	fi, err := os.Lstat(dir)
 	if err != nil {
-		return err
+		return r, err
 	}
 	if fi.Mode().Type() != os.ModeDir {
-		return errors.New("invalid export directory")
+		return r, errors.New("invalid export directory")
 	}
 	p := filepath.Join(dir, "receipt.json")
 	fi, err = os.Lstat(p)
 	if err != nil {
-		return err
+		return r, err
 	}
-	if !fi.Mode().IsRegular() || fi.Size() != int64(len(data)) {
-		return errors.New("invalid export receipt")
+	if !fi.Mode().IsRegular() || fi.Size() > 8<<20 {
+		return r, errors.New("invalid export receipt")
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
-		return err
+		return r, err
 	}
-	if !bytes.Equal(b, data) {
-		return errors.New("export receipt mismatch")
+	sum := sha256.Sum256(b)
+	if hex.EncodeToString(sum[:]) != filepath.Base(dir) {
+		return r, errors.New("export receipt mismatch")
 	}
+	err = json.Unmarshal(b, &r)
+	return r, err
+}
+func verifyArtifacts(dir, want string) error {
 	t, err := snapshotTree(filepath.Join(dir, "artifacts"), io.Discard)
 	if err != nil {
 		return err
@@ -189,10 +195,28 @@ func verifyFiles(dir string, data []byte, want string) error {
 	return nil
 }
 
+func verifyGeneration(dir string, r receipt) error {
+	if _, err := readReceipt(dir); err != nil {
+		return err
+	}
+	if r.Artifacts != "" {
+		return verifyArtifacts(dir, r.Artifacts)
+	}
+	return nil
+}
+
 // Export writes an immutable artifact generation and pins every guest ref tip
 // under refs/karibako/exports/<name>/<generation>/<object>. refs/heads/<name>
 // is the latest successfully staged HEAD. receipt.json records the ref names.
 func Export(run Remote, stateDir, name string) error {
+	return ExportSelected(run, stateDir, name, true, true)
+}
+
+// ExportSelected skips the other resource entirely when only one is selected.
+func ExportSelected(run Remote, stateDir, name string, commits, artifacts bool) error {
+	if !commits && !artifacts {
+		return errors.New("select commits or artifacts to export")
+	}
 	if err := storageOK(stateDir, name); err != nil {
 		return err
 	}
@@ -209,19 +233,24 @@ func Export(run Remote, stateDir, name string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	dir, err := subdir(tmp, "artifacts")
-	if err != nil {
-		return err
+	var r receipt
+	if commits {
+		r, err = observe(run)
+		if err != nil {
+			return err
+		}
 	}
-	r, err := observe(run)
-	if err != nil {
-		return err
+	if artifacts {
+		dir, err := subdir(tmp, "artifacts")
+		if err != nil {
+			return err
+		}
+		t, err := guestTree(run, dir)
+		if err != nil {
+			return err
+		}
+		r.Artifacts = t.digest()
 	}
-	t, err := guestTree(run, dir)
-	if err != nil {
-		return err
-	}
-	r.Artifacts = t.digest()
 	id, data, err := r.format()
 	if err != nil {
 		return err
@@ -229,19 +258,22 @@ func Export(run Remote, stateDir, name string) error {
 	final := filepath.Join(parent, id)
 	exists := false
 	if _, err := os.Lstat(final); err == nil {
-		if err := verifyFiles(final, data, r.Artifacts); err != nil {
+		if err := verifyGeneration(final, r); err != nil {
 			return err
 		}
 		exists = true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	stage, err := bareDir(stateDir)
-	if err != nil {
-		return err
-	}
-	if err := stageCommits(run, stage, r); err != nil {
-		return err
+	var stage string
+	if commits {
+		stage, err = bareDir(stateDir)
+		if err != nil {
+			return err
+		}
+		if err := stageCommits(run, stage, r); err != nil {
+			return err
+		}
 	}
 	if err := writeReceipt(tmp, data); err != nil {
 		return err
@@ -249,12 +281,15 @@ func Export(run Remote, stateDir, name string) error {
 	if !exists {
 		if err := os.Rename(tmp, final); err != nil {
 			// A simultaneous export may have published the same generation.
-			if check := verifyFiles(final, data, r.Artifacts); check != nil {
+			if check := verifyGeneration(final, r); check != nil {
 				return err
 			}
 		}
 	}
-	return pinRefs(stage, name, id, r)
+	if commits {
+		return pinRefs(stage, name, id, r)
+	}
+	return nil
 }
 
 // Dirty fails closed if the tree, refs, artifacts or saved receipt cannot be
@@ -284,16 +319,14 @@ func Dirty(run Remote, stateDir, name, initialHEAD string) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	if len(t) == 0 && r.Head == initialHEAD && len(r.Refs) == 1 && r.Refs["refs/heads/work"] == initialHEAD {
+	commitsOK := r.Head == initialHEAD && len(r.Refs) == 1 && r.Refs["refs/heads/work"] == initialHEAD
+	artifactsOK := len(t) == 0
+	if artifactsOK && commitsOK {
 		return false, nil
 	}
 	r.Artifacts = t.digest()
-	id, data, err := r.format()
-	if err != nil {
-		return true, err
-	}
 	p := stateDir
-	for _, part := range []string{"exports", name, id} {
+	for _, part := range []string{"exports", name} {
 		p = filepath.Join(p, part)
 		fi, err := os.Lstat(p)
 		if errors.Is(err, os.ErrNotExist) {
@@ -306,25 +339,62 @@ func Dirty(run Remote, stateDir, name, initialHEAD string) (bool, error) {
 			return true, errors.New("unsafe export path")
 		}
 	}
-	if err := verifyFiles(p, data, r.Artifacts); err != nil {
+	dirs, err := os.ReadDir(p)
+	if err != nil {
 		return true, err
 	}
+	var damaged error
+	for _, d := range dirs {
+		id := d.Name()
+		if len(id) != 64 {
+			continue
+		}
+		if _, err := hex.DecodeString(id); err != nil {
+			continue
+		}
+		path := filepath.Join(p, id)
+		saved, err := readReceipt(path)
+		if err != nil {
+			damaged = err
+			continue
+		}
+		if !artifactsOK && saved.Artifacts == r.Artifacts {
+			if err := verifyArtifacts(path, r.Artifacts); err != nil {
+				damaged = err
+			} else {
+				artifactsOK = true
+			}
+		}
+		if !commitsOK && saved.Head == r.Head && maps.Equal(saved.Refs, r.Refs) {
+			if err := verifyCommits(stateDir, name, id, r); err != nil {
+				damaged = err
+			} else {
+				commitsOK = true
+			}
+		}
+		if artifactsOK && commitsOK {
+			return false, nil
+		}
+	}
+	return true, damaged
+}
+
+func verifyCommits(stateDir, name, id string, r receipt) error {
 	stage := filepath.Join(stateDir, "staging.git")
 	fi, err := os.Lstat(stage)
 	if err != nil {
-		return true, err
+		return err
 	}
 	if fi.Mode().Type() != os.ModeDir {
-		return true, errors.New("unsafe staging repository")
+		return errors.New("unsafe staging repository")
 	}
 	refs, err := hostQuery(stage, "for-each-ref", "--format=%(objectname)", "refs/karibako/exports/"+name+"/"+id+"/")
 	if err != nil {
-		return true, err
+		return err
 	}
 	tips := strings.Join(r.tips(), "\n")
 	if refs != tips {
-		return true, nil
+		return errors.New("staged Git refs differ from receipt")
 	}
-	err = hostGit(stage, []string{"rev-list", "--objects", "--missing=error", "--stdin"}, strings.NewReader(tips+"\n"), io.Discard)
-	return err != nil, err
+	return hostGit(stage, []string{"rev-list", "--objects", "--missing=error", "--stdin"}, strings.NewReader(tips+"\n"), io.Discard)
 }

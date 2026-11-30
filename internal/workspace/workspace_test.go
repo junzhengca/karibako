@@ -3,6 +3,7 @@ package workspace
 import (
 	"archive/tar"
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -267,4 +268,53 @@ func TestWorkingTreeFlagsCannotHideEdits(t *testing.T) {
 	if dirty, _ := Dirty(run, state, "box", initial); !dirty {
 		t.Fatal("hidden working tree edits permitted destroy")
 	}
+}
+
+func TestSeparateExportsCombineForRecovery(t *testing.T) {
+	run, dir, artifacts := guest(t)
+	state := t.TempDir()
+	initial, err := Import(run, "", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "commit", "--allow-empty", "-m", "guest")
+	write(t, artifacts, "result", "one")
+	only := func(wantCommits bool) Remote {
+		return func(argv []string, in io.Reader, out, stderr io.Writer) error {
+			isArtifact := strings.Contains(strings.Join(argv, " "), "/artifacts")
+			if isArtifact == wantCommits {
+				return fmt.Errorf("export touched an unrequested resource: %v", argv)
+			}
+			return run(argv, in, out, stderr)
+		}
+	}
+	dirty := func(want bool) {
+		t.Helper()
+		got, err := Dirty(run, state, "both", initial)
+		if err != nil || got != want {
+			t.Fatalf("dirty=%t want %t err=%v", got, want, err)
+		}
+	}
+	if err := ExportSelected(only(false), state, "both", false, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(state, "staging.git")); !os.IsNotExist(err) {
+		t.Fatal("artifact-only export created staging repository")
+	}
+	dirty(true)
+	if err := ExportSelected(only(true), state, "both", true, false); err != nil {
+		t.Fatal(err)
+	}
+	dirty(false)
+	write(t, artifacts, "result", "two")
+	dirty(true)
+	if err := Export(run, state, "both"); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "commit", "--allow-empty", "-m", "after full receipt")
+	dirty(true)
+	if err := ExportSelected(only(true), state, "both", true, false); err != nil {
+		t.Fatal(err)
+	}
+	dirty(false)
 }

@@ -37,13 +37,14 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME TASK [ARG...]
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako shell NAME
-  karibako export NAME [--commits --artifacts]
+  karibako export NAME [--commits] [--artifacts]
   karibako stop NAME [--force] | start NAME
   karibako destroy NAME [--discard]
   karibako list | inspect NAME | logs NAME
 
 Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
+Export copies both commits and artifacts by default. Each flag selects its own output.
 Run retains the VM for export and recovery. Use destroy to remove it.
 `
 
