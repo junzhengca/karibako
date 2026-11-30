@@ -192,3 +192,68 @@ func TestRejectUnsafeArtifacts(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceCannotDiscoverAnEnclosingRepository(t *testing.T) {
+	run, _, _ := guest(t)
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "commit", "--allow-empty", "-m", "parent repo")
+	nested := filepath.Join(root, "ordinary-directory")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Import(run, nested, "HEAD"); err == nil {
+		t.Fatal("import discovered parent repository")
+	}
+}
+
+func TestUnreachableStagedObjectsBlockDestroy(t *testing.T) {
+	run, dir, _ := guest(t)
+	state := t.TempDir()
+	initial, err := Import(run, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "commit", "--allow-empty", "-m", "new")
+	if err := Export(run, state, "box"); err != nil {
+		t.Fatal(err)
+	}
+	packs, err := filepath.Glob(filepath.Join(state, "staging.git", "objects", "pack", "*.pack"))
+	if err != nil || len(packs) != 1 {
+		t.Fatalf("packs: %v %v", packs, err)
+	}
+	if err := os.Remove(packs[0]); err != nil {
+		t.Fatal(err)
+	}
+	if dirty, _ := Dirty(run, state, "box", initial); !dirty {
+		t.Fatal("missing staged Git objects permitted destroy")
+	}
+}
+
+func TestDiagnosticBoundsReaderFrom(t *testing.T) {
+	var d diagnostic
+	// Model exec/ssh code that invokes io.Copy without a source WriterTo.
+	src := struct{ io.Reader }{strings.NewReader(strings.Repeat("x", 65536))}
+	if _, err := io.Copy(&d, src); err != nil {
+		t.Fatal(err)
+	}
+	if d.Len() > 4096 {
+		t.Fatalf("retained %d bytes of guest stderr", d.Len())
+	}
+}
+
+func TestWorkingTreeFlagsCannotHideEdits(t *testing.T) {
+	run, dir, _ := guest(t)
+	state := t.TempDir()
+	src := t.TempDir()
+	write(t, src, "tracked", "original")
+	initial, err := Snapshot(run, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "update-index", "--assume-unchanged", "tracked")
+	write(t, dir, "tracked", "keep this")
+	if dirty, _ := Dirty(run, state, "box", initial); !dirty {
+		t.Fatal("hidden working tree edits permitted destroy")
+	}
+}

@@ -246,19 +246,15 @@ func Export(run Remote, stateDir, name string) error {
 	if err := writeReceipt(tmp, data); err != nil {
 		return err
 	}
-	if err := pinRefs(stage, name, id, r); err != nil {
-		return err
-	}
-	if exists {
-		return nil
-	}
-	if err := os.Rename(tmp, final); err != nil {
-		// A simultaneous export may have published the same generation.
-		if check := verifyFiles(final, data, r.Artifacts); check != nil {
-			return err
+	if !exists {
+		if err := os.Rename(tmp, final); err != nil {
+			// A simultaneous export may have published the same generation.
+			if check := verifyFiles(final, data, r.Artifacts); check != nil {
+				return err
+			}
 		}
 	}
-	return nil
+	return pinRefs(stage, name, id, r)
 }
 
 // Dirty fails closed if the tree, refs, artifacts or saved receipt cannot be
@@ -270,6 +266,15 @@ func Dirty(run Remote, stateDir, name, initialHEAD string) (bool, error) {
 	status, err := query(run, "git", "--no-replace-objects", "-C", "/workspace", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--ignore-submodules=none")
 	if err != nil || status != "" {
 		return true, err
+	}
+	list, err := query(run, "git", "-C", "/workspace", "ls-files", "-v", "-z")
+	if err != nil {
+		return true, err
+	}
+	for entry := range strings.SplitSeq(list, "\x00") {
+		if len(entry) != 0 && (entry[0] == 'S' || (entry[0] >= 'a' && entry[0] <= 'z')) {
+			return true, errors.New("Git has skip-worktree or assume-unchanged entries; clear those flags before checking for edits")
+		}
 	}
 	r, err := observe(run)
 	if err != nil {
@@ -316,5 +321,10 @@ func Dirty(run Remote, stateDir, name, initialHEAD string) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	return refs != strings.Join(r.tips(), "\n"), nil
+	tips := strings.Join(r.tips(), "\n")
+	if refs != tips {
+		return true, nil
+	}
+	err = hostGit(stage, []string{"rev-list", "--objects", "--missing=error", "--stdin"}, strings.NewReader(tips+"\n"), io.Discard)
+	return err != nil, err
 }

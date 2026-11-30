@@ -39,12 +39,15 @@ func (q *quota) Write(p []byte) (int, error) {
 }
 
 // Keep only a bounded diagnostic even when a guest writes indefinitely to stderr.
-type diagnostic struct{ bytes.Buffer }
+type diagnostic struct{ b bytes.Buffer }
+
+func (d *diagnostic) Len() int       { return d.b.Len() }
+func (d *diagnostic) String() string { return d.b.String() }
 
 func (d *diagnostic) Write(p []byte) (int, error) {
 	n := len(p)
 	if left := 4096 - d.Len(); left > 0 {
-		d.Buffer.Write(p[:min(left, n)])
+		d.b.Write(p[:min(left, n)])
 	}
 	return n, nil
 }
@@ -113,6 +116,13 @@ func Import(run Remote, repo, ref string) (string, error) {
 	}
 	if ref == "" {
 		ref = "HEAD"
+	}
+	prefix, err := hostQuery(repo, "rev-parse", "--show-prefix")
+	if err != nil {
+		return "", err
+	}
+	if prefix != "" {
+		return "", errors.New("import requires the root of the requested Git repository")
 	}
 	h, err := hostQuery(repo, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil {
