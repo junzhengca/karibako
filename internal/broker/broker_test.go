@@ -1,0 +1,148 @@
+package broker
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func exchange(t *testing.T, grant Grant, id, method, target, header, body string) (*http.Response, string) {
+	t.Helper()
+	server, guest := net.Pipe()
+	t.Cleanup(func() { guest.Close() })
+	guest.SetDeadline(time.Now().Add(3 * time.Second))
+	go Serve(server, map[string]Grant{grant.Name: grant})
+	go fmt.Fprintf(guest, "%s\n%s %s HTTP/1.1\r\nHost: untrusted.invalid\r\n%s\r\n%s", id, method, target, header, body)
+	resp, err := http.ReadResponse(bufio.NewReader(guest), &http.Request{Method: method})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp, string(raw)
+}
+
+func TestReadOnlyBazelGrantForwardsOnlyPermittedResource(t *testing.T) {
+	digest := strings.Repeat("a3", 32)
+	calls := make(chan string, 2)
+	cache := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Forwarded-Host") != "" || r.Host == "untrusted.invalid" {
+			t.Error("guest-controlled authority or credentials reached upstream")
+		}
+		calls <- r.Method + " " + r.URL.RequestURI()
+		w.Header().Set("Set-Cookie", "hostauth=private")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Length", "6")
+		w.Write([]byte("cached"))
+	}))
+	defer cache.Close()
+	g := Grant{Name: "cache", Kind: "bazel-http", Endpoint: cache.URL + "/shared/"}
+	for _, tc := range []struct{ method, bucket, body string }{{"GET", "ac", "cached"}, {"HEAD", "cas", ""}} {
+		r, b := exchange(t, g, "cache", tc.method, "/"+tc.bucket+"/"+digest, "Authorization: Bearer guest\r\nCookie: cookie=value\r\nX-Forwarded-Host: bad\r\n", "")
+		if r.StatusCode != 200 || b != tc.body || r.ContentLength != 6 || r.Header.Get("Set-Cookie") != "" {
+			t.Fatalf("response %v, %q", r, b)
+		}
+		if want := tc.method + " /shared/" + tc.bucket + "/" + digest; <-calls != want {
+			t.Fatalf("upstream should receive %q", want)
+		}
+	}
+}
+
+func TestDeniedCacheRequestsNeverContactUpstream(t *testing.T) {
+	var hits atomic.Int32
+	cache := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	defer cache.Close()
+	d := "/cas/" + strings.Repeat("b", 64)
+	g := Grant{Name: "cache", Kind: "bazel-http", Endpoint: cache.URL}
+	for _, tc := range []struct{ id, method, path, header string }{
+		{"missing", "GET", d, ""}, {"cache", "PUT", d, ""}, {"cache", "GET", "/cas/../admin", ""},
+		{"cache", "GET", d + "?secret=yes", ""}, {"cache", "GET", "http://127.0.0.1" + d, ""},
+		{"cache", "GET", d, "Transfer-Encoding: chunked\r\n"}, {"cache", "GET", d, "Upgrade: websocket\r\nConnection: upgrade\r\n"},
+		{"cache", "GET", d, "X-Over: " + strings.Repeat("x", 20000) + "\r\n"},
+	} {
+		r, _ := exchange(t, g, tc.id, tc.method, tc.path, tc.header, "")
+		if r.StatusCode < 400 {
+			t.Fatalf("allowed %s %s, status %d", tc.method, tc.path, r.StatusCode)
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("denied requests contacted host %d times", n)
+	}
+}
+
+func TestFixedHTTPEndpointRestrictsMethodPathAndRedirect(t *testing.T) {
+	var redirected atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { redirected.Add(1) }))
+	defer other.Close()
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/submit" {
+			t.Fatalf("guest overrode fixed host path %s", r.URL.Path)
+		}
+		b, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		if string(b) == "redirect" {
+			http.Redirect(w, r, other.URL, http.StatusFound)
+			return
+		}
+		fmt.Fprint(w, "accepted "+string(b))
+	}))
+	defer up.Close()
+	g := Grant{Name: "worker", Kind: "http", Endpoint: up.URL + "/submit", Methods: []string{"POST"}}
+	r, b := exchange(t, g, "worker", "POST", "/", "Content-Length: 3\r\n", "job")
+	if r.StatusCode != 200 || b != "accepted job" {
+		t.Fatalf("%d %q", r.StatusCode, b)
+	}
+	r, _ = exchange(t, g, "worker", "GET", "/", "", "")
+	if r.StatusCode < 400 {
+		t.Fatal("widened method grant")
+	}
+	r, _ = exchange(t, g, "worker", "POST", "/private", "", "")
+	if r.StatusCode < 400 {
+		t.Fatal("widened path grant")
+	}
+	r, _ = exchange(t, g, "worker", "POST", "/", "Content-Length: 8\r\n", "redirect")
+	if r.StatusCode < 400 || r.Header.Get("Location") != "" || redirected.Load() != 0 {
+		t.Fatal("followed or disclosed upstream redirect")
+	}
+}
+
+func TestBrokerRejectsOversizedBodies(t *testing.T) {
+	var hits atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Length", "999999999")
+	}))
+	defer up.Close()
+	g := Grant{Name: "fixed", Kind: "http", Endpoint: up.URL, Methods: []string{"GET", "POST"}}
+	r, _ := exchange(t, g, "fixed", "POST", "/", "Content-Length: 999999999\r\n", "")
+	if r.StatusCode != 413 || hits.Load() != 0 {
+		t.Fatalf("request size check: %d (%d upstream hits)", r.StatusCode, hits.Load())
+	}
+	r, _ = exchange(t, g, "fixed", "GET", "/", "", "")
+	if r.StatusCode < 400 {
+		t.Fatal("oversized response accepted")
+	}
+}
+
+func TestExpiredGrantCannotUseHostService(t *testing.T) {
+	var hits atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	defer up.Close()
+	g := Grant{Name: "cache", Kind: "bazel-http", Endpoint: up.URL, ExpiresAt: time.Now().Add(-time.Hour)}
+	r, _ := exchange(t, g, "cache", "GET", "/ac/"+strings.Repeat("f", 64), "", "")
+	if r.StatusCode != 403 || hits.Load() != 0 {
+		t.Fatalf("expired grant status %d, upstream hits %d", r.StatusCode, hits.Load())
+	}
+}

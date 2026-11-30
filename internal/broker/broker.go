@@ -1,0 +1,201 @@
+// Package broker serves one HTTP request per explicitly granted guest stream.
+package broker
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+type Grant struct {
+	Name      string    `json:"name"`
+	Kind      string    `json:"kind"`
+	Endpoint  string    `json:"endpoint"`
+	Methods   []string  `json:"methods,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+}
+
+const (
+	headerLimit    = 16 << 10
+	requestLimit   = 1 << 20
+	responseLimit  = 16 << 20
+	streamLifetime = 30 * time.Second
+)
+
+var serviceID = regexp.MustCompile("^[a-z][a-z0-9-]{0,31}$")
+var cachePath = regexp.MustCompile("^/(ac|cas)/[0-9a-f]{64}$")
+var slots = make(chan struct{}, 8)
+var transport = &http.Transport{
+	DialContext:            (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+	TLSHandshakeTimeout:    5 * time.Second,
+	ResponseHeaderTimeout:  10 * time.Second,
+	MaxResponseHeaderBytes: headerLimit,
+	DisableKeepAlives:      true,
+	DisableCompression:     true,
+}
+
+func (g Grant) Validate() error {
+	if !serviceID.MatchString(g.Name) {
+		return errors.New("invalid service name")
+	}
+	if g.Kind != "bazel-http" && g.Kind != "http" {
+		return errors.New("unknown service kind")
+	}
+	if len(g.Endpoint) > 4096 {
+		return errors.New("service URL is too long")
+	}
+	u, err := url.Parse(g.Endpoint)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || strings.ContainsAny(g.Endpoint, "?#\\") || u.RawPath != "" {
+		return errors.New("service requires a fixed HTTP(S) endpoint without credentials, query or fragment")
+	}
+	p := strings.TrimSuffix(u.Path, "/")
+	if p != "" && path.Clean(p) != p {
+		return errors.New("service endpoint must have a canonical path")
+	}
+	for _, m := range g.Methods {
+		if m != "GET" && m != "HEAD" && !(g.Kind == "http" && m == "POST") {
+			return fmt.Errorf("invalid %s grant method %q", g.Kind, m)
+		}
+	}
+	return nil
+}
+
+func (g Grant) target(req *http.Request) (string, bool) {
+	methods := g.Methods
+	if len(methods) == 0 {
+		methods = []string{"GET", "HEAD"}
+	}
+	if !slices.Contains(methods, req.Method) {
+		return "", false
+	}
+	if g.Kind == "http" {
+		return g.Endpoint, req.RequestURI == "/"
+	}
+	if !cachePath.MatchString(req.RequestURI) {
+		return "", false
+	}
+	return strings.TrimRight(g.Endpoint, "/") + req.RequestURI, true
+}
+
+func reject(conn io.Writer, status int, why error) error {
+	_, err := fmt.Fprintf(conn, "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", status, http.StatusText(status))
+	return errors.Join(why, err)
+}
+
+// Parse headers separately from the body. ReadRequest has no header-size limit
+// of its own, and the guest controls both header length and framing.
+func readRequest(br *bufio.Reader) (*http.Request, error) {
+	var headers bytes.Buffer
+	for {
+		line, err := br.ReadSlice('\n')
+		if err != nil || headers.Len()+len(line) > headerLimit || !bytes.HasSuffix(line, []byte("\r\n")) {
+			return nil, errors.New("invalid or oversized HTTP request headers")
+		}
+		headers.Write(line)
+		if len(line) == 2 {
+			break
+		}
+	}
+	req, err := http.ReadRequest(bufio.NewReader(&headers))
+	if err != nil {
+		return nil, err
+	}
+	if req.Proto != "HTTP/1.1" || req.Host == "" || req.ContentLength < 0 || len(req.TransferEncoding) > 0 || req.Header.Get("Upgrade") != "" || req.Header.Get("Expect") != "" || req.Header.Get("Trailer") != "" {
+		return nil, errors.New("unsupported HTTP request framing")
+	}
+	return req, nil
+}
+
+// Serve owns conn. The guest sends "<service-name>\n" followed by one HTTP/1.1
+// request. No HTTP client, cookie jar, redirect logic or environment proxy is
+// shared with the guest. Only the configured endpoint is dialed.
+func Serve(conn io.ReadWriteCloser, grants map[string]Grant) error {
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), streamLifetime)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	default:
+		return errors.New("service broker is busy")
+	}
+	br := bufio.NewReaderSize(conn, headerLimit)
+	line, err := br.ReadSlice('\n')
+	if err != nil || len(line) > 33 {
+		return reject(conn, 400, errors.New("invalid service preamble"))
+	}
+	id := string(line[:len(line)-1])
+	g, ok := grants[id]
+	if !ok || g.Name != id || g.Validate() != nil {
+		return reject(conn, 403, errors.New("service is not granted"))
+	}
+	if !g.ExpiresAt.IsZero() {
+		if !time.Now().Before(g.ExpiresAt) {
+			return reject(conn, 403, errors.New("service grant expired"))
+		}
+		var end context.CancelFunc
+		ctx, end = context.WithDeadline(ctx, g.ExpiresAt)
+		defer end()
+		stopExpiry := context.AfterFunc(ctx, func() { conn.Close() })
+		defer stopExpiry()
+	}
+	req, err := readRequest(br)
+	if err != nil {
+		return reject(conn, 400, err)
+	}
+	target, allowed := g.target(req)
+	if !allowed {
+		return reject(conn, 403, errors.New("method or resource is not granted"))
+	}
+	if req.ContentLength > requestLimit {
+		return reject(conn, 413, errors.New("service request body exceeds limit"))
+	}
+	if req.Method != "POST" && req.ContentLength != 0 {
+		return reject(conn, 400, errors.New("unexpected request body"))
+	}
+	payload := make([]byte, int(req.ContentLength))
+	if _, err := io.ReadFull(br, payload); err != nil {
+		return reject(conn, 400, err)
+	}
+	up, err := http.NewRequestWithContext(ctx, req.Method, target, bytes.NewReader(payload))
+	if err != nil {
+		return reject(conn, 502, err)
+	}
+	if req.Method == "POST" {
+		up.Header.Set("Content-Type", "application/octet-stream")
+	}
+	resp, err := transport.RoundTrip(up)
+	if err != nil {
+		return reject(conn, 502, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || (resp.StatusCode >= 300 && resp.StatusCode < 400) || resp.ContentLength > responseLimit {
+		return reject(conn, 502, errors.New("upstream sent an unsupported response"))
+	}
+	reply := http.Response{StatusCode: resp.StatusCode, ProtoMajor: 1, ProtoMinor: 1, Header: http.Header{}, Close: true, Request: req, ContentLength: resp.ContentLength}
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		reply.Header.Set("Content-Type", ct)
+	}
+	if req.Method != "HEAD" {
+		b, err := io.ReadAll(io.LimitReader(resp.Body, responseLimit+1))
+		if err != nil || len(b) > responseLimit {
+			return reject(conn, 502, errors.New("incomplete or oversized upstream response"))
+		}
+		reply.ContentLength = int64(len(b))
+		reply.Body = io.NopCloser(bytes.NewReader(b))
+	}
+	return reply.Write(conn)
+}
