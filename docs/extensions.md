@@ -4,25 +4,29 @@ A guest pack runs commands as `agent` after workspace import. A host service is 
 
 ## Install a reusable guest recipe
 
-Place a `pack.toml` in `$KARIBAKO_HOME/packs/<name>/<version>/` on the host. The default home is `%LOCALAPPDATA%\Karibako`. A pack for an offline Python toolchain might contain the following. This example assumes the imported checkout includes a Linux x86-64 binary and its runtime dependencies under `vendor/python`.
+Place a `pack.toml` and its payloads in `$KARIBAKO_HOME/packs/<name>/<version>/` on the host. The default home is `%LOCALAPPDATA%\Karibako`. For example, put the official Linux amd64 Go 1.27.4 archive alongside this manifest under `packs/go/1.27.4/`, named `go.tar.gz`. The host verifies the bytes copied into the guest against the declared digest. The guest can compile offline. [Go downloads and checksums](https://go.dev/dl/)
 
 ```toml
-setup = [["sh", "-ec", "test -x vendor/python/bin/python3 && vendor/python/bin/python3 --version"]]
+setup = [["tar", "-xzf", "/home/agent/.local/share/karibako/packs/go/1.27.4/go.tar.gz", "-C", "/home/agent"]]
+
+[[files]]
+path = "go.tar.gz"
+sha256 = "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
 ```
 
 Compute the SHA-256 over the exact installed file with `Get-FileHash -Algorithm SHA256`. Reference it in the project's `karibako.toml` and use the binary in named tasks.
 
 ```toml
 [[packs]]
-name = "python"
-version = "1.0"
+name = "go"
+version = "1.27.4"
 sha256 = "<64-character SHA-256 of pack.toml>"
 
 [tasks]
-check = ["vendor/python/bin/python3", "-m", "unittest"]
+check = ["env", "GOTOOLCHAIN=local", "CGO_ENABLED=0", "/home/agent/go/bin/go", "test", "./..."]
 ```
 
-Pack commands run in declaration order before the project's setup hooks. New sandboxes pick up changes. Pin any toolchain payload independently in the selected project commit. Use `karibako task NAME check` to run the task.
+Pack files are delivered outside the checkout under `/home/agent/.local/share/karibako/packs/<name>/<version>/`. Set `executable = true` for executable files. Up to 256 regular payload files totaling 128 MiB can be transferred per VM. An archive counts at its transfer size and consumes guest disk space when unpacked. Pack commands run in declaration order before the project's setup hooks. Use `karibako task NAME check` to run the task. Include application dependencies in the checkout or provide them through a separately granted service. New sandboxes pick up changes.
 
 ## Connect a host Bazel cache
 

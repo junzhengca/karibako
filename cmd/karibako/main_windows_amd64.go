@@ -192,6 +192,9 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	if err = s.SetWorkspace(sp, head); err != nil {
 		return sp, err
 	}
+	if err = workspace.InstallPackFiles(remote(ctx, s, sp), o.config.Files); err != nil {
+		return sp, fmt.Errorf("install pack files in %s: %w (guest retained)", name, err)
+	}
 	for i, argv := range o.config.Hooks {
 		if err = s.Run(ctx, sp, argv, nil, os.Stderr, os.Stderr); err != nil {
 			return sp, fmt.Errorf("guest setup command %d failed in %s (guest retained): %w", i+1, name, err)
@@ -293,7 +296,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		if op == "plan" {
-			return jsonOut(out, map[string]any{"provider": "qemu-whpx", "host": "windows/amd64", "guest": "linux/amd64", "network": "none", "repo": o.repo, "ref": o.ref, "snapshot": o.snapshot, "cpus": o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB, "tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "base_sha512": assets.BaseSHA512})
+			return jsonOut(out, map[string]any{
+				"provider": "qemu-whpx", "host": "windows/amd64", "guest": "linux/amd64", "network": "none",
+				"repo": o.repo, "ref": o.ref, "snapshot": o.snapshot, "base_sha512": assets.BaseSHA512,
+				"cpus": o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
+				"tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "pack_files": o.config.Files,
+			})
 		}
 		fmt.Fprintln(errout, "sandbox", name)
 		sp, err := create(ctx, s, name, o)

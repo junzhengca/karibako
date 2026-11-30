@@ -1,8 +1,9 @@
 """Run the real offline WHPX sandbox against a disposable HTTP cache fixture.
 
-Usage: python scripts/test-services.py path/to/karibako.exe path/to/base.qcow2
+Usage: python scripts/test-services.py path/to/karibako.exe path/to/base.qcow2 [--go-archive PATH]
 Set KARIBAKO_QEMU_DIR if QEMU is installed outside PATH.
 """
+import argparse
 import hashlib
 import http.server
 import json
@@ -10,12 +11,11 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 
 
-def smoke(executable, image):
+def smoke(executable, image, go_archive=None):
     binary, image = Path(executable).resolve(strict=True), Path(image).resolve(strict=True)
     fixture = Path(tempfile.mkdtemp(prefix="karibako-services-"))
     print(f"Test files: {fixture}", flush=True)
@@ -47,7 +47,26 @@ def smoke(executable, image):
         shutil.copyfile(image, images / "nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2")
         pack = home / "packs" / "tools" / "1.0"
         pack.mkdir(parents=True)
-        recipe = b"""setup = [["sh", "-c", "echo ready > /tmp/pack-ready"]]"""
+        helper = b"#!/bin/sh\necho ready\n"
+        (pack / "status.sh").write_bytes(helper)
+        guest_pack = "/home/agent/.local/share/karibako/packs/tools/1.0"
+        recipe_text = f'''setup = [["sh", "-ec", "{guest_pack}/status.sh > /tmp/pack-ready"]]
+[[files]]
+path = "status.sh"
+sha256 = "{hashlib.sha256(helper).hexdigest()}"
+executable = true
+'''
+        if go_archive:
+            archive = Path(go_archive).resolve(strict=True)
+            # Official Go 1.27.4 Linux amd64 distribution from go.dev/dl.
+            checksum = "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+            with archive.open("rb") as toolchain:
+                if hashlib.file_digest(toolchain, "sha256").hexdigest() != checksum:
+                    raise ValueError("expected the official go1.27.4.linux-amd64.tar.gz")
+            shutil.copyfile(archive, pack / "go.tar.gz")
+            recipe_text += f'\n[[files]]\npath = "go.tar.gz"\nsha256 = "{checksum}"\n'
+            (repo / "hello.go").write_text('package main\nimport "fmt"\nfunc main(){fmt.Println("guest-go-ok")}\n', encoding="utf-8")
+        recipe = recipe_text.encode("utf-8")
         (pack / "pack.toml").write_bytes(recipe)
         (repo / "karibako.toml").write_text(
             f'''[[packs]]
@@ -82,6 +101,11 @@ endpoint = "http://127.0.0.1:{server.server_port}"
                 assert plan["memory_mib"] == 768 and plan["services"][0]["port"] == 9092
                 cli("create", "services", "--offline", "--snapshot", "--repo", str(repo), "--memory", "768")
                 assert cli("task", "services", "status") == "ready"
+                if go_archive:
+                    cli("exec", "services", "--", "tar", "-xzf", guest_pack + "/go.tar.gz", "-C", "/home/agent")
+                    assert cli("exec", "services", "--", "env", "GOTOOLCHAIN=local", "GOMAXPROCS=2", "CGO_ENABLED=0",
+                               "/home/agent/go/bin/go", "run", "hello.go") == "guest-go-ok"
+                    print("PASS: compiled and ran Go code inside the offline VM", flush=True)
                 url = "http://127.0.0.1:9092"
                 assert cli("exec", "services", "--", "wget", "-qO-", url + resource) == payload.decode()
                 cli("exec", "services", "--", "wget", "-qO-", url + "/private", success=False)
@@ -108,6 +132,8 @@ endpoint = "http://127.0.0.1:{server.server_port}"
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        sys.exit(__doc__)
-    smoke(*sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable")
+    parser.add_argument("image")
+    parser.add_argument("--go-archive", help="also verify a full offline Go 1.27.4 toolchain")
+    smoke(**vars(parser.parse_args()))

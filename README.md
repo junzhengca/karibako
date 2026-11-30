@@ -44,7 +44,7 @@ setup = [["sh", "scripts/prepare.sh"]]
 test = ["sh", "scripts/test.sh"]
 ```
 
-`karibako plan --repo .` shows the resolved settings. `karibako task fix-parser test` executes the saved task. Reusable packs can install offline language tooling in the guest from a supplied Linux payload. The host can grant a named HTTP endpoint, including a read-only Bazel cache. See [packs, service grants and port forwarding](docs/extensions.md) for working configurations.
+`karibako plan --repo .` shows the resolved settings. `karibako task fix-parser test` executes the saved task. Reusable packs carry checksum-pinned Linux tools and scripts independently of the checkout. The host can grant a named HTTP endpoint, including a read-only Bazel cache. See [the offline Go pack, service grants and port forwarding](docs/extensions.md) for working configurations.
 
 ## Isolation and limits
 
