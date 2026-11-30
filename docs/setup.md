@@ -1,0 +1,85 @@
+# Windows x64 setup
+
+Karibako runs a Linux x86-64 VM through QEMU on Windows 11 x64. Use a Windows PowerShell 5.1 or PowerShell 7 session under your regular Windows account. Install Git for Windows and check that `git --version` succeeds. [Git for Windows](https://gitforwindows.org/)
+
+## Enable hardware virtualization
+
+In Task Manager, open **Performance → CPU** and check that **Virtualization** is **Enabled**. If it is disabled, enable CPU virtualization in your system firmware. Open **Turn Windows features on or off**, select **Windows Hypervisor Platform**, and restart Windows if prompted. Changing the Windows feature requires administrator access. [QEMU WHPX prerequisites](https://www.qemu.org/docs/master/system/whpx.html)
+
+## Verify and install a release
+
+Obtain `karibako-windows-amd64.zip` and its expected SHA-256 from a release source you trust. A local build writes the digest to `build\karibako-windows-amd64.zip.sha256`. The archive digest covers the installer scripts. The internal `SHA256SUMS` manifest verifies the extracted release files. These builds are unsigned. If Windows reports that Application Control blocked the executable, ask your device administrator about approving this release under the device's application policy. Include the SHA-256 of `karibako.exe` from the verified manifest.
+
+In the directory containing the ZIP, enter the expected 64-character digest when prompted. The extraction directory should be new.
+
+```powershell
+$zip = '.\karibako-windows-amd64.zip'
+$expected = (Read-Host 'Trusted release SHA-256').Trim()
+if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or (Get-FileHash -LiteralPath $zip).Hash -ne $expected) {
+    throw 'Karibako release SHA-256 mismatch'
+}
+Unblock-File -LiteralPath $zip
+Expand-Archive -LiteralPath $zip -DestinationPath .\karibako-release
+Set-Location .\karibako-release
+$karibako = .\install.ps1
+```
+
+The installer downloads the pinned Alpine Git packages and verifies each SHA-256 against `apks.sha256`. The CLI, `guestbridge`, and `apks\` belong together. The installer prints the version-specific folder in `%LOCALAPPDATA%\Programs\Karibako`. Reinstalling the same release verifies that folder. An upgrade gets its own folder. To use the `karibako` command in this PowerShell session, prepend its directory to your session PATH.
+
+```powershell
+$env:Path = "$(Split-Path -Parent $karibako);$env:Path"
+```
+
+## Point Karibako at QEMU
+
+With a complete x64 QEMU installation on PATH or in `%ProgramFiles%\qemu`, run `karibako doctor --json`. For a custom installation, set `KARIBAKO_QEMU_DIR` to the directory containing **both** `qemu-system-x86_64.exe` and `qemu-img.exe`. Keep the QEMU DLLs and `share\` firmware files in their original layout.
+
+```powershell
+$env:KARIBAKO_QEMU_DIR = 'D:\Tools\qemu'
+karibako doctor --json
+```
+
+For a fresh per-user installation, install 7-Zip, then run the bundled QEMU setup script. It downloads the Windows build dated 2026-08-11, checks its pinned SHA-512, and extracts it to `%LOCALAPPDATA%\Programs\Karibako-QEMU\11.1.0-20260811`. If 7-Zip is in a custom location, pass `-SevenZip 'D:\Tools\7-Zip\7z.exe'`. [QEMU Windows release and checksum](https://qemu.weilnetz.de/w64/) · [7-Zip downloads](https://www.7-zip.org/download.html)
+
+```powershell
+$env:KARIBAKO_QEMU_DIR = .\install-qemu.ps1
+karibako doctor --json
+karibako image pull
+karibako doctor --boot-test
+```
+
+`doctor --json` reports the selected QEMU path, build version, WHPX availability and missing prerequisites. `doctor --boot-test` starts a guest and executes `uname -sm`. If QEMU fails to start, invoke `qemu-system-x86_64.exe --version` and `qemu-img.exe --version` from the selected directory to expose missing DLL or installation errors. Environment variables set above last for this PowerShell session.
+
+## Offline installation
+
+Transfer the verified release ZIP, a directory containing the exact APKs listed in `apks.sha256`, and the pinned Alpine QCOW2 image. The APKs come from the Alpine v3.23 main x86_64 repository. A matching source build also produces a verified `build\apks` directory. If you need QEMU, transfer the pinned Windows installer and have 7-Zip available. [Alpine package repository](https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/) · [Alpine cloud images](https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/cloud/)
+
+After verifying and unpacking the ZIP as above, run these commands from the extracted directory, substituting your transfer directory.
+
+```powershell
+$transfer = 'D:\transfer'
+$karibako = .\install.ps1 -Offline -ApkSource (Join-Path $transfer 'apks')
+$env:KARIBAKO_QEMU_DIR = .\install-qemu.ps1 -Installer (Join-Path $transfer 'qemu-w64-setup-20260811.exe')
+$dataDir = if ($env:KARIBAKO_HOME) { $env:KARIBAKO_HOME } else { Join-Path $env:LOCALAPPDATA 'Karibako' }
+$images = [IO.Directory]::CreateDirectory((Join-Path $dataDir 'images'))
+$baseName = 'nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2'
+Copy-Item -LiteralPath (Join-Path $transfer $baseName) -Destination (Join-Path $images.FullName $baseName)
+& $karibako image pull --offline
+```
+
+`image pull --offline` verifies the cached image's SHA-512. `create --offline` and `run --offline` also require a verified cached image. The pinned base is 125,501,440 bytes and is shared by VM overlays. Preserve the base while its overlays exist. [Pinned Alpine image](https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/cloud/nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2)
+
+## Build and verify from source
+
+Use Go 1.26 or newer on Windows x64. The script uses `.tools\go\bin\go.exe` when present, then searches PATH. Pass `-Go` to choose a particular executable. Run the following from the repository root.
+
+```powershell
+.\scripts\build.ps1
+.\scripts\test-setup.ps1
+$env:KARIBAKO_TEST_APKS = (Resolve-Path .\build\apks).Path
+.\scripts\test-setup.ps1 -ReleaseZip .\build\karibako-windows-amd64.zip
+```
+
+The build writes `build\karibako.exe`, the static Linux x64 `build\guestbridge`, verified `build\apks`, the release ZIP, and its SHA-256 sidecar. Use `-Version vX.Y.Z` to stamp a release version. For an offline build, prefetch the modules in `go.sum`, supply the APK directory via `-ApkSource`, and pass `-Offline`. Repeat builds with the same checkout bytes, version, Go toolchain, PowerShell runtime and dependencies use fixed ZIP timestamps and entry order.
+
+The ZIP includes `THIRD-PARTY.txt` with Go and linked-module license notices and module source locations. QEMU and the Alpine assets are obtained from their upstream distributors during setup.
