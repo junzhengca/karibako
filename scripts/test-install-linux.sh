@@ -134,7 +134,7 @@ if [ "$is_wsl2" = true ]; then
     cmp original.conf /etc/wsl.conf
 else
     setup "$repo/install.sh"
-    [ "$(version)" = new ]
+    [ "$(version)" = replacement ]
 fi
 
 [ "$(cat "$KARIBAKO_HOME/existing")" = retained ]
