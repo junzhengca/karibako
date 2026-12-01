@@ -12,7 +12,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
@@ -85,6 +87,13 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 		bindings.Ports = make(map[string]int, len(config.Services))
 		for _, svc := range config.Services {
 			bindings.Ports[svc.Name] = svc.Port
+			if svc.Kind == project.AndroidEmulator {
+				bindings.Android = svc.Name
+				bindings.AndroidKey, err = prepareAndroidKey(tmp)
+				if err != nil {
+					return sp, err
+				}
+			}
 		}
 		if err = os.WriteFile(filepath.Join(tmp, "service.key"), []byte(bindings.Token), 0600); err != nil {
 			return sp, err
@@ -361,8 +370,23 @@ func (s Store) Remove(sp Spec) error {
 	}
 	lock.Close()
 	tomb := filepath.Join(filepath.Dir(dir), ".deleting-"+sp.ID)
-	if err = os.Rename(dir, tomb); err != nil {
+	if err = renameStoppedSandbox(dir, tomb); err != nil {
 		return err
 	}
 	return os.RemoveAll(tomb)
+}
+
+func renameStoppedSandbox(dir, tomb string) error {
+	deadline := time.Now().Add(5 * time.Second)
+	const sharingViolation = syscall.Errno(32) // Windows ERROR_SHARING_VIOLATION.
+	for {
+		err := os.Rename(dir, tomb)
+		if err == nil || runtime.GOOS != "windows" ||
+			(!errors.Is(err, os.ErrPermission) && !errors.Is(err, sharingViolation)) ||
+			time.Now().After(deadline) {
+			return err
+		}
+		// The Windows filesystem can briefly retain handles after VM teardown.
+		time.Sleep(50 * time.Millisecond)
+	}
 }

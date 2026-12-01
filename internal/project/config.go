@@ -121,6 +121,11 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("unsupported guest os %q (use linux or windows)", c.Guest.OS)
 	}
+	for _, service := range c.Services {
+		if service.Kind == AndroidEmulator && c.Guest.OS != GuestLinux {
+			return errors.New("Android emulator services require a Linux sandbox")
+		}
+	}
 	return nil
 }
 
@@ -130,7 +135,12 @@ type Service struct {
 	Port     int      `toml:"port" json:"port"`
 	Methods  []string `toml:"methods" json:"methods"`
 	Endpoint string   `toml:"-" json:"endpoint"`
+	Image    string   `toml:"image" json:"image,omitempty"`
 }
+
+const AndroidEmulator = "android-emulator"
+
+var androidImage = regexp.MustCompile(`^system-images;android-[0-9]+(\.[0-9]+)?;[a-z][a-z0-9_]*;x86_64$`)
 
 type grant struct {
 	Service
@@ -139,6 +149,7 @@ type grant struct {
 }
 
 var validName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
+var serviceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 var validVersion = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){0,2}(-[A-Za-z0-9][A-Za-z0-9.-]*)?$`)
 
 type pack struct {
@@ -246,6 +257,9 @@ func LoadFrom(repo, home, source string) (Config, error) {
 			return Config{}, err
 		}
 	}
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -349,15 +363,29 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 	}
 	names := make(map[string]bool)
 	ports := make(map[int]bool)
+	hasAndroid := false
 	for i := range requests {
 		s := &requests[i]
-		if s.Port < 1024 || s.Port > 65535 || names[s.Name] || ports[s.Port] {
+		if !serviceName.MatchString(s.Name) || s.Port < 1024 || s.Port > 65535 || names[s.Name] || ports[s.Port] {
 			return nil, fmt.Errorf("invalid or conflicting guest service %q on port %d", s.Name, s.Port)
 		}
 		names[s.Name], ports[s.Port] = true, true
 		g, ok := allowed[s.Name]
-		if !ok || g.Kind != s.Kind || g.Port != s.Port {
+		if !ok || g.Kind != s.Kind || g.Port != s.Port || g.Image != s.Image {
 			return nil, fmt.Errorf("no matching host grant for service %q on port %d", s.Name, s.Port)
+		}
+		if s.Kind == AndroidEmulator {
+			if hostArch != "amd64" || (hostOS != "windows" && hostOS != "linux") {
+				return nil, errors.New("Android emulators require an x64 Windows or Linux host")
+			}
+			if hasAndroid || !androidImage.MatchString(s.Image) || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
+				return nil, errors.New("declare one Android emulator with an x86_64 SDK image and omit endpoint and methods")
+			}
+			hasAndroid = true
+			continue
+		}
+		if s.Image != "" {
+			return nil, fmt.Errorf("image is only supported for Android emulators")
 		}
 		if len(s.Methods) == 0 {
 			return nil, fmt.Errorf("service %q needs explicit methods", s.Name)

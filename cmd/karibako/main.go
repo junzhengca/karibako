@@ -496,7 +496,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New("usage: logs NAME")
 		}
 		dir, _ := s.Dir(sp.Name)
-		for _, file := range []string{"supervisor.log", "console.log"} {
+		for _, file := range []string{"supervisor.log", "console.log", "android.log"} {
 			f, err := os.Open(filepath.Join(dir, file))
 			if errors.Is(err, os.ErrNotExist) {
 				continue

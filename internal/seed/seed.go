@@ -23,8 +23,10 @@ var userData []byte
 // Create writes a fresh VM's NoCloud ISO, SSH identity, and host key pin.
 // The signed Alpine packages in apks.sha256 live beside guestBridge in apks/.
 type Services struct {
-	Token string         `json:"token,omitempty"`
-	Ports map[string]int `json:"ports,omitempty"`
+	Token      string         `json:"token,omitempty"`
+	Ports      map[string]int `json:"ports,omitempty"`
+	Android    string         `json:"android,omitempty"`
+	AndroidKey []byte         `json:"-"`
 }
 
 func Create(dir, guestBridge string, services ...Services) error {
@@ -47,6 +49,11 @@ func create(dir, guestBridge, manifest string, services ...Services) (err error)
 	}
 	if err = writer.AddFile(bytes.NewReader(data), "services"); err != nil {
 		return err
+	}
+	if len(bindings.AndroidKey) > 0 {
+		if err = writer.AddFile(bytes.NewReader(bindings.AndroidKey), "android-adbkey"); err != nil {
+			return err
+		}
 	}
 	clientPriv, clientPub, err := keyPair()
 	if err != nil {

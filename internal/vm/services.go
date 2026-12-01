@@ -19,23 +19,27 @@ import (
 
 // Freeze the checked-out project's grants at creation. A stop/start rechecks the
 // owner's current policy and never enables additional services for an old disk.
-func (s Store) serveServices(mux *yamux.Session, sp Spec, dir string) {
+func (s Store) grantedServices(sp Spec) []project.Service {
 	if len(sp.Services) == 0 {
-		return
+		return nil
 	}
 	current, err := project.LoadFrom(sp.Repo, s.Home, sp.ConfigPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "service grants disabled:", err)
-		current.Services = nil
+		return nil
 	}
-	grants := make(map[string]broker.Grant)
+	var grants []project.Service
 	for _, saved := range sp.Services {
 		for _, service := range current.Services {
 			if reflect.DeepEqual(saved, service) {
-				grants[saved.Name] = broker.Grant{Name: saved.Name, Kind: saved.Kind, Endpoint: saved.Endpoint, Methods: saved.Methods}
+				grants = append(grants, saved)
 			}
 		}
 	}
+	return grants
+}
+
+func serveServices(mux *yamux.Session, grants map[string]broker.Grant, dir string) {
 	key, err := os.ReadFile(filepath.Join(dir, "service.key"))
 	if err != nil || len(key) != 64 {
 		key = nil

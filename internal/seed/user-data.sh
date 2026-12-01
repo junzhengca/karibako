@@ -14,6 +14,11 @@ cp "$mnt/authorized" /home/agent/.ssh/authorized_keys
 chmod 700 /home/agent/.ssh
 chmod 600 /home/agent/.ssh/authorized_keys
 chown -R agent:agent /home/agent/.ssh /workspace /artifacts
+if [ -f "$mnt/android-adbkey" ]; then
+    mkdir -p -m 700 /home/agent/.android
+    cp "$mnt/android-adbkey" /home/agent/.android/adbkey
+    chown -R agent:agent /home/agent/.android
+fi
 cp "$mnt/hostkey" /etc/ssh/karibako_host_key
 chmod 600 /etc/ssh/karibako_host_key
 cat >/etc/ssh/sshd_config <<'EOF'
