@@ -4,6 +4,8 @@ A guest pack runs commands as `agent` after workspace import. A host service is 
 
 Android projects can grant a per-sandbox host emulator and use ADB from inside the workspace. [Android emulator setup](android.md)
 
+iOS projects can grant a per-sandbox simulator and build or test through a local or remote Xcode worker. [iOS Simulator setup](ios.md)
+
 `plan`, `create`, and `run` accept `--config PATH` to select a project TOML file. Relative paths are resolved from the current working directory. You can combine it with `--repo` and `--snapshot`, or use it for an empty workspace. Without the flag, Karibako reads `karibako.toml` at the checkout root when present and uses defaults otherwise. The plan reports the absolute path in `config_source`, or an empty string when using defaults.
 
 ## Install a reusable guest recipe
@@ -62,7 +64,7 @@ Run `karibako plan --repo .` to check the match, then create the VM. Inside it, 
 
 For a sidecar written in Python, JavaScript, Go or another language, implement a fixed HTTP operation in that process. Use the same request and grant tables with `kind = "http"`. Set `endpoint` to the exact upstream URL and path, choose a guest loopback port, and list the allowed methods. A guest request to `/` calls that one operation. POST carries at most 1 MiB as `application/octet-stream`. A sidecar that needs several operations can expose several named grants. The host administers sidecar credentials.
 
-The host strips guest headers, refuses redirects, requires HTTP/1.1 with a known request length, and times out a stream after 30 seconds. Both sides bind to loopback. Stop and start an existing VM after editing its host grant. A missing or changed grant disables that service for the existing VM. Create a new VM to activate a new binding. An iOS simulator adapter would additionally require an available Mac running that service. Karibako ships the generic HTTP integration and the read-only cache adapter.
+The generic HTTP adapter strips guest headers, refuses redirects, requires HTTP/1.1 with a known request length, and times out a stream after 30 seconds. Both sides bind to loopback. Stop and start an existing VM after editing its host grant. A missing or changed grant disables that service for the existing VM. Create a new VM to activate a new binding.
 
 When you use `--config`, grants still match the checkout selected by `--repo`. Service requests require a checkout. On restart, Karibako rechecks the original manifest path and the current host grants before enabling any previously saved binding. A missing or invalid manifest disables its services.
 

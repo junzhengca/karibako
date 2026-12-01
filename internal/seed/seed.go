@@ -26,6 +26,7 @@ type Services struct {
 	Token      string         `json:"token,omitempty"`
 	Ports      map[string]int `json:"ports,omitempty"`
 	Android    string         `json:"android,omitempty"`
+	IOS        string         `json:"ios,omitempty"`
 	AndroidKey []byte         `json:"-"`
 }
 

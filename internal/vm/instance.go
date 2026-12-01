@@ -87,6 +87,9 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 		bindings.Ports = make(map[string]int, len(config.Services))
 		for _, svc := range config.Services {
 			bindings.Ports[svc.Name] = svc.Port
+			if svc.Kind == project.IOSSimulator {
+				bindings.IOS = svc.Name
+			}
 			if svc.Kind == project.AndroidEmulator {
 				bindings.Android = svc.Name
 				bindings.AndroidKey, err = prepareAndroidKey(tmp)

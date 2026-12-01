@@ -20,6 +20,7 @@ type serviceBindings struct {
 	Token   string         `json:"token"`
 	Ports   map[string]int `json:"ports"`
 	Android string         `json:"android"`
+	IOS     string         `json:"ios"`
 }
 
 func main() {
@@ -161,7 +162,14 @@ func serveWithStop(stop <-chan struct{}, port io.ReadWriteCloser, target string,
 				case slots <- struct{}{}:
 					go func() {
 						defer func() { <-slots }()
-						sendService(conn, session, bindings.Token, svcName, svcName == bindings.Android)
+						limit := 40 * time.Second
+						switch svcName {
+						case bindings.Android:
+							limit = 0
+						case bindings.IOS:
+							limit = 13 * time.Minute
+						}
+						sendService(conn, session, bindings.Token, svcName, limit)
 					}()
 				default:
 					conn.Close()
@@ -200,7 +208,7 @@ func forward(stream net.Conn, target string) {
 	<-done
 }
 
-func sendService(conn net.Conn, session *yamux.Session, token, name string, persistent bool) {
+func sendService(conn net.Conn, session *yamux.Session, token, name string, limit time.Duration) {
 	defer conn.Close()
 	deadline := time.Now().Add(40 * time.Second)
 	conn.SetDeadline(deadline)
@@ -213,9 +221,13 @@ func sendService(conn net.Conn, session *yamux.Session, token, name string, pers
 	if _, err = fmt.Fprintf(stream, "%s\n%s\n", token, name); err != nil {
 		return
 	}
-	if persistent {
-		conn.SetDeadline(time.Time{})
-		stream.SetDeadline(time.Time{})
+	if limit != 40*time.Second {
+		deadline = time.Time{}
+		if limit != 0 {
+			deadline = time.Now().Add(limit)
+		}
+		conn.SetDeadline(deadline)
+		stream.SetDeadline(deadline)
 	}
 	done := make(chan struct{})
 	go func() { _, _ = io.Copy(stream, conn); stream.Close(); close(done) }()

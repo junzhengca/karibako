@@ -59,7 +59,7 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
             sed -i "s/KARIBAKO_SIMULATOR_MARKER/$1/g" Sources/SimulatorProbe/Probe.swift
             tar -czf /tmp/ios-input.tar.gz Package.swift Sources Tests
             mkdir -p /artifacts/ios
-            wget -qO /tmp/ios-output.tar.gz --post-file=/tmp/ios-input.tar.gz \
+            wget -T 660 -qO /tmp/ios-output.tar.gz --post-file=/tmp/ios-input.tar.gz \
                 http://127.0.0.1:9580/test/SimulatorProbe
             tar -xzf /tmp/ios-output.tar.gz -C /artifacts/ios
             git restore Sources/SimulatorProbe/Probe.swift

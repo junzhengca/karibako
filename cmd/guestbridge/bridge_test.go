@@ -20,7 +20,7 @@ func TestServiceStreamCarriesGuestTokenAndNamedRequest(t *testing.T) {
 			return
 		}
 		defer session.Close()
-		sendService(bridge, session, "unique-token", "cache", false)
+		sendService(bridge, session, "unique-token", "cache", 40*time.Second)
 	}()
 	mux, err := yamux.Client(host, nil)
 	if err != nil {
