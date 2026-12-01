@@ -95,10 +95,24 @@ try {
     $artifacts = @(Get-ChildItem -LiteralPath $export -Recurse -File -Filter result.txt)
     if ($artifacts.Count -ne 1 -or (Get-Content -LiteralPath $artifacts[0].FullName) -ne 'recovered') { throw 'Exported artifact differs' }
     Invoke-Kb destroy one
+
+    Invoke-Kb exec two '--' sh -ec 'echo older > tracked.txt; git stash push -qm older; echo newer > tracked.txt; git stash push -qm newer'
+    $older = Invoke-Kb exec two '--' git rev-parse 'stash@{1}'
+    $newer = Invoke-Kb exec two '--' git rev-parse 'stash@{0}'
+    Invoke-Kb export two --commits | Out-Host
+    $guard = Start-Process -FilePath $Karibako -ArgumentList 'destroy','two' -PassThru -Wait -WindowStyle Hidden -RedirectStandardError $guardLog
+    if ($guard.ExitCode -eq 0 -or (Get-Content -LiteralPath $guardLog -Raw) -notmatch [regex]::Escape($older)) {
+        throw "Expected destroy to identify the older stash $older and preserve the VM"
+    }
+    if ((Invoke-Kb exec two '--' git show 'stash@{1}:tracked.txt') -ne 'older') { throw 'Older stash was lost' }
+    Invoke-Kb exec two '--' git tag --no-sign saved-stash $older
+    Invoke-Kb export two --commits | Out-Host
     Invoke-Kb destroy two
+    if ((Invoke-Git -C $staging show "${older}:tracked.txt") -ne 'older' -or
+        (Invoke-Git -C $staging show "${newer}:tracked.txt") -ne 'newer') { throw 'Stashes differ on the host' }
     if ((Invoke-Kb list --json | ConvertFrom-Json).Count -gt 0) { throw 'Destroyed VM still listed' }
     $passed = $true
-    Write-Host 'Passed two-VM isolation, cold restart, TCP forwarding, Git and artifact recovery, and teardown.'
+    Write-Host 'Passed two-VM isolation, cold restart, TCP forwarding, commit, stash and artifact recovery, and teardown.'
 } finally {
     if ($forward -and !$forward.HasExited) { $forward.Kill(); $forward.WaitForExit() }
     if (!$passed -and $env:KARIBAKO_HOME -eq (Join-Path $fixture 'state')) {

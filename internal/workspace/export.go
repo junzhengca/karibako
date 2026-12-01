@@ -328,6 +328,23 @@ func DirtyFor(run Remote, stateDir, name, initialHEAD, guestOS string) (bool, er
 	if err != nil {
 		return true, err
 	}
+	if r.Refs["refs/stash"] != "" {
+		// Older stashes live in the reflog. Export pins only HEAD and ref tips.
+		stashes, err := query(run, "git", "--no-replace-objects", "-C", ws, "rev-list", "--walk-reflogs", "refs/stash", "--")
+		if err != nil {
+			return true, err
+		}
+		tips := r.tips()
+		for line := range strings.SplitSeq(stashes, "\n") {
+			stash := strings.TrimSuffix(line, "\r")
+			if !oid.MatchString(stash) {
+				return true, errors.New("invalid Git stash reflog entry")
+			}
+			if _, found := slices.BinarySearch(tips, stash); !found {
+				return true, fmt.Errorf("stash %s needs a ref before cleanup. Run 'git tag --no-sign stash-%s %s' in the sandbox, then 'karibako export %s --commits' on the host", stash, stash[:12], stash, name)
+			}
+		}
+	}
 	t, err := guestTreeFor(run, "", guestOS)
 	if err != nil {
 		return true, err

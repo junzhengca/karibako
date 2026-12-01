@@ -184,6 +184,7 @@ karibako export fix-parser --commits --artifacts
 
 - `karibako stop fix-parser` 与 `karibako start fix-parser` 可随时关停与重启虚拟机，完整保留客户机磁盘状态。
 - `karibako destroy fix-parser` 会先校验 `/workspace` 的 Git 状态与 `/artifacts` 文件均已导出，确认无遗漏后再删除虚拟机。
+- 如果 `destroy` 提示某条较早的 Git stash 尚未保存，请在沙箱内执行提示中的 `git tag` 命令，再在主机上运行 `karibako export fix-parser --commits` 保存这条 stash。
 - 如果你明确希望丢弃整块磁盘（包括未导出的修改与文件），请使用 `karibako destroy fix-parser --discard`。
 
 ## 项目配置、工具包与宿主机服务
