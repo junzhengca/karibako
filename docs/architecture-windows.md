@@ -6,11 +6,12 @@ See also: [Architecture overview](../README.md#architecture) · [Linux (WSL2 KVM
 
 ## Host-to-guest stack
 
-On Windows, every sandbox runs as an isolated QEMU virtual machine accelerated by WHPX, owned by a detached per-VM supervisor process (`karibako.exe _supervise <name>`). The guest has no virtual network interface (`-nic none`); all control, SSH, file transfer, port forwarding, and explicitly granted host HTTP service traffic flows over a single `virtio-serial` channel multiplexed with `yamux`.
+On Windows, your coding agent or harness runs on the host and invokes `karibako.exe` to execute builds, servers, and tests inside an isolated QEMU virtual machine accelerated by WHPX. Each sandbox is owned by a detached per-VM supervisor process (`karibako.exe _supervise <name>`). The guest has no virtual network interface (`-nic none`); all control, SSH, file transfer, port forwarding, and explicitly granted host HTTP service traffic flows over a single `virtio-serial` channel multiplexed with `yamux`.
 
 ```mermaid
 flowchart TB
     subgraph Host["Windows 11 x64 Host (User Session)"]
+        Agent["Coding Agent / User / Harness"]
         CLI["karibako.exe CLI (exec / shell / export / forward)"]
         SSHClient["ssh.exe (interactive shell)"]
         GitHost["git.exe (Git for Windows)"]
@@ -38,9 +39,10 @@ flowchart TB
         Bridge["karibako-guestbridge (yamux Server)"]
         SSHD["sshd (127.0.0.1:22, agent pubkey only)"]
         SvcListen["Service Listeners (127.0.0.1:PORT)"]
-        Workspace["/workspace & /artifacts (agent user)"]
+        Workspace["Guest Commands & Dev Servers (/workspace, /artifacts as agent)"]
     end
 
+    Agent -->|"create / exec / task / export"| CLI
     CLI -->|"GET /status, POST /stop|/force"| Mgmt
     CLI -->|"Go x/crypto/ssh"| SSHProxy
     SSHClient -->|"OpenSSH client"| SSHProxy
@@ -168,7 +170,7 @@ flowchart LR
     subgraph Guest["Alpine Guest"]
         Bridge["guestbridge (yamux Server)"]
         SSHD["sshd (127.0.0.1:22)"]
-        App["Agent Process / Dev Server"]
+        App["Guest Command / Dev Server (agent user)"]
         SvcPort["127.0.0.1:PORT Listener"]
     end
 

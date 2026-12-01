@@ -85,11 +85,12 @@ test = ["sh", "scripts/test.sh"]
 
 ## Architecture
 
-Karibako isolates each coding agent inside a dedicated Alpine Linux x86-64 virtual machine with its own kernel, private copy-on-write disk, and loopback-only network (`-nic none`). All host-guest control, SSH execution, port forwarding, file transfers, and explicitly granted HTTP services are multiplexed over a single `virtio-serial` channel (`org.karibako.control`) using `yamux`.
+Each coding agent or automation harness runs on the **host**—where your LLM credentials, host checkout, and tooling stay—and uses the `karibako` CLI to execute commands, builds, dev servers, and tests inside a dedicated Alpine Linux x86-64 virtual machine. Each VM has its own kernel, private copy-on-write disk, and loopback-only network (`-nic none`), running guest commands as the unprivileged Linux `agent` user in `/workspace`. All host-guest control, SSH execution, port forwarding, file transfers, and explicitly granted HTTP services are multiplexed over a single `virtio-serial` channel (`org.karibako.control`) using `yamux`.
 
 ```mermaid
 flowchart LR
     subgraph Host["Host OS (Windows x64 or Linux WSL2)"]
+        Agent["Coding Agent / User / Harness"]
         CLI["karibako CLI (exec / shell / export / forward)"]
         subgraph Sup["Per-VM Supervisor (karibako _supervise)"]
             Mgmt["HTTP Control API (127.0.0.1, Bearer token)"]
@@ -111,9 +112,10 @@ flowchart LR
         Bridge["karibako-guestbridge (yamux Server)"]
         SSHD["sshd (127.0.0.1:22, agent pubkey)"]
         Svc["Service Listeners (127.0.0.1:PORT)"]
-        Work["/workspace & /artifacts"]
+        Work["Guest Commands & Dev Servers (/workspace, /artifacts)"]
     end
 
+    Agent -->|"create / exec / task / export"| CLI
     CLI -->|"status / stop / force"| Mgmt
     CLI -->|"Ed25519 SSH"| Proxy
     Proxy -->|"host → guest streams"| Mux
@@ -124,13 +126,14 @@ flowchart LR
     Store -.->|"backing qcow2 + overlay + seed.iso"| VirtIO
     VirtIO <-->|"org.karibako.control"| Bridge
     Bridge -->|"SSH"| SSHD
-    SSHD --> Work
+    SSHD -->|"runs as agent user"| Work
     Work -->|"HTTP/1.1"| Svc
     Svc -->|"service.key + name"| Bridge
 ```
 
 ### Key components
 
+- **Host-driven execution boundary:** Coding agents and orchestration loops run on the host (keeping API keys and host credentials outside the VM) and drive one or more sandboxes through `karibako`. Because the guest has `-nic none`, even if a tool or agent process is invoked inside the VM, it has no direct internet access and can only reach endpoints explicitly granted through the host HTTP service broker.
 - **Per-VM detached supervisor:** Starting a sandbox detaches `karibako _supervise NAME`, which holds an exclusive `running.lock`, owns QEMU's QMP `stdio` channel, binds ephemeral `127.0.0.1` listeners for control, SSH proxying, and the `virtio-serial` transport, and ties QEMU's lifetime to the supervisor via OS containment.
 - **Zero-NIC `virtio-serial` transport:** Without a virtual NIC, the guest has no direct route to the host network or LAN. Inside the guest, `karibako-guestbridge` runs a `yamux` server on `org.karibako.control`, forwarding host-initiated streams to `sshd` (`127.0.0.1:22`) and guest-initiated service calls (authenticated with a per-VM `service.key`) back to the host HTTP broker.
 - **Immutable base and NoCloud provisioning:** Every VM starts from a private `qcow2` overlay backed by a shared SHA-512-pinned Alpine base image plus a generated `seed.iso` (`CIDATA`) carrying fresh per-VM Ed25519 client/host SSH keys, verified offline Git APKs, `guestbridge`, and first-boot setup.

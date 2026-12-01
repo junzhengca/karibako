@@ -6,7 +6,7 @@ See also: [Architecture overview](../README.md#architecture) · [Windows (WHPX) 
 
 ## Nested virtualization and host-to-guest stack
 
-On the qualified WSL2 platform, Karibako runs inside a Linux distribution hosted by the WSL2 utility VM. Hardware virtualization (AMD-V or Intel VT-x) is exposed nested into WSL2 as `/dev/kvm`, enabling Linux `qemu-system-x86_64` to boot isolated Alpine guests with hardware acceleration (`-accel kvm -cpu host`). Each sandbox gets a detached per-VM supervisor (`karibako _supervise <name>`), a private `qcow2` overlay, and no guest NIC (`-nic none`).
+On the qualified WSL2 platform, your coding agent or harness runs in the WSL2 Linux environment (or drives it from Windows) and uses `karibako` to execute builds, servers, and tests inside nested Alpine guests. Hardware virtualization (AMD-V or Intel VT-x) is exposed nested into WSL2 as `/dev/kvm`, enabling Linux `qemu-system-x86_64` to boot isolated Alpine guests with hardware acceleration (`-accel kvm -cpu host`). Each sandbox gets a detached per-VM supervisor (`karibako _supervise <name>`), a private `qcow2` overlay, and no guest NIC (`-nic none`).
 
 ```mermaid
 flowchart TB
@@ -14,6 +14,7 @@ flowchart TB
     HyperV["Windows 11 Hyper-V / WSL2 Utility VM (nestedVirtualization=true)"]
 
     subgraph WSL["Alpine 3.23 x86-64 WSL2 Distribution (Native Linux ext4)"]
+        Agent["Coding Agent / User / Harness"]
         CLI["karibako CLI (regular user in kvm group)"]
         SSHClient["ssh (openssh-client-default)"]
         GitHost["git (host Alpine Git)"]
@@ -41,13 +42,14 @@ flowchart TB
         Bridge["karibako-guestbridge (yamux Server)"]
         SSHD["sshd (127.0.0.1:22, agent pubkey only)"]
         SvcListen["Service Listeners (127.0.0.1:PORT)"]
-        Workspace["/workspace & /artifacts (agent user)"]
+        Workspace["Guest Commands & Dev Servers (/workspace, /artifacts as agent)"]
     end
 
     HW <--> HyperV
     HyperV <--> DevKVM
     KvmBoot -.->|"modprobe kvm_amd|kvm_intel + chgrp/chmod"| DevKVM
 
+    Agent -->|"create / exec / task / export"| CLI
     CLI -->|"GET /status, POST /stop|/force"| Mgmt
     CLI -->|"Go x/crypto/ssh"| SSHProxy
     SSHClient -->|"OpenSSH client"| SSHProxy
@@ -184,7 +186,7 @@ flowchart LR
     subgraph Guest["Alpine Guest"]
         Bridge["guestbridge (yamux Server)"]
         SSHD["sshd (127.0.0.1:22)"]
-        App["Agent Process / Dev Server"]
+        App["Guest Command / Dev Server (agent user)"]
         SvcPort["127.0.0.1:PORT Listener"]
     end
 
