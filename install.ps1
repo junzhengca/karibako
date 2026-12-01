@@ -17,7 +17,7 @@ function Get-KaribakoPath([string]$Path, [string]$Root, [string]$Bin) {
 function Set-KaribakoUserEnvironment([string]$Root, [string]$Bin, [string]$Qemu, [string[]]$ToolDirs) {
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     try {
-        $raw = $key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $raw = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         $newPath = Get-KaribakoPath $raw $Root $Bin
         $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
         foreach ($dir in $ToolDirs) {
@@ -26,11 +26,17 @@ function Set-KaribakoUserEnvironment([string]$Root, [string]$Bin, [string]$Qemu,
             }
         }
         if ($newPath -cne $raw) {
-            $kind = if ($key.GetValueNames() -contains 'Path') { $key.GetValueKind('Path') } else { 'ExpandString' }
+            $kind = if ($null -ne $raw) { $key.GetValueKind('Path') } else { 'ExpandString' }
             $key.SetValue('Path', $newPath, $kind)
         }
         # The User setter also broadcasts the changes to Explorer for new terminals.
-        [Environment]::SetEnvironmentVariable('KARIBAKO_QEMU_DIR', $Qemu, 'User')
+        try { [Environment]::SetEnvironmentVariable('KARIBAKO_QEMU_DIR', $Qemu, 'User') }
+        catch {
+            if ($newPath -cne $raw) {
+                if ($null -eq $raw) { $key.DeleteValue('Path') } else { $key.SetValue('Path', $raw, $kind) }
+            }
+            throw
+        }
     } finally { $key.Dispose() }
 }
 
@@ -115,6 +121,12 @@ function Install-Karibako([string]$AssetDirectory) {
         $systemQemu = Find-Application 'qemu-system-x86_64.exe' (Join-Path $env:ProgramFiles 'qemu\qemu-system-x86_64.exe')
         $candidates = @($env:KARIBAKO_QEMU_DIR)
         if ($systemQemu) { $candidates += Split-Path -Parent $systemQemu }
+        $qemuRoot = Join-Path $env:LOCALAPPDATA 'Programs\Karibako-QEMU'
+        if (Test-Path -LiteralPath $qemuRoot -PathType Container) {
+            $candidates += @(Get-ChildItem -LiteralPath $qemuRoot -Directory | Where-Object {
+                $_.Name -match '^\d+\.\d+\.\d+-\d{8}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'share\bios-256k.bin') -PathType Leaf)
+            } | Sort-Object LastWriteTimeUtc -Descending | ForEach-Object FullName)
+        }
         $qemu = $null
         foreach ($dir in $candidates) {
             if ($dir -and (Test-Path -LiteralPath (Join-Path $dir 'qemu-system-x86_64.exe') -PathType Leaf) -and

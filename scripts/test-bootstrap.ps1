@@ -10,14 +10,16 @@ $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $fixture = New-Item -Type Directory -Path (Join-Path $tempRoot ('karibako-bootstrap-test-' + [guid]::NewGuid()))
 $originalPath = $env:Path
 $originalLocal = $env:LOCALAPPDATA
+$originalPrograms = $env:ProgramFiles
 $originalQemu = $env:KARIBAKO_QEMU_DIR
 try {
     $env:LOCALAPPDATA = $fixture.FullName
+    $env:ProgramFiles = $fixture.FullName
     $env:KARIBAKO_QEMU_DIR = $fixture.FullName
     foreach ($app in 'qemu-system-x86_64.exe', 'qemu-img.exe', 'git.exe', 'ssh.exe') {
         Set-Content -LiteralPath (Join-Path $fixture.FullName $app) -Value 'present'
     }
-    $env:Path = "$($fixture.FullName);$originalPath"
+    $env:Path = "$($fixture.FullName);$([Environment]::SystemDirectory)"
     $installRoot = Join-Path $env:LOCALAPPDATA 'Programs\Karibako'
     $userPath = '%USERPROFILE%\bin;C:\other\windows-amd64-aaaaaaaaaaaaaaaa'
     # Only the user's registry and environment broadcast are substituted.
@@ -90,10 +92,25 @@ exit /b 0
         !(Test-Path -LiteralPath (Join-Path $first 'karibako.cmd'))) {
         throw 'Upgrade or repeat installation damaged PATH or the previous release.'
     }
+    # An interrupted setup can leave the pinned QEMU extraction before saving its path.
+    $env:KARIBAKO_QEMU_DIR = $null
+    $qemuCache = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'Programs\Karibako-QEMU\11.1.0-20260811'))
+    $firmware = $qemuCache.CreateSubdirectory('share')
+    Set-Content -LiteralPath (Join-Path $firmware.FullName 'bios-256k.bin') -Value 'present'
+    foreach ($file in 'qemu-system-x86_64.exe', 'qemu-img.exe') {
+        [IO.File]::Move((Join-Path $fixture.FullName $file), (Join-Path $qemuCache.FullName $file))
+    }
+    function Install-WinGetTool($Name, $Id, $Locations) {
+        if ($Name -eq '7z.exe') { throw 'Tried to install 7-Zip even though QEMU was already extracted.' }
+        Find-Application $Name $Locations
+    }
+    Install-Karibako -AssetDirectory $assets.FullName
+    if ($env:KARIBAKO_QEMU_DIR -ne $qemuCache.FullName) { throw 'Did not recover the existing QEMU installation.' }
     Write-Host 'Windows bootstrap checks passed.'
 } finally {
     $env:Path = $originalPath
     $env:LOCALAPPDATA = $originalLocal
+    $env:ProgramFiles = $originalPrograms
     $env:KARIBAKO_QEMU_DIR = $originalQemu
     if ($fixture.Parent.FullName -eq $tempRoot -and $fixture.Name -match '^karibako-bootstrap-test-[a-f0-9-]{36}$') {
         Remove-Item -LiteralPath $fixture.FullName -Recurse -Force
