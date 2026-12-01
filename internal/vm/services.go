@@ -1,3 +1,5 @@
+//go:build (windows || linux) && amd64
+
 package vm
 
 import (

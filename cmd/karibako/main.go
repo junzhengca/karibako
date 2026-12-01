@@ -1,3 +1,5 @@
+//go:build (windows || linux) && amd64
+
 package main
 
 import (
@@ -254,7 +256,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return err
 			}
 		} else {
-			fmt.Fprintf(out, "%s -> %s   WHPX: %t\n%s\n", d.Host, d.Guest, d.WHPX, d.QEMUVersion)
+			fmt.Fprintf(out, "%s -> %s   %s: %t\n%s\n", d.Host, d.Guest, strings.ToUpper(vm.Accelerator), d.WHPX || d.KVM, d.QEMUVersion)
 			if *bootTest {
 				fmt.Fprintln(out, "Guest boot test:", d.BootTest)
 			}
@@ -297,7 +299,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		if op == "plan" {
 			return jsonOut(out, map[string]any{
-				"provider": "qemu-whpx", "host": "windows/amd64", "guest": "linux/amd64", "network": "none",
+				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": "linux/amd64", "network": "none",
 				"repo": o.repo, "ref": o.ref, "snapshot": o.snapshot, "base_sha512": assets.BaseSHA512,
 				"cpus": o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
 				"tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "pack_files": o.config.Files,

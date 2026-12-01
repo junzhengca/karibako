@@ -1,0 +1,160 @@
+"""Run the real KVM CLI lifecycle as a regular Linux user, using a cached base."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import uuid
+
+
+def check_forward(binary, env, fixture):
+    with subprocess.Popen([binary, "forward", "one", "0", "8090"], cwd=fixture, env=env,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as proc:
+        try:
+            if not select.select([proc.stdout], [], [], 15)[0]:
+                raise RuntimeError("forward timed out publishing its listener")
+            endpoint = os.read(proc.stdout.fileno(), 128).strip()
+            match = re.fullmatch(rb"127\.0\.0\.1:([1-9][0-9]*)", endpoint)
+            assert match, f"unexpected forward endpoint {endpoint!r}"
+            nonce = b"\x00\xff" + os.urandom(64)
+            with socket.create_connection(("127.0.0.1", int(match[1])), timeout=10) as sock:
+                sock.sendall(nonce)
+                with sock.makefile("rb") as echo:
+                    assert echo.read(len(nonce)) == nonce, "forward changed the binary payload"
+        finally:
+            proc.send_signal(signal.SIGINT)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+def smoke(binary, image):
+    if sys.platform != "linux" or os.geteuid() == 0:
+        raise SystemExit("Run the smoke test as a non-root Linux user with KVM access.")
+    if not __debug__:
+        raise SystemExit("Run Python with assertions enabled.")
+    binary, image = binary.resolve(strict=True), image.resolve(strict=True)
+    fixture = Path(tempfile.mkdtemp(prefix="karibako-kvm-"))
+    print(f"Fixture: {fixture}", flush=True)
+    home, repo = fixture / "state", fixture / "source checkout"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(KARIBAKO_HOME=str(home), GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+    def run(*args, data=b"", status=0):
+        p = subprocess.run(args, input=data, capture_output=True, cwd=fixture, env=env, timeout=200)
+        if p.returncode != status:
+            raise RuntimeError(f"{args} exited {p.returncode}, expected {status}\n{p.stdout!r}\n{p.stderr!r}")
+        return p
+
+    def cli(*args):
+        return run(binary, *args).stdout.strip()
+
+    def guest(name, *args):
+        return cli("exec", name, "--", *args)
+
+    def git(path, *args):
+        return run("git", "-C", path, *args).stdout.strip()
+
+    try:
+        home.mkdir(mode=0o700)
+        images = home / "images"
+        images.mkdir(mode=0o700)
+        cached = images / "nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2"
+        shutil.copyfile(image, cached)
+        assert Path(os.fsdecode(cli("image", "pull", "--offline"))) == cached
+        doctor = json.loads(cli("doctor", "--json", "--boot-test"))
+        assert doctor["host"] == doctor["guest"] == "linux/amd64" and doctor["kvm"], doctor
+        assert doctor["boot_test"] == "passed" and not doctor["problems"], doctor
+        assert json.loads(cli("list", "--json")) == [], "doctor left its probe behind"
+        print("Passed non-root KVM diagnostics and guest boot", flush=True)
+
+        repo.mkdir()
+        git(repo, "init", "-q", "--template=")
+        tracked = repo / "tracked.txt"
+        tracked.write_bytes(b"baseline\n")
+        git(repo, "add", "tracked.txt")
+        git(repo, "-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "baseline")
+        private = repo / "private.txt"
+        private.write_bytes(os.urandom(32))
+        options = ("--offline", "--repo", repo, "--memory", "512", "--disk", "2")
+        plan = json.loads(cli("plan", *options))
+        assert (plan["provider"], plan["network"], plan["repo"]) == ("qemu-kvm", "none", str(repo)), plan
+        nonce = b"\x00\xff" + os.urandom(128)
+        result = run(binary, "run", *options, "--", "sh", "-c", "cat; exit 41", data=nonce, status=41)
+        assert result.stdout == nonce, "run changed guest stdin/stdout"
+        task, = json.loads(cli("list", "--json"))
+        assert task["running"] and task["imported"]
+        cli("destroy", task["name"])
+
+        boots = {}
+        boot_id = "/proc/sys/kernel/random/boot_id"
+        for name in ("one", "two"):
+            cli("create", name, *options)
+            boots[name] = uuid.UUID(guest(name, "cat", boot_id).decode())
+            assert guest(name, "id", "-un") == b"agent"
+            assert guest(name, "ls", "-1", "/sys/class/net") == b"lo"
+            guest(name, "sh", "-ec", 'test ! -e private.txt; test ! -e "$1"; test -w /artifacts; test ! -r /dev/sr0',
+                  "guest", private)
+            assert guest(name, "git", "rev-parse", "HEAD") == git(repo, "rev-parse", "HEAD")
+            blocks = int(guest(name, "df", "-kP", "/workspace").splitlines()[-1].split()[1])
+            assert 1_800_000 <= blocks <= 2_097_152, f"unexpected 2 GiB guest disk capacity: {blocks} KiB"
+        assert boots["one"] != boots["two"], "guests share a boot ID"
+        rows = json.loads(cli("list", "--json"))
+        assert {r["name"] for r in rows if r["running"] and r["imported"]} == {"one", "two"}, rows
+        disks = home / "instances"
+        assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
+
+        shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
+        assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
+        guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
+        assert guest("two", "cat", "tracked.txt") == b"baseline" and tracked.read_bytes() == b"baseline\n"
+        guard = run(binary, "destroy", "one", status=125)
+        assert b"unexported work" in guard.stderr, guard.stderr
+        guest("one", "git", "commit", "-qam", "edited")
+        head = guest("one", "git", "rev-parse", "HEAD")
+        print("Passed binary run, shell, two-VM isolation and guarded destroy", flush=True)
+
+        cli("stop", "one")
+        assert not json.loads(cli("inspect", "one"))["running"]
+        cli("start", "one")
+        assert json.loads(cli("inspect", "one"))["running"]
+        assert uuid.UUID(guest("one", "cat", boot_id).decode()) != boots["one"]
+        assert guest("one", "git", "rev-parse", "HEAD") == head
+        assert cli("logs", "one"), "missing guest logs"
+        guest("one", "sh", "-ec", "busybox nc -l -p 8090 -s 127.0.0.1 -e /bin/cat </dev/null >/dev/null 2>&1 &")
+        check_forward(binary, env, fixture)
+
+        export = Path(os.fsdecode(cli("export", "one", "--commits", "--artifacts")))
+        assert export == home / "exports/one"
+        artifact, = export.glob("*/artifacts/result.txt")
+        assert artifact.read_bytes() == b"recovered\n"
+        assert git(home / "staging.git", "rev-parse", "refs/heads/one") == head
+        cli("destroy", "one")
+        cli("destroy", "two")
+        assert json.loads(cli("list", "--json")) == [] and not any(disks.iterdir())
+    except BaseException:
+        print(f"Retaining fixture for diagnosis: {fixture}", file=sys.stderr)
+        for record in (home / "instances").glob("*/instance.json"):
+            try:
+                run(binary, "stop", record.parent.name, "--force")
+            except Exception as err:
+                print(f"Cleanup: {err}", file=sys.stderr)
+        raise
+    shutil.rmtree(fixture)
+    print("Passed cold restart, binary TCP forwarding, Git and artifact recovery, and teardown")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path, help="Linux karibako executable beside its guestbridge and APKs")
+    parser.add_argument("image", type=Path, help="pinned Alpine base qcow2")
+    smoke(**vars(parser.parse_args()))

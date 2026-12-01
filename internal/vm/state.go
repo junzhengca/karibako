@@ -1,3 +1,5 @@
+//go:build (windows || linux) && amd64
+
 package vm
 
 import (
@@ -12,14 +14,14 @@ import (
 	"strings"
 
 	"github.com/junzhengca/karibako/internal/project"
-
-	"golang.org/x/sys/windows"
 )
 
 var instanceName = regexp.MustCompile("^[a-z][a-z0-9-]{0,31}$")
 
+var reservedName = regexp.MustCompile("^(con|prn|aux|nul|com[1-9]|lpt[1-9])$")
+
 func ValidName(name string) bool {
-	return instanceName.MatchString(name) && filepath.IsLocal(name)
+	return instanceName.MatchString(name) && !reservedName.MatchString(name)
 }
 
 func command(args []string) (string, error) {
@@ -69,31 +71,12 @@ func Open() (Store, error) {
 	if err != nil {
 		return Store{}, err
 	}
-	for _, sub := range []string{"instances", "locks"} {
+	for _, sub := range privateStoreDirs {
 		if err := privateDir(filepath.Join(h, sub)); err != nil {
 			return Store{}, err
 		}
 	}
 	return Store{h}, nil
-}
-
-func privateDir(path string) error {
-	if err := os.MkdirAll(path, 0700); err != nil {
-		return err
-	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return err
-	}
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;" + user.User.Sid.String() + ")")
-	if err != nil {
-		return err
-	}
-	acl, _, err := sd.DACL()
-	if err != nil {
-		return err
-	}
-	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
 }
 
 func (s Store) Dir(name string) (string, error) {
@@ -125,22 +108,22 @@ func (s Store) Lock(name string) (*os.File, error) {
 	return acquire(filepath.Join(s.Home, "locks", name+".lock"))
 }
 func acquire(path string) (*os.File, error) {
-	return fileLock(path, windows.LOCKFILE_EXCLUSIVE_LOCK)
+	return fileLock(path, true)
 }
 
 func (s Store) SessionLock(name string) (*os.File, error) {
 	if _, err := s.Dir(name); err != nil {
 		return nil, err
 	}
-	return fileLock(filepath.Join(s.Home, "locks", name+".lock"), 0)
+	return fileLock(filepath.Join(s.Home, "locks", name+".lock"), false)
 }
 
-func fileLock(path string, flags uint32) (*os.File, error) {
+func fileLock(path string, exclusive bool) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
-	err = windows.LockFileEx(windows.Handle(f.Fd()), flags|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{})
+	err = lockFile(f, exclusive)
 	if err != nil {
 		f.Close()
 		return nil, fmt.Errorf("sandbox operation in progress: %w", err)

@@ -1,8 +1,15 @@
 # Karibako
 
-Karibako runs a coding task in its own Linux VM. Give it a Git commit, run a coding agent or shell command, then bring commits and build artifacts back to Windows. Each sandbox has its own writable disk. The default guest sees its checkout and a loopback network interface.
+Karibako runs a coding task in its own Linux VM. Give it a Git commit, run a coding agent or shell command, then bring commits and build artifacts back to the host. Each sandbox has its own writable disk. The default guest sees its checkout and a loopback network interface.
 
-**Tested platform:** Windows 11 Home x64 with Windows Hypervisor Platform, QEMU x86-64 and an Alpine Linux x86-64 guest. See [Windows setup](docs/setup.md) for the source build, QEMU installation and offline cache. The source build produces `build\karibako.exe`. The examples below assume the executable is on PATH.
+Both verified hosts run Alpine Linux x86-64 guests.
+
+| Run the CLI in | Virtualization | Setup |
+| --- | --- | --- |
+| Windows 11 Home x64 | QEMU with Windows Hypervisor Platform (WHPX) | [Windows setup](docs/setup.md) |
+| Alpine 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64, AMD Ryzen AI 9 HX 370 | Linux QEMU with nested KVM | [WSL2 setup and lifecycle test](docs/wsl2.md) |
+
+The examples below use PowerShell and assume the executable is on PATH. In WSL2, run the Linux CLI inside the distribution and use Linux paths for repositories and exports.
 
 ## Run a sandbox
 
@@ -48,6 +55,6 @@ test = ["sh", "scripts/test.sh"]
 
 ## Isolation and limits
 
-The guest has a private qcow2 overlay, per-VM SSH keys, a virtio-serial control connection, and no NIC. A Windows Job object ties QEMU to its supervisor. The host checkout, environment credentials and Docker socket are outside the guest. An explicitly imported directory can still contain credentials. The recovery check covers Git state under `/workspace` and files under `/artifacts`. Quiesce background writers before export or destroy.
+The guest has a private qcow2 overlay, per-VM SSH keys, a virtio-serial control connection, and no NIC. Windows ties QEMU to its supervisor with a Job object. Linux terminates QEMU if its supervisor dies using a parent-death signal. The host checkout, environment credentials and Docker socket are outside the guest. An explicitly imported directory can still contain credentials. The recovery check covers Git state under `/workspace` and files under `/artifacts`. Quiesce background writers before export or destroy.
 
-The base guest includes BusyBox, Git, OpenSSH and the Karibako bridge. Bring Linux binaries or dependencies with your project or pack. The tested Windows configuration is a local developer sandbox. Adversarial multi-tenant deployment, Linux KVM hosting, macOS and Windows on Arm are outside the verified support matrix. [QEMU security model](https://www.qemu.org/docs/master/system/security.html)
+The base guest includes BusyBox, Git, OpenSSH and the Karibako bridge. Bring Linux binaries or dependencies with your project or pack. These configurations are for local development. Bare-metal Linux, other WSL2 configurations, macOS and Windows on Arm await hardware qualification. [QEMU security model](https://www.qemu.org/docs/master/system/security.html)

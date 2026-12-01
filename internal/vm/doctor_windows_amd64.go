@@ -1,50 +1,25 @@
 package vm
 
 import (
-	"context"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"slices"
-	"strings"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-type Diagnostics struct {
-	Host        string   `json:"host"`
-	Guest       string   `json:"guest"`
-	QEMU        string   `json:"qemu,omitempty"`
-	QEMUVersion string   `json:"qemu_version,omitempty"`
-	WHPX        bool     `json:"whpx"`
-	Problems    []string `json:"problems"`
+const (
+	Accelerator       = "whpx"
+	executableSuffix  = ".exe"
+	hypervisorProblem = "WHPX partition unavailable: %v. Enable firmware virtualization and Windows Hypervisor Platform, then restart Windows."
+	gitProblem        = "Git for Windows is missing"
+)
+
+type acceleratorStatus struct {
+	WHPX bool `json:"whpx"`
+	KVM  bool `json:"-"`
 }
 
-func tool(name string) (string, error) {
-	if dir := os.Getenv("KARIBAKO_QEMU_DIR"); dir != "" {
-		p, err := filepath.Abs(filepath.Join(dir, name+".exe"))
-		if err != nil {
-			return "", err
-		}
-		if _, err = os.Stat(p); err != nil {
-			return "", err
-		}
-		return p, nil
-	}
-	if p, err := exec.LookPath(name + ".exe"); err == nil {
-		return p, nil
-	}
-	p := filepath.Join(os.Getenv("ProgramFiles"), "qemu", name+".exe")
-	if _, err := os.Stat(p); err != nil {
-		return "", fmt.Errorf("cannot find %s.exe; set KARIBAKO_QEMU_DIR to the QEMU installation", name)
-	}
-	return p, nil
-}
-
-func whp() error {
+func probeHypervisor() error {
 	dll := windows.NewLazySystemDLL("WinHvPlatform.dll")
 	create := dll.NewProc("WHvCreatePartition")
 	set := dll.NewProc("WHvSetPartitionProperty")
@@ -70,44 +45,4 @@ func whp() error {
 		return fmt.Errorf("WHvSetupPartition: HRESULT %#08x", uint32(hr))
 	}
 	return nil
-}
-
-func Doctor() Diagnostics {
-	d := Diagnostics{Host: "windows/amd64", Guest: "linux/amd64", Problems: []string{}}
-	hypervisorErr := whp()
-	if hypervisorErr != nil {
-		d.Problems = append(d.Problems, fmt.Sprintf("WHPX partition unavailable: %v. Enable firmware virtualization and Windows Hypervisor Platform, then restart Windows.", hypervisorErr))
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	q, err := tool("qemu-system-x86_64")
-	if err != nil {
-		d.Problems = append(d.Problems, err.Error())
-	} else {
-		d.QEMU = q
-		ver, err := exec.CommandContext(ctx, q, "--version").Output()
-		if err != nil {
-			d.Problems = append(d.Problems, fmt.Sprintf("run %s --version: %v", q, err))
-		} else {
-			d.QEMUVersion = strings.TrimSpace(strings.SplitN(string(ver), "\n", 2)[0])
-			out, err := exec.CommandContext(ctx, q, "-accel", "help").Output()
-			if err != nil {
-				d.Problems = append(d.Problems, fmt.Sprintf("query QEMU accelerators: %v", err))
-			} else if !slices.Contains(strings.Fields(string(out)), "whpx") {
-				d.Problems = append(d.Problems, "QEMU build lacks the WHPX accelerator")
-			} else {
-				d.WHPX = hypervisorErr == nil
-			}
-		}
-	}
-	img, err := tool("qemu-img")
-	if err != nil {
-		d.Problems = append(d.Problems, err.Error())
-	} else if err := exec.CommandContext(ctx, img, "--version").Run(); err != nil {
-		d.Problems = append(d.Problems, fmt.Sprintf("run %s --version: %v", img, err))
-	}
-	if _, err := exec.LookPath("git"); err != nil {
-		d.Problems = append(d.Problems, "Git for Windows is missing")
-	}
-	return d
 }

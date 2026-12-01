@@ -1,3 +1,5 @@
+//go:build (windows || linux) && amd64
+
 package vm
 
 import (
@@ -10,13 +12,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
 	"golang.org/x/crypto/ssh"
-	"golang.org/x/sys/windows"
 )
 
 // Prepare publishes the complete disk and seed together. A failed preparation has no public instance name.
@@ -122,7 +122,7 @@ func (s Store) client(sp Spec, timeout time.Duration) (*ssh.Client, error) {
 func (s Store) Start(ctx context.Context, sp Spec) error {
 	dir, _ := s.Dir(sp.Name)
 	if !s.Running(sp) {
-		// An unresponsive supervisor still owns its disk until Windows releases the running lock.
+		// An unresponsive supervisor still owns its disk until the OS releases the running lock.
 		lock, err := acquire(filepath.Join(dir, "running.lock"))
 		if err != nil {
 			return err
@@ -141,7 +141,7 @@ func (s Store) Start(ctx context.Context, sp Spec) error {
 		child.Stdout = log
 		child.Stderr = log
 		child.Env = append(os.Environ(), "KARIBAKO_HOME="+s.Home)
-		child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | 0x00000008}
+		child.SysProcAttr = detachedProcess()
 		if err = child.Start(); err != nil {
 			return err
 		}
@@ -203,7 +203,7 @@ func (s Store) Shell(sp Spec) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("ssh.exe", "-F", "none", "-tt", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "HostKeyAlias=karibako", "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile="+strconvQuotePath(filepath.Join(dir, "known_hosts")), "-i", filepath.Join(dir, "identity"), "-p", port, "agent@127.0.0.1", "cd /workspace && exec /bin/sh -l")
+	cmd := exec.Command("ssh"+executableSuffix, "-F", "none", "-tt", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "HostKeyAlias=karibako", "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile="+strconvQuotePath(filepath.Join(dir, "known_hosts")), "-i", filepath.Join(dir, "identity"), "-p", port, "agent@127.0.0.1", "cd /workspace && exec /bin/sh -l")
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

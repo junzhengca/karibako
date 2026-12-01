@@ -1,3 +1,5 @@
+//go:build (windows || linux) && amd64
+
 package vm
 
 import (
@@ -15,20 +17,22 @@ import (
 	"strconv"
 	"sync"
 	"time"
-	"unsafe"
 
 	"github.com/hashicorp/yamux"
-	"golang.org/x/sys/windows"
 )
 
 func machineArgs(sp Spec, address string) []string {
 	_, port, _ := net.SplitHostPort(address)
-	return []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", "q35", "-accel", "whpx",
+	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", "q35", "-accel", Accelerator,
 		"-smp", strconv.Itoa(sp.CPUs), "-m", strconv.Itoa(sp.MemoryMiB), "-display", "none", "-nic", "none", "-no-reboot",
 		"-serial", "file:console.log", "-qmp", "stdio", "-boot", "order=c",
 		"-drive", "file=disk.qcow2,format=qcow2,if=virtio", "-cdrom", "seed.iso",
 		"-device", "virtio-serial-pci", "-chardev", "socket,id=control,host=127.0.0.1,port=" + port,
 		"-device", "virtserialport,chardev=control,name=org.karibako.control"}
+	if Accelerator == "kvm" {
+		args = append(args, "-cpu", "host")
+	}
+	return args
 }
 
 func controlHandler(token, id string, shutdown func(bool)) http.Handler {
@@ -49,25 +53,6 @@ func controlHandler(token, id string, shutdown func(bool)) http.Handler {
 	})
 }
 
-// All children inherit this job. Windows destroys the VMM if its supervisor exits.
-func containSupervisor() (windows.Handle, error) {
-	h, err := windows.CreateJobObject(nil, nil)
-	if err != nil {
-		return 0, err
-	}
-	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	_, err = windows.SetInformationJobObject(h, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
-	if err == nil {
-		err = windows.AssignProcessToJobObject(h, windows.CurrentProcess())
-	}
-	if err != nil {
-		windows.CloseHandle(h)
-		return 0, err
-	}
-	return h, nil
-}
-
 // Supervise runs as a dedicated background process and exclusively owns QMP.
 func (s Store) Supervise(name string) error {
 	sp, err := s.Read(name)
@@ -75,12 +60,6 @@ func (s Store) Supervise(name string) error {
 		return err
 	}
 	dir, _ := s.Dir(name)
-	job, err := containSupervisor()
-	if err != nil {
-		return fmt.Errorf("supervisor job: %w", err)
-	}
-	// Closing the job terminates this process too. Keep it until the OS closes it at exit.
-	_ = job
 	lock, err := acquire(filepath.Join(dir, "running.lock"))
 	if err != nil {
 		return err
@@ -116,9 +95,11 @@ func (s Store) Supervise(name string) error {
 	if err != nil {
 		return err
 	}
-	if err = cmd.Start(); err != nil {
+	release, err := startVMM(cmd)
+	if err != nil {
 		return err
 	}
+	defer release()
 	defer cmd.Process.Kill()
 	var writer sync.Mutex
 	send := func(op string) {

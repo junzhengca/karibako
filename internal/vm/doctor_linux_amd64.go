@@ -1,0 +1,44 @@
+package vm
+
+import (
+	"fmt"
+	"os"
+
+	"golang.org/x/sys/unix"
+)
+
+const (
+	Accelerator       = "kvm"
+	executableSuffix  = ""
+	hypervisorProblem = "KVM unavailable: %v. Check WSL2 nested virtualization and read/write access to /dev/kvm for the current user (usually the kvm group)."
+	gitProblem        = "Git is missing; install git in the WSL distribution"
+)
+
+type acceleratorStatus struct {
+	WHPX bool `json:"-"`
+	KVM  bool `json:"kvm"`
+}
+
+func probeHypervisor() error {
+	dev, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer dev.Close()
+
+	// linux/kvm.h defines these system ioctls as _IO(KVMIO, 0) and _IO(KVMIO, 1).
+	const kvmGetAPIVersion = 0xae00
+	const kvmCreateVM = 0xae01
+	version, err := unix.IoctlRetInt(int(dev.Fd()), kvmGetAPIVersion)
+	if err != nil {
+		return fmt.Errorf("KVM_GET_API_VERSION: %w", err)
+	}
+	if version != 12 {
+		return fmt.Errorf("KVM_GET_API_VERSION returned %d, need 12", version)
+	}
+	vm, err := unix.IoctlRetInt(int(dev.Fd()), kvmCreateVM)
+	if err != nil {
+		return fmt.Errorf("KVM_CREATE_VM: %w", err)
+	}
+	return unix.Close(vm)
+}

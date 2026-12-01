@@ -1,3 +1,5 @@
+//go:build (windows || linux) && amd64
+
 package vm
 
 import (
@@ -10,7 +12,7 @@ import (
 	"time"
 )
 
-// Forward exposes a guest listener on Windows loopback for the life of this command.
+// Forward exposes a guest listener on host loopback for the life of this command.
 func (s Store) Forward(ctx context.Context, sp Spec, hostPort, guestPort int, out io.Writer) error {
 	client, err := s.client(sp, 8*time.Second)
 	if err != nil {

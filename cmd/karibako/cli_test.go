@@ -1,4 +1,4 @@
-//go:build windows && amd64
+//go:build (windows || linux) && amd64
 
 package main
 
@@ -27,7 +27,7 @@ func TestUnknownCommandFailsAndHelpNamesLifecycle(t *testing.T) {
 }
 
 func TestDoctorBootTestJSONReportsFailedProbe(t *testing.T) {
-	t.Setenv("KARIBAKO_HOME", t.TempDir())
+	t.Setenv("KARIBAKO_HOME", filepath.Join(t.TempDir(), "state"))
 	t.Setenv("KARIBAKO_QEMU_DIR", filepath.Join(t.TempDir(), "missing"))
 	var out, diag bytes.Buffer
 	err := cli(context.Background(), []string{"doctor", "--json", "--boot-test"}, nil, &out, &diag)

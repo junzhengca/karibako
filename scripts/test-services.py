@@ -1,6 +1,6 @@
-"""Run the real offline WHPX sandbox against a disposable HTTP cache fixture.
+"""Run the real offline sandbox against a disposable HTTP cache fixture.
 
-Usage: python scripts/test-services.py path/to/karibako.exe path/to/base.qcow2 [--go-archive PATH]
+Usage: python scripts/test-services.py CLI_PATH BASE_IMAGE [--go-archive PATH]
 Set KARIBAKO_QEMU_DIR if QEMU is installed outside PATH.
 """
 import argparse
@@ -42,6 +42,7 @@ def smoke(executable, image, go_archive=None):
 
     try:
         repo.mkdir()
+        home.mkdir(mode=0o700)
         images = home / "images"
         images.mkdir(parents=True)
         shutil.copyfile(image, images / "nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2")
