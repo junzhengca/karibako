@@ -36,8 +36,9 @@ PermitRootLogin no
 DisableForwarding yes
 SetEnv PATH=$worker:/usr/bin:/bin DEVELOPER_DIR=$DEVELOPER_DIR
 EOF
-sudo /usr/sbin/sshd -E "$worker/sshd.log" -f "$worker/sshd_config"
-if ! ssh -T -o StrictHostKeyChecking=yes -o BatchMode=yes "$alias" 'karibako version && xcrun simctl list devices --json >/dev/null'; then
-    sudo cat "$worker/sshd.log"
+sudo -n /usr/sbin/sshd -t -f "$worker/sshd_config"
+sudo -n /usr/sbin/sshd -E "$worker/sshd.log" -f "$worker/sshd_config" </dev/null >/dev/null 2>&1
+if ! ssh -T -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o BatchMode=yes "$alias" 'karibako version'; then
+    sudo -n cat "$worker/sshd.log"
     exit 1
 fi

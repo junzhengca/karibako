@@ -54,7 +54,7 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
         grants += f"ssh_host = {json.dumps(ssh_host)}\n"
         checkouts[names[1]] = remote_repo
     (home / "config.toml").write_text(grants)
-    kb("image", "pull")
+    print(f"Verified Linux base: {kb('image', 'pull')}", flush=True)
 
     def create(name):
         kb("create", name, "--offline", "--repo", checkouts[name])
@@ -62,6 +62,7 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
         return kb("exec", name, "--", "wget", "-qO-", "http://127.0.0.1:9580/device")
 
     def test(name):
+        print(f"{name}: sending source to Xcode", flush=True)
         kb("exec", name, "--", "sh", "-ec", '''
             cd /workspace
             sed -i "s/KARIBAKO_SIMULATOR_MARKER/$1/g" Sources/SimulatorProbe/Probe.swift
