@@ -21,7 +21,7 @@ func iosCommand(ctx context.Context, service project.Service, mode, id string) (
 	if service.Endpoint != "" {
 		options := []string{"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
 			"-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
-			"-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2",
+			"-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=6",
 			"--", service.Endpoint, "karibako"}
 		return exec.CommandContext(ctx, "ssh"+executableSuffix, append(options, args...)...), nil
 	}

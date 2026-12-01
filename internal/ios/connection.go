@@ -29,7 +29,9 @@ func (p Pipes) Close() error {
 func MuxConfig(log io.Writer) *yamux.Config {
 	config := yamux.DefaultConfig()
 	config.LogOutput = log
-	config.ConnectionWriteTimeout = 5 * time.Second
-	config.StreamOpenTimeout = 10 * time.Second
+	// CoreSimulator's first boot can briefly starve both ends on a busy Mac.
+	config.EnableKeepAlive = false
+	config.ConnectionWriteTimeout = 30 * time.Second
+	config.StreamOpenTimeout = 45 * time.Second
 	return config
 }

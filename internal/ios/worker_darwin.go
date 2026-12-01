@@ -196,10 +196,12 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 		}
 	}
 	if action == "test" {
+		fmt.Fprintf(log, "iOS Simulator %s: waiting for boot\n", id)
 		if _, err := simctl(ctx, "bootstatus", id, "-b"); err != nil {
 			return err
 		}
 	}
+	fmt.Fprintf(log, "iOS Simulator %s: xcodebuild %s %s\n", id, action, scheme)
 	file, err := os.Create(filepath.Join(artifacts, "xcodebuild.log"))
 	if err != nil {
 		return err
