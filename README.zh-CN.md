@@ -128,13 +128,15 @@ Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/junzhengca/
 & $setup
 ```
 
-**Linux x86-64（Ubuntu、Fedora 或 WSL2 Alpine 3.23）或 macOS（Apple Silicon / Intel）** —— 在普通用户账户下执行：
+**Linux x86-64（Ubuntu、Fedora 或 WSL2 Alpine 3.23）** —— 在普通用户账户下执行：
 
 ```sh
 curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
 ```
 
 （在没有 `curl` 的精简 Alpine 环境中，请使用 `wget -O karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh`。）
+
+**macOS（Apple Silicon / Intel）** —— 在发布包含 macOS 安装包的预览版之前，请按 [macOS 安装指南](docs/macos.md#build-and-verify-from-source)从源码构建和安装。
 
 安装脚本会自动完成以下步骤：
 - 下载并校验预编译 CLI，配置 QEMU 与宿主机依赖，拉取固定校验和的 Alpine 基础镜像，并启动一台一次性虚拟机完成真实启动校验后，才切换当前生效的 `karibako`。

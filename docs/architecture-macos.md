@@ -3,7 +3,7 @@
 This document details how Karibako runs isolated Alpine Linux 3.23.4 sandboxes on **native macOS** using QEMU and Apple's **Hypervisor.framework (`hvf`)**:
 
 - **Apple Silicon (`darwin/arm64`):** boots native `linux/arm64` Alpine Linux 3.23.4 UEFI guests (`qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host`).
-- **Intel macOS (`darwin/amd64`):** boots native `linux/amd64` Alpine Linux 3.23.4 BIOS guests (`qemu-system-x86_64 -machine q35 -accel hvf -cpu host`).
+- **Intel macOS (`darwin/amd64`):** boots native `linux/amd64` Alpine Linux 3.23.4 BIOS guests (`qemu-system-x86_64 -machine q35,hpet=off -accel hvf -cpu host`).
 
 See also: [Architecture overview](../README.md#architecture) · [Windows (WHPX) architecture](architecture-windows.md) · [Linux (Native KVM & WSL2) architecture](architecture-linux.md) · [Native macOS setup](macos.md)
 
@@ -90,7 +90,7 @@ Both macOS architectures use `-no-user-config -nodefaults -accel hvf -cpu host -
 | Setting | Apple Silicon (`darwin/arm64`) | Intel macOS (`darwin/amd64`) |
 | --- | --- | --- |
 | QEMU binary | `qemu-system-aarch64` | `qemu-system-x86_64` |
-| Machine type | `-machine virt,highmem=on` | `-machine q35` |
+| Machine type | `-machine virt,highmem=on` | `-machine q35,hpet=off` |
 | Firmware | UEFI pflash (`edk2-aarch64-code.fd` read-only + per-VM `efivars.fd`) | SeaBIOS (`-boot order=c`) |
 | Base Alpine image | `nocloud_alpine-3.23.4-aarch64-uefi-tiny-r0.qcow2` | `nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2` |
 | Seed ISO attachment | `virtio-scsi-pci` + `scsi-cd` (`virt` has no IDE bus; exposes `/dev/sr0`) | `-cdrom seed.iso` |
@@ -190,7 +190,7 @@ flowchart LR
 On macOS, per-user release binaries live under `~/Library/Application Support/Karibako/releases/` (symlinked into `/opt/homebrew/bin`, `/usr/local/bin`, or `~/.local/bin`), completely separated from user sandbox state under `$KARIBAKO_HOME` (default `~/Library/Caches/Karibako` via Go's `os.UserCacheDir()`):
 
 ```text
-~/Library/Application Support/Karibako/releases/  # Locked via .install.lock dir during installs
+~/Library/Application Support/Karibako/releases/  # Locked via install.lock during installs
 └── <release>.XXXXXX/                             # Immutable per-release directory
     ├── karibako                                  # Static darwin/arm64 or darwin/amd64 CLI
     ├── guestbridge                               # Static linux/arm64 or linux/amd64 guest daemon
@@ -232,7 +232,7 @@ ${KARIBAKO_HOME:-~/Library/Caches/Karibako}/      # Mode 0700, owned by euid
 
 Rerunning `install.sh` on macOS performs both initial installation and in-place upgrades entirely under your regular user account (never root):
 
-1. **Architecture & bin directory selection:** Detects `Darwin/arm64` or `Darwin/x86_64`, selects `KARIBAKO_BIN_DIR` (or writable `/opt/homebrew/bin`, writable `/usr/local/bin`, or `~/.local/bin`), and serializes concurrent runs with an atomic `.install.lock` directory inside `KARIBAKO_INSTALL_ROOT`.
+1. **Architecture & bin directory selection:** Detects `Darwin/arm64` or `Darwin/x86_64`, selects `KARIBAKO_BIN_DIR` (or writable `/opt/homebrew/bin`, writable `/usr/local/bin`, or `~/.local/bin`), and serializes concurrent runs with a file lock inside `KARIBAKO_INSTALL_ROOT`.
 2. **Host tools:** Uses existing QEMU (`KARIBAKO_QEMU_DIR`, `PATH`, `/opt/homebrew/bin`, `/usr/local/bin`) or runs `brew install qemu` when missing.
 3. **Immutable candidate staging:** Verifies `karibako-darwin-<arch>.tar.gz` with `shasum -a 256 -c`, extracts members via `tar -xzOf` into `<release>.XXXXXX/`, fetches or reuses verified Alpine APKs (`aarch64` or `x86_64`), and rejects mismatched digests for an already installed release tag.
 4. **Pre-activation verification gate:** Runs candidate `version`, `image pull`, and `doctor --json --boot-test` against a real HVF guest before touching the active `karibako` symlink.

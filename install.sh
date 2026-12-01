@@ -64,8 +64,10 @@ install_macos() {
     umask 022
     [ ! -L "$lib" ] || die "preserving existing symlink $lib"
     mkdir -p "$lib" "$bin_dir"
-    lockdir=$lib/.install.lock
-    lock_held=false
+    # Keep the file in place so all installers lock the same inode.
+    exec 9>"$lib/install.lock"
+    /usr/bin/perl -MFcntl=:flock -e 'open my $lock, "<&=9" or die "open install lock: $!\n"; flock($lock, LOCK_EX | LOCK_NB) or die "lock installation: $!\n";' ||
+        die "could not lock installation ($lib/install.lock)"
     work=
     candidate=
     link_dir=
@@ -75,12 +77,9 @@ install_macos() {
             rm -rf "$candidate"
         fi
         if [ -n "$link_dir" ]; then rm -rf "$link_dir"; fi
-        if [ "$lock_held" = true ]; then rmdir "$lockdir" 2>/dev/null || :; fi
     }
     trap cleanup_macos EXIT
     trap 'exit 1' HUP INT TERM
-    mkdir "$lockdir" 2>/dev/null || die "another installation is in progress ($lockdir)"
-    lock_held=true
 
     active=
     if [ -e "$cli" ] || [ -L "$cli" ]; then

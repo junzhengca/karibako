@@ -1,9 +1,9 @@
 # Native macOS setup (Apple Silicon and Intel)
 
-For a first installation or an upgrade, run the [macOS/Linux bootstrap in the README](../README.md#install-or-upgrade) from your regular macOS account (do **not** use `sudo`). It installs the prebuilt per-architecture CLI into `~/Library/Application Support/Karibako/releases/` (symlinking into `/opt/homebrew/bin`, `/usr/local/bin`, or `~/.local/bin`), installs `qemu` via Homebrew if needed, pulls the pinned Alpine guest image for your CPU architecture, and verifies a real Hypervisor.framework (`hvf`) boot before activating `karibako`.
+Use the [source build instructions](#build-and-verify-from-source) until a preview ships macOS bundles. With a locally built bundle, run `sh install.sh --asset-directory build/darwin-ARCH` from your regular macOS account, using `arm64` or `amd64` for `ARCH`. Build that bundle with `--version` set to the release in `install.sh`. The installer puts the CLI under `~/Library/Application Support/Karibako/releases/`, installs QEMU via Homebrew if needed, and verifies a real Hypervisor.framework (`hvf`) boot before activating the CLI symlink.
 
 - **Apple Silicon (`darwin/arm64`):** runs native `linux/arm64` Alpine Linux 3.23.4 UEFI guests (`qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host`) using Homebrew's EDK2 firmware (`edk2-aarch64-code.fd` + `edk2-arm-vars.fd`).
-- **Intel Mac (`darwin/amd64`):** runs native `linux/amd64` Alpine Linux 3.23.4 BIOS guests (`qemu-system-x86_64 -machine q35 -accel hvf -cpu host`).
+- **Intel Mac (`darwin/amd64`):** runs native `linux/amd64` Alpine Linux 3.23.4 BIOS guests (`qemu-system-x86_64 -machine q35,hpet=off -accel hvf -cpu host`).
 
 See also: [macOS (HVF) architecture](architecture-macos.md) · [Architecture overview](../README.md#architecture)
 

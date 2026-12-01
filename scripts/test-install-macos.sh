@@ -62,6 +62,14 @@ old=$(readlink "$cli")
 setup "$tmp/old.sh"
 [ "$(readlink "$cli")" = "$old" ]
 
+(
+    exec 9>"$KARIBAKO_INSTALL_ROOT/install.lock"
+    /usr/bin/perl -MFcntl=:flock -e 'open my $lock, "<&=9" or die $!; flock($lock, LOCK_EX | LOCK_NB) or die $!;'
+    reject "$tmp/old.sh"
+)
+setup "$tmp/old.sh"
+[ "$(readlink "$cli")" = "$old" ]
+
 bundle failed 1 v0.1.0-preview.1
 reject "$repo/install.sh"
 [ "$("$cli")" = old ]

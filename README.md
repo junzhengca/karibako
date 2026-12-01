@@ -128,13 +128,15 @@ Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/junzhengca/
 & $setup
 ```
 
-**Linux x86-64 (Ubuntu, Fedora, or WSL2 Alpine 3.23) or macOS (Apple Silicon / Intel)** — run from your regular user account:
+**Linux x86-64 (Ubuntu, Fedora, or WSL2 Alpine 3.23)** — run from your regular user account:
 
 ```sh
 curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
 ```
 
 (On minimal Alpine without `curl`, use `wget -O karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh`.)
+
+**macOS (Apple Silicon / Intel)** — build and install from a checkout until a preview ships macOS bundles. See the [macOS setup guide](docs/macos.md#build-and-verify-from-source).
 
 What the installer does:
 - Downloads and verifies the prebuilt CLI, sets up QEMU and host tools, pulls the pinned Alpine guest image, and boots a disposable VM to verify everything works before switching your active `karibako`.
