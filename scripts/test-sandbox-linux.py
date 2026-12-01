@@ -174,6 +174,15 @@ def smoke(binary, image, cpus=None, sequential=False):
     except BaseException:
         print(f"Retaining fixture for diagnosis: {fixture}", file=sys.stderr)
         for record in (home / "instances").glob("*/instance.json"):
+            for name in ("console.log", "supervisor.log"):
+                log = record.with_name(name)
+                try:
+                    with log.open("rb") as stream:
+                        stream.seek(max(0, log.stat().st_size - 8192))
+                        print(f"--- {record.parent.name}/{name} ---", file=sys.stderr)
+                        print(stream.read(8192).decode(errors="replace"), file=sys.stderr)
+                except FileNotFoundError:
+                    pass
             try:
                 run(binary, "stop", record.parent.name, "--force")
             except Exception as err:
