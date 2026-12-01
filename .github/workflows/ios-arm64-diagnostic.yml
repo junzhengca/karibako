@@ -1,0 +1,52 @@
+name: iOS ARM runner diagnostic
+on:
+  push:
+    branches: [codex/ios-ci-arm64]
+permissions:
+  contents: read
+jobs:
+  ios-arm64-tcg:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - name: Build Karibako and arrange software acceleration for the test guests
+        run: |
+          brew install qemu
+          sh scripts/build-macos.sh --arch arm64
+          qemu_dir="$RUNNER_TEMP/ios-qemu"
+          mkdir "$qemu_dir"
+          ln -s "$(command -v qemu-img)" "$qemu_dir/qemu-img"
+          cat > "$qemu_dir/qemu-system-aarch64" <<'PY'
+          #!/usr/bin/env python3
+          import os
+          import sys
+          args = list(sys.argv[1:])
+          if "-accel" in args:
+              args[args.index("-accel") + 1] = "tcg,thread=multi"
+          if "-cpu" in args:
+              args[args.index("-cpu") + 1] = "max"
+          binary = "/opt/homebrew/bin/qemu-system-aarch64"
+          os.execv(binary, [binary, *args])
+          PY
+          chmod +x "$qemu_dir/qemu-system-aarch64"
+          echo "KARIBAKO_QEMU_DIR=$qemu_dir" >> "$GITHUB_ENV"
+      - name: Start the pinned SSH worker
+        timeout-minutes: 2
+        run: sh scripts/ios-test/start-ssh-worker.sh build/darwin-arm64/karibako
+      - name: Verify the complete CLI workflow with native ARM Simulator
+        timeout-minutes: 24
+        run: python3 scripts/test-ios.py build/darwin-arm64/karibako "$RUNNER_TEMP/ios-results" --ssh-host karibako-ios-ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: karibako-ios-arm64-results
+          path: ${{ runner.temp }}/ios-results
+          if-no-files-found: warn
