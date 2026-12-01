@@ -31,6 +31,10 @@ mv -T "$stage" "$base/packs"`
 // InstallPackFiles builds and verifies the whole archive before opening a guest
 // stream. The unprivileged agent publishes files only after extraction succeeds.
 func InstallPackFiles(run Remote, files []project.File) error {
+	return InstallPackFilesFor(run, files, GuestLinux)
+}
+
+func InstallPackFilesFor(run Remote, files []project.File, guestOS string) error {
 	if len(files) == 0 {
 		return nil
 	}
@@ -62,7 +66,13 @@ func InstallPackFiles(run Remote, files []project.File) error {
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	return execute(run, []string{"sh", "-c", installPackArchive}, archive, io.Discard)
+	var args []string
+	if guestOS == GuestWindows {
+		args = []string{windowsBridge, "install-packs"}
+	} else {
+		args = []string{"sh", "-c", installPackArchive}
+	}
+	return execute(run, args, archive, io.Discard)
 }
 
 func addPackFile(tw *tar.Writer, file project.File, remaining int64) (int64, error) {

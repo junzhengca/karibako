@@ -2,6 +2,7 @@
 package assets
 
 import (
+	"crypto/sha256"
 	"crypto/sha512"
 	"errors"
 	"fmt"
@@ -9,8 +10,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 )
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 const (
 	BaseFilename = "nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2"
@@ -123,4 +128,61 @@ func verifyStream(r io.Reader, dest io.Writer, sum string, limit int64) error {
 		return fmt.Errorf("%w: SHA-512 mismatch (expected %s)", errInvalidImage, sum)
 	}
 	return nil
+}
+
+// VerifyLocalImage verifies a user-supplied base image inside KARIBAKO_HOME/images
+// against its pinned SHA-256 without following symlinks.
+func VerifyLocalImage(home, filename, sum string) (string, error) {
+	if home == "" {
+		return "", errors.New("empty Karibako home")
+	}
+	if filename == "" || strings.ContainsAny(filename, `/\`) || filename == "." || filename == ".." || filepath.Base(filename) != filename || !strings.HasSuffix(strings.ToLower(filename), ".qcow2") {
+		return "", fmt.Errorf("invalid base image filename %q", filename)
+	}
+	sum = strings.ToLower(sum)
+	if !sha256Hex.MatchString(sum) {
+		return "", errors.New("invalid base image SHA-256 digest")
+	}
+	dir := filepath.Join(home, "images")
+	full := filepath.Join(dir, filename)
+	dirInfo, err := os.Lstat(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("base image %s not found; place the prepared .qcow2 image in %s", full, dir)
+		}
+		return "", err
+	}
+	if dirInfo.Mode().Type() != os.ModeDir {
+		return "", fmt.Errorf("unsafe image directory %s", dir)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	info, err := root.Lstat(filename)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("base image %s not found; place the prepared .qcow2 image in %s", full, dir)
+		}
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("expected a regular file at %s", full)
+	}
+	f, err := root.Open(filename)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	buf := make([]byte, 1<<20)
+	if _, err := io.CopyBuffer(h, f, buf); err != nil {
+		return "", err
+	}
+	got := fmt.Sprintf("%x", h.Sum(nil))
+	if got != sum {
+		return "", fmt.Errorf("%w: SHA-256 mismatch for %s (got %s, expected %s)", errInvalidImage, full, got, sum)
+	}
+	return full, nil
 }

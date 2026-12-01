@@ -19,16 +19,29 @@ import (
 	"time"
 
 	"github.com/hashicorp/yamux"
+	"github.com/junzhengca/karibako/internal/project"
 )
 
-func machineArgs(sp Spec, address string) []string {
+func machineArgs(sp Spec, address, uefiCode string) []string {
 	_, port, _ := net.SplitHostPort(address)
 	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", "q35", "-accel", Accelerator,
 		"-smp", strconv.Itoa(sp.CPUs), "-m", strconv.Itoa(sp.MemoryMiB), "-display", "none", "-nic", "none", "-no-reboot",
-		"-serial", "file:console.log", "-qmp", "stdio", "-boot", "order=c",
+		"-serial", "file:console.log", "-qmp", "stdio"}
+	if sp.EffectiveFirmware() == project.FirmwareUEFI {
+		args = append(args,
+			"-drive", "if=pflash,format=raw,readonly=on,file="+escapeQEMUValue(uefiCode),
+			"-drive", "if=pflash,format=raw,file=efivars.fd",
+		)
+	} else {
+		args = append(args, "-boot", "order=c")
+	}
+	if sp.IsWindowsGuest() {
+		args = append(args, "-rtc", "base=localtime,driftfix=slew")
+	}
+	args = append(args,
 		"-drive", "file=disk.qcow2,format=qcow2,if=virtio", "-cdrom", "seed.iso",
-		"-device", "virtio-serial-pci", "-chardev", "socket,id=control,host=127.0.0.1,port=" + port,
-		"-device", "virtserialport,chardev=control,name=org.karibako.control"}
+		"-device", "virtio-serial-pci", "-chardev", "socket,id=control,host=127.0.0.1,port="+port,
+		"-device", "virtserialport,chardev=control,name=org.karibako.control")
 	if Accelerator == "kvm" {
 		args = append(args, "-cpu", "host")
 	}
@@ -84,7 +97,17 @@ func (s Store) Supervise(name string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String())...)
+	var uefiCode string
+	if sp.EffectiveFirmware() == project.FirmwareUEFI {
+		uefiCode, _, err = uefiFirmwarePaths()
+		if err != nil {
+			return err
+		}
+		if !isRegularFile(filepath.Join(dir, "efivars.fd")) {
+			return errors.New("missing instance UEFI NVRAM file efivars.fd")
+		}
+	}
+	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode)...)
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
 	input, err := cmd.StdinPipe()

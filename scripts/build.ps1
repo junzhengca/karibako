@@ -34,21 +34,16 @@ try {
         $env:GOTOOLCHAIN = 'local'
     }
     $modules = @()
-    foreach ($target in 'windows', 'linux') {
-        $env:GOOS = $target
-        $linkFlags = @()
-        if ($target -eq 'windows') {
-            $cmd = 'karibako'
-            $binary = 'karibako.exe'
-            $linkFlags = @('-ldflags', "-X main.version=$Version")
-        } else {
-            $cmd = 'guestbridge'
-            $binary = 'guestbridge'
-        }
-        & $Go build -mod=readonly -trimpath -buildvcs=false @linkFlags -o (Join-Path $stage $binary) "./cmd/$cmd"
-        if ($LASTEXITCODE -ne 0) { throw "Go build failed for $target/amd64" }
-        $modules += & $Go list -mod=readonly -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}' "./cmd/$cmd"
-        if ($LASTEXITCODE -ne 0) { throw "Go dependency lookup failed for $cmd" }
+    foreach ($spec in @(
+        @{ goos = 'windows'; cmd = 'karibako'; binary = 'karibako.exe'; linkFlags = @('-ldflags', "-X main.version=$Version") },
+        @{ goos = 'linux';   cmd = 'guestbridge'; binary = 'guestbridge'; linkFlags = @() },
+        @{ goos = 'windows'; cmd = 'guestbridge'; binary = 'guestbridge.exe'; linkFlags = @() }
+    )) {
+        $env:GOOS = $spec.goos
+        & $Go build -mod=readonly -trimpath -buildvcs=false @($spec.linkFlags) -o (Join-Path $stage $spec.binary) "./cmd/$($spec.cmd)"
+        if ($LASTEXITCODE -ne 0) { throw "Go build failed for $($spec.goos)/amd64 ($($spec.cmd))" }
+        $modules += & $Go list -mod=readonly -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}' "./cmd/$($spec.cmd)"
+        if ($LASTEXITCODE -ne 0) { throw "Go dependency lookup failed for $($spec.cmd)" }
     }
     $goRoot = & $Go env GOROOT
     if ($LASTEXITCODE -ne 0) { throw 'Cannot locate Go standard library licenses' }
@@ -98,7 +93,7 @@ try {
     } finally { $stream.Dispose() }
     $zipHash = (Get-FileHash -LiteralPath (Join-Path $stage $zipName)).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText((Join-Path $stage "$zipName.sha256"), "$zipHash  $zipName`n")
-    foreach ($name in 'karibako.exe', 'guestbridge', $zipName, "$zipName.sha256") {
+    foreach ($name in 'karibako.exe', 'guestbridge', 'guestbridge.exe', $zipName, "$zipName.sha256") {
         Copy-Item -LiteralPath (Join-Path $stage $name) -Destination (Join-Path $build $name) -Force
     }
     Write-Host "Built $build\$zipName (SHA-256 $zipHash)"

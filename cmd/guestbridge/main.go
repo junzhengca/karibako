@@ -8,9 +8,7 @@ import (
 	"log"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/hashicorp/yamux"
@@ -18,44 +16,102 @@ import (
 
 const portName = "org.karibako.control"
 
+type serviceBindings struct {
+	Token string         `json:"token"`
+	Ports map[string]int `json:"ports"`
+}
+
 func main() {
-	var bindings struct {
-		Token string
-		Ports map[string]int
-	}
-	if data, err := os.ReadFile("/etc/karibako-services.json"); err == nil {
-		if err := json.Unmarshal(data, &bindings); err != nil {
-			log.Fatal(err)
+	if paths, rest, ok := parseHelperInvocation(os.Args[1:], defaultGuestPaths()); ok {
+		code, err := runHelper(rest, paths, os.Stdin, os.Stdout, os.Stderr)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "guestbridge:", err)
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+		if code != 0 {
+			os.Exit(code)
+		}
+		if err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	runDaemon()
+}
+
+func parseHelperInvocation(args []string, paths guestPaths) (guestPaths, []string, bool) {
+	i := 0
+	for i < len(args) {
+		switch args[i] {
+		case "-workspace":
+			if i+1 >= len(args) {
+				return paths, nil, false
+			}
+			paths.workspace = args[i+1]
+			i += 2
+		case "-artifacts":
+			if i+1 >= len(args) {
+				return paths, nil, false
+			}
+			paths.artifacts = args[i+1]
+			i += 2
+		case "-home":
+			if i+1 >= len(args) {
+				return paths, nil, false
+			}
+			paths.home = args[i+1]
+			i += 2
+		default:
+			if isHelperCommand(args[i]) {
+				return paths, args[i:], true
+			}
+			return paths, nil, false
+		}
+	}
+	return paths, nil, false
+}
+
+func loadServices(path string) (serviceBindings, error) {
+	var bindings serviceBindings
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return bindings, nil
+	}
+	if err != nil {
+		return bindings, err
+	}
+	if err := json.Unmarshal(data, &bindings); err != nil {
+		return bindings, err
+	}
+	return bindings, nil
+}
+
+func serveLoop(stop <-chan struct{}, configPath string) {
+	bindings, err := loadServices(configPath)
+	if err != nil {
 		log.Fatal(err)
 	}
 	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
 		port, err := openPort()
 		if err == nil {
-			err = serveConfigured(port, "127.0.0.1:22", bindings.Token, bindings.Ports)
+			err = serveWithStop(stop, port, "127.0.0.1:22", bindings.Token, bindings.Ports)
+		}
+		select {
+		case <-stop:
+			return
+		default:
 		}
 		log.Print(err)
-		time.Sleep(time.Second)
-	}
-}
-
-func openPort() (*os.File, error) {
-	// Alpine's mdev does not always create the named virtio-ports symlink.
-	entries, err := filepath.Glob("/sys/class/virtio-ports/*/name")
-	if err != nil {
-		return nil, err
-	}
-	for _, entry := range entries {
-		name, err := os.ReadFile(entry)
-		if err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(string(name)) == portName {
-			return os.OpenFile(filepath.Join("/dev", filepath.Base(filepath.Dir(entry))), os.O_RDWR, 0)
+		select {
+		case <-stop:
+			return
+		case <-time.After(time.Second):
 		}
 	}
-	return nil, fmt.Errorf("virtio-serial port %s: %w", portName, os.ErrNotExist)
 }
 
 func serve(port io.ReadWriteCloser, target string) error {
@@ -63,19 +119,37 @@ func serve(port io.ReadWriteCloser, target string) error {
 }
 
 func serveConfigured(port io.ReadWriteCloser, target, token string, ports map[string]int) error {
+	return serveWithStop(nil, port, target, token, ports)
+}
+
+func serveWithStop(stop <-chan struct{}, port io.ReadWriteCloser, target, token string, ports map[string]int) error {
 	defer port.Close()
 	session, err := yamux.Server(port, nil)
 	if err != nil {
 		return err
 	}
 	defer session.Close()
+	var watchDone chan struct{}
+	if stop != nil {
+		watchDone = make(chan struct{})
+		defer close(watchDone)
+		go func() {
+			select {
+			case <-stop:
+				_ = session.Close()
+				_ = port.Close()
+			case <-watchDone:
+			}
+		}()
+	}
 	slots := make(chan struct{}, 8)
-	for name, port := range ports {
-		ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	for name, listenPort := range ports {
+		ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(listenPort)))
 		if err != nil {
 			return err
 		}
 		defer ln.Close()
+		svcName := name
 		go func() {
 			for {
 				conn, err := ln.Accept()
@@ -86,7 +160,7 @@ func serveConfigured(port io.ReadWriteCloser, target, token string, ports map[st
 				case slots <- struct{}{}:
 					go func() {
 						defer func() { <-slots }()
-						sendService(conn, session, token, name)
+						sendService(conn, session, token, svcName)
 					}()
 				default:
 					conn.Close()

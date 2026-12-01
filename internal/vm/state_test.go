@@ -3,8 +3,15 @@
 package vm
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/junzhengca/karibako/internal/project"
 )
 
 func TestInstanceNamesStayInStore(t *testing.T) {
@@ -46,4 +53,117 @@ func TestLockReleasedAndRejectsConcurrentMutation(t *testing.T) {
 		t.Fatal(err)
 	}
 	third.Close()
+}
+
+func TestWindowsCommandEncodesLiteralArguments(t *testing.T) {
+	wantArgs := []string{"powershell", "-Command", `Write-Output "hi & %TEMP% | 'quoted'"`, ""}
+	got, err := windowsCommand(wantArgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := WindowsGuestBridgePath + " exec "
+	if !strings.HasPrefix(got, prefix) {
+		t.Fatalf("unexpected prefix: %q", got)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(got, prefix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded []string
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(decoded, wantArgs) {
+		t.Fatalf("decoded %v, want %v", decoded, wantArgs)
+	}
+	if _, err := windowsCommand([]string{"bad\x00value"}); err == nil {
+		t.Fatal("accepted NUL in Windows command")
+	}
+}
+
+func TestStoreReadLegacyCompatibilityAndGuestOSPolicy(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "state")
+	t.Setenv("KARIBAKO_HOME", home)
+	store, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSpec := func(name, body string) {
+		t.Helper()
+		dir := filepath.Join(home, "instances", name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "instance.json"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Legacy v0.1.0-preview.1 record without guest_os/firmware defaults to linux/bios.
+	id := strings.Repeat("a", 32)
+	writeSpec("legacy", `{"name":"legacy","id":"`+id+`","cpus":2,"memory_mib":1024,"imported":true}`)
+	sp, err := store.Read("legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sp.EffectiveGuestOS() != project.GuestLinux || sp.EffectiveFirmware() != project.FirmwareBIOS || sp.IsWindowsGuest() {
+		t.Fatalf("unexpected legacy defaults: %+v", sp)
+	}
+
+	// Unknown future guest_os must fail closed.
+	writeSpec("future", `{"name":"future","id":"`+id+`","cpus":2,"memory_mib":1024,"imported":true,"guest_os":"plan9"}`)
+	if _, err := store.Read("future"); err == nil {
+		t.Fatal("accepted unknown guest_os")
+	}
+
+	// Windows guest record allowed on Windows host, rejected on Linux host.
+	origHost := hostOS
+	t.Cleanup(func() { hostOS = origHost })
+	writeSpec("winbox", `{"name":"winbox","id":"`+id+`","cpus":4,"memory_mib":4096,"imported":true,"guest_os":"windows"}`)
+	hostOS = "windows"
+	sp, err = store.Read("winbox")
+	if err != nil || !sp.IsWindowsGuest() || sp.EffectiveFirmware() != project.FirmwareUEFI {
+		t.Fatalf("windows host read: %+v, %v", sp, err)
+	}
+	hostOS = "linux"
+	if _, err := store.Read("winbox"); err == nil || !strings.Contains(err.Error(), "only supported on Windows hosts") {
+		t.Fatalf("expected Windows-host-only error on Linux, got %v", err)
+	}
+}
+
+func TestUEFIFirmwareDiscoveryAndCopy(t *testing.T) {
+	qemuDir := t.TempDir()
+	t.Setenv("KARIBAKO_QEMU_DIR", qemuDir)
+	if err := os.WriteFile(filepath.Join(qemuDir, "qemu-system-x86_64"+executableSuffix), []byte("stub"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := uefiFirmwarePaths(); err == nil {
+		t.Fatal("reported UEFI firmware when share files were missing")
+	}
+	share := filepath.Join(qemuDir, "share")
+	if err := os.Mkdir(share, 0700); err != nil {
+		t.Fatal(err)
+	}
+	wantCode := filepath.Join(share, "edk2-x86_64-code.fd")
+	wantVars := filepath.Join(share, "edk2-i386-vars.fd")
+	if err := os.WriteFile(wantCode, []byte("code"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wantVars, []byte("vars"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code, vars, err := uefiFirmwarePaths()
+	if err != nil || code != wantCode || vars != wantVars {
+		t.Fatalf("uefiFirmwarePaths = (%q, %q, %v), want (%q, %q)", code, vars, err, wantCode, wantVars)
+	}
+	dst := filepath.Join(t.TempDir(), "efivars.fd")
+	if err := copyFile(vars, dst, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "vars" {
+		t.Fatalf("copied vars = %q (%v)", got, err)
+	}
+	if err := copyFile(vars, dst, 0600); err == nil {
+		t.Fatal("copyFile overwrote existing efivars.fd")
+	}
 }

@@ -4,6 +4,7 @@ package vm
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,10 +12,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/junzhengca/karibako/internal/project"
 )
+
+const WindowsGuestBridgePath = `C:\ProgramData\Karibako\karibako-guestbridge.exe`
+
+var hostOS = runtime.GOOS
 
 var instanceName = regexp.MustCompile("^[a-z][a-z0-9-]{0,31}$")
 
@@ -38,6 +44,22 @@ func command(args []string) (string, error) {
 	return "cd /workspace && exec " + strings.Join(quoted, " "), nil
 }
 
+func windowsCommand(args []string) (string, error) {
+	if len(args) == 0 || args[0] == "" {
+		return "", errors.New("missing guest command")
+	}
+	for _, a := range args {
+		if strings.ContainsRune(a, 0) {
+			return "", errors.New("NUL in guest argument")
+		}
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return "", err
+	}
+	return WindowsGuestBridgePath + " exec " + base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
 type Store struct{ Home string }
 type Spec struct {
 	Name        string              `json:"name"`
@@ -50,6 +72,29 @@ type Spec struct {
 	Repo        string              `json:"repo,omitempty"`
 	Tasks       map[string][]string `json:"tasks,omitempty"`
 	Services    []project.Service   `json:"services,omitempty"`
+	GuestOS     string              `json:"guest_os,omitempty"`
+	Firmware    string              `json:"firmware,omitempty"`
+}
+
+func (sp Spec) EffectiveGuestOS() string {
+	if sp.GuestOS == "" {
+		return project.GuestLinux
+	}
+	return sp.GuestOS
+}
+
+func (sp Spec) IsWindowsGuest() bool {
+	return sp.EffectiveGuestOS() == project.GuestWindows
+}
+
+func (sp Spec) EffectiveFirmware() string {
+	if sp.Firmware != "" {
+		return sp.Firmware
+	}
+	if sp.IsWindowsGuest() {
+		return project.FirmwareUEFI
+	}
+	return project.FirmwareBIOS
 }
 type runtimeInfo struct {
 	Control  string
@@ -97,6 +142,20 @@ func (s Store) Read(name string) (Spec, error) {
 	}
 	if sp.Name != name || len(sp.ID) != 32 {
 		return sp, errors.New("invalid instance record")
+	}
+	switch sp.GuestOS {
+	case "", project.GuestLinux:
+	case project.GuestWindows:
+		if hostOS != "windows" {
+			return sp, errors.New("Windows guest VMs are only supported on Windows hosts")
+		}
+	default:
+		return sp, fmt.Errorf("unsupported guest_os %q in instance record", sp.GuestOS)
+	}
+	switch sp.Firmware {
+	case "", project.FirmwareBIOS, project.FirmwareUEFI:
+	default:
+		return sp, fmt.Errorf("unsupported firmware %q in instance record", sp.Firmware)
 	}
 	return sp, nil
 }

@@ -24,11 +24,15 @@ type receipt struct {
 }
 
 func observe(run Remote) (receipt, error) {
-	h, err := head(run)
+	return observeFor(run, GuestLinux)
+}
+
+func observeFor(run Remote, guestOS string) (receipt, error) {
+	h, err := headFor(run, guestOS)
 	if err != nil {
 		return receipt{}, err
 	}
-	list, err := query(run, "git", "--no-replace-objects", "-C", "/workspace", "for-each-ref", "--format=%(objectname) %(refname)")
+	list, err := query(run, "git", "--no-replace-objects", "-C", workspaceDir(guestOS), "for-each-ref", "--format=%(objectname) %(refname)")
 	if err != nil {
 		return receipt{}, err
 	}
@@ -115,7 +119,7 @@ func bareDir(root string) (string, error) {
 	return p, nil
 }
 
-func stageCommits(run Remote, stage string, r receipt) error {
+func stageCommitsFor(run Remote, stage string, r receipt, guestOS string) error {
 	f, err := os.CreateTemp("", "karibako-pack-")
 	if err != nil {
 		return err
@@ -123,7 +127,7 @@ func stageCommits(run Remote, stage string, r receipt) error {
 	defer os.Remove(f.Name())
 	defer f.Close()
 	lines := strings.Join(r.tips(), "\n") + "\n"
-	if err := execute(run, []string{"git", "--no-replace-objects", "-C", "/workspace", "pack-objects", "--revs", "--stdout"}, strings.NewReader(lines), &quota{f, maxTransfer}); err != nil {
+	if err := execute(run, []string{"git", "--no-replace-objects", "-C", workspaceDir(guestOS), "pack-objects", "--revs", "--stdout"}, strings.NewReader(lines), &quota{f, maxTransfer}); err != nil {
 		return err
 	}
 	if _, err := f.Seek(0, 0); err != nil {
@@ -214,6 +218,10 @@ func Export(run Remote, stateDir, name string) error {
 
 // ExportSelected skips the other resource entirely when only one is selected.
 func ExportSelected(run Remote, stateDir, name string, commits, artifacts bool) error {
+	return ExportSelectedFor(run, stateDir, name, commits, artifacts, GuestLinux)
+}
+
+func ExportSelectedFor(run Remote, stateDir, name string, commits, artifacts bool, guestOS string) error {
 	if !commits && !artifacts {
 		return errors.New("select commits or artifacts to export")
 	}
@@ -235,7 +243,7 @@ func ExportSelected(run Remote, stateDir, name string, commits, artifacts bool) 
 	defer os.RemoveAll(tmp)
 	var r receipt
 	if commits {
-		r, err = observe(run)
+		r, err = observeFor(run, guestOS)
 		if err != nil {
 			return err
 		}
@@ -245,7 +253,7 @@ func ExportSelected(run Remote, stateDir, name string, commits, artifacts bool) 
 		if err != nil {
 			return err
 		}
-		t, err := guestTree(run, dir)
+		t, err := guestTreeFor(run, dir, guestOS)
 		if err != nil {
 			return err
 		}
@@ -271,7 +279,7 @@ func ExportSelected(run Remote, stateDir, name string, commits, artifacts bool) 
 		if err != nil {
 			return err
 		}
-		if err := stageCommits(run, stage, r); err != nil {
+		if err := stageCommitsFor(run, stage, r, guestOS); err != nil {
 			return err
 		}
 	}
@@ -295,14 +303,19 @@ func ExportSelected(run Remote, stateDir, name string, commits, artifacts bool) 
 // Dirty fails closed if the tree, refs, artifacts or saved receipt cannot be
 // inspected. Callers must preserve the VM on either a dirty result or an error.
 func Dirty(run Remote, stateDir, name, initialHEAD string) (bool, error) {
+	return DirtyFor(run, stateDir, name, initialHEAD, GuestLinux)
+}
+
+func DirtyFor(run Remote, stateDir, name, initialHEAD, guestOS string) (bool, error) {
 	if err := storageOK(stateDir, name); err != nil {
 		return true, err
 	}
-	status, err := query(run, "git", "--no-replace-objects", "-C", "/workspace", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--ignore-submodules=none")
+	ws := workspaceDir(guestOS)
+	status, err := query(run, "git", "--no-replace-objects", "-C", ws, "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--ignore-submodules=none")
 	if err != nil || status != "" {
 		return true, err
 	}
-	list, err := query(run, "git", "-C", "/workspace", "ls-files", "-v", "-z")
+	list, err := query(run, "git", "-C", ws, "ls-files", "-v", "-z")
 	if err != nil {
 		return true, err
 	}
@@ -311,11 +324,11 @@ func Dirty(run Remote, stateDir, name, initialHEAD string) (bool, error) {
 			return true, errors.New("Git has skip-worktree or assume-unchanged entries; clear those flags before checking for edits")
 		}
 	}
-	r, err := observe(run)
+	r, err := observeFor(run, guestOS)
 	if err != nil {
 		return true, err
 	}
-	t, err := guestTree(run, "")
+	t, err := guestTreeFor(run, "", guestOS)
 	if err != nil {
 		return true, err
 	}

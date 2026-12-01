@@ -37,12 +37,12 @@ Running coding agents (or automated test loops) directly on your machine breaks 
 
 ## Supported platforms
 
-Both installations run Alpine Linux 3.23.4 x86-64 guests.
+Both hosts run Alpine Linux 3.23.4 x86-64 guests out of the box. Windows x64 hosts also support isolated [Windows guest VMs](docs/windows-guests.md) using a user-supplied, checksum-pinned `.qcow2` base image (for example from a Microsoft Windows Evaluation ISO).
 
-| Run the CLI in | Virtualization | Setup & offline guide |
-| --- | --- | --- |
-| Windows 11 Home x64 | QEMU with Windows Hypervisor Platform (WHPX) | [Windows setup](docs/setup.md) |
-| Alpine 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64 (tested on AMD Ryzen AI 9 HX 370) | Linux QEMU with nested KVM | [WSL2 setup and lifecycle test](docs/wsl2.md) |
+| Run the CLI in | Virtualization | Guests | Setup & offline guide |
+| --- | --- | --- | --- |
+| Windows 11 Home x64 | QEMU with Windows Hypervisor Platform (WHPX) | Alpine Linux x86-64, [Windows x86-64](docs/windows-guests.md) | [Windows setup](docs/setup.md) |
+| Alpine 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64 (tested on AMD Ryzen AI 9 HX 370) | Linux QEMU with nested KVM | Alpine Linux x86-64 | [WSL2 setup and lifecycle test](docs/wsl2.md) |
 
 Bare-metal Linux, other WSL2 configurations, macOS, and Windows on Arm have yet to pass hardware qualification.
 

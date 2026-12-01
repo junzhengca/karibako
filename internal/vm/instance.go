@@ -22,18 +22,28 @@ import (
 // Prepare publishes the complete disk and seed together. A failed preparation has no public instance name.
 func (s Store) Prepare(name, base, bridge, repo string, config project.Config) (Spec, error) {
 	var sp Spec
+	if err := config.Validate(); err != nil {
+		return sp, err
+	}
+	if config.Guest.OS == project.GuestWindows && hostOS != "windows" {
+		return sp, errors.New("Windows guest VMs are only supported on Windows hosts")
+	}
 	cpus, mem, diskGiB := config.CPUs, config.MemoryMiB, config.DiskGiB
 	dir, err := s.Dir(name)
 	if err != nil {
 		return sp, err
 	}
-	if cpus < 1 || cpus > 32 || mem < 512 || mem > 65536 || diskGiB < 2 || diskGiB > 128 {
-		return sp, errors.New("require 1–32 CPUs, 512–65536 MiB RAM, and 2–128 GiB disk")
-	}
 	if _, err = os.Stat(dir); err == nil {
 		return sp, fmt.Errorf("sandbox %s already exists", name)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return sp, err
+	}
+	var uefiVars string
+	if config.Guest.Firmware == project.FirmwareUEFI {
+		_, uefiVars, err = uefiFirmwarePaths()
+		if err != nil {
+			return sp, err
+		}
 	}
 	tmp, err := os.MkdirTemp(filepath.Dir(dir), ".prepare-")
 	if err != nil {
@@ -48,6 +58,11 @@ func (s Store) Prepare(name, base, bridge, repo string, config project.Config) (
 	if err != nil {
 		return sp, fmt.Errorf("create overlay: %w: %s", err, out)
 	}
+	if uefiVars != "" {
+		if err = copyFile(uefiVars, filepath.Join(tmp, "efivars.fd"), 0600); err != nil {
+			return sp, fmt.Errorf("prepare UEFI NVRAM: %w", err)
+		}
+	}
 	bindings := seed.Services{}
 	if len(config.Services) > 0 {
 		bindings.Token = newID() + newID()
@@ -59,10 +74,21 @@ func (s Store) Prepare(name, base, bridge, repo string, config project.Config) (
 			return sp, err
 		}
 	}
-	if err = seed.Create(tmp, bridge, bindings); err != nil {
+	if config.Guest.OS == project.GuestWindows {
+		err = seed.CreateWindows(tmp, bridge, bindings)
+	} else {
+		err = seed.Create(tmp, bridge, bindings)
+	}
+	if err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)
 	}
 	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem, DiskGiB: diskGiB, Repo: repo, Tasks: config.Tasks, Services: config.Services}
+	if config.Guest.OS == project.GuestWindows {
+		sp.GuestOS = project.GuestWindows
+		sp.Firmware = config.Guest.Firmware
+	} else if config.Guest.Firmware == project.FirmwareUEFI {
+		sp.Firmware = project.FirmwareUEFI
+	}
 	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err
 	}
@@ -163,7 +189,13 @@ func (s Store) Start(ctx context.Context, sp Spec) error {
 	}
 }
 func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	text, err := command(argv)
+	var text string
+	var err error
+	if sp.IsWindowsGuest() {
+		text, err = windowsCommand(argv)
+	} else {
+		text, err = command(argv)
+	}
 	if err != nil {
 		return err
 	}
@@ -203,7 +235,11 @@ func (s Store) Shell(sp Spec) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("ssh"+executableSuffix, "-F", "none", "-tt", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "HostKeyAlias=karibako", "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile="+strconvQuotePath(filepath.Join(dir, "known_hosts")), "-i", filepath.Join(dir, "identity"), "-p", port, "agent@127.0.0.1", "cd /workspace && exec /bin/sh -l")
+	shellCmd := "cd /workspace && exec /bin/sh -l"
+	if sp.IsWindowsGuest() {
+		shellCmd = `cd /d C:\workspace && powershell.exe -NoLogo`
+	}
+	cmd := exec.Command("ssh"+executableSuffix, "-F", "none", "-tt", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "HostKeyAlias=karibako", "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile="+strconvQuotePath(filepath.Join(dir, "known_hosts")), "-i", filepath.Join(dir, "identity"), "-p", port, "agent@127.0.0.1", shellCmd)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
