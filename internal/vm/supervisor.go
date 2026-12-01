@@ -72,6 +72,27 @@ func supervisorMuxConfig() *yamux.Config {
 	return cfg
 }
 
+// waitBridgeReady waits until the guest's yamux server answers a ping on the
+// virtio-serial channel so boot probes do not queue stale SSH streams in QEMU's
+// socket buffer before guestbridge opens the port.
+func waitBridgeReady(mux *yamux.Session) <-chan struct{} {
+	ready := make(chan struct{})
+	go func() {
+		for {
+			if _, err := mux.Ping(); err == nil {
+				close(ready)
+				return
+			}
+			select {
+			case <-mux.CloseChan():
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
+	}()
+	return ready
+}
+
 func controlHandler(token, id string, shutdown func(bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
@@ -197,11 +218,18 @@ func (s Store) Supervise(name string) error {
 			return
 		}
 		defer mux.Close()
+		ready := waitBridgeReady(mux)
 		go s.serveServices(mux, sp, dir)
 		for {
 			local, err := proxy.Accept()
 			if err != nil {
 				return
+			}
+			select {
+			case <-ready:
+			default:
+				local.Close()
+				continue
 			}
 			go func() {
 				defer local.Close()

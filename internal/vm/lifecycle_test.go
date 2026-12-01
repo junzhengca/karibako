@@ -3,12 +3,16 @@
 package vm
 
 import (
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/hashicorp/yamux"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
@@ -92,5 +96,81 @@ func TestSupervisorMuxSurvivesSlowGuestBoot(t *testing.T) {
 	}
 	if cfg.StreamOpenTimeout != 0 {
 		t.Fatalf("supervisor yamux StreamOpenTimeout = %v, want 0", cfg.StreamOpenTimeout)
+	}
+}
+
+func TestWaitBridgeReadyBlocksUntilGuestMuxStarts(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	serverConnCh := make(chan net.Conn, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			serverConnCh <- c
+		}
+	}()
+	clientConn, err := net.Dial("tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clientConn.Close()
+	serverConn := <-serverConnCh
+	defer serverConn.Close()
+
+	clientMux, err := yamux.Client(clientConn, supervisorMuxConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clientMux.Close()
+
+	ready := waitBridgeReady(clientMux)
+	select {
+	case <-ready:
+		t.Fatal("bridge reported ready before guest yamux server started")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	serverMux, err := yamux.Server(serverConn, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serverMux.Close()
+	go func() {
+		for {
+			s, err := serverMux.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer s.Close()
+				_, _ = io.Copy(s, s)
+			}()
+		}
+	}()
+
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for bridge readiness after guest yamux server started")
+	}
+	for _, msg := range []string{"first", "second"} {
+		s, err := clientMux.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(s, msg); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, len(msg))
+		if _, err := io.ReadFull(s, buf); err != nil {
+			t.Fatal(err)
+		}
+		if string(buf) != msg {
+			t.Fatalf("got %q, want %q", buf, msg)
+		}
+		s.Close()
 	}
 }
