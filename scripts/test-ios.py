@@ -66,8 +66,10 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
             cd /workspace
             sed -i "s/KARIBAKO_SIMULATOR_MARKER/$1/g" Sources/SimulatorProbe/Probe.swift
             tar -czf /tmp/ios-input.tar.gz Package.swift Sources Tests
+            base64 /tmp/ios-input.tar.gz > /tmp/ios-input.base64
             mkdir -p /artifacts/ios
-            wget -T 660 -qO /tmp/ios-output.tar.gz --post-file=/tmp/ios-input.tar.gz \
+            wget -T 660 -qO /tmp/ios-output.tar.gz --post-file=/tmp/ios-input.base64 \
+                --header='Content-Type: application/base64' \
                 http://127.0.0.1:9580/test/SimulatorProbe
             tar -xzf /tmp/ios-output.tar.gz -C /artifacts/ios
             git restore Sources/SimulatorProbe/Probe.swift
@@ -105,7 +107,12 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
         for name in names:
             instance = home / "instances" / name
             if instance.exists():
-                print(run(cli, "logs", name, check=False)[-16000:], flush=True)
+                for log in ("supervisor.log", "console.log"):
+                    path = instance / log
+                    if path.is_file():
+                        contents = path.read_text(errors="replace")[-8000:]
+                        print(f"{name} {log}:\n{contents}", flush=True)
+                        (evidence / f"{name}-{log}").write_text(contents)
                 run(cli, "destroy", name, "--discard", check=False)
     print("PASS: two Linux guests, concurrent iOS tests, separate state, exports and simulator deletion")
 

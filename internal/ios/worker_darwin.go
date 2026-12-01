@@ -2,6 +2,7 @@ package ios
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -171,7 +172,11 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 	if err := os.Mkdir(artifacts, 0700); err != nil {
 		return err
 	}
-	if err := extractWorkspace(src, http.MaxBytesReader(w, r.Body, transferLimit)); err != nil {
+	var source io.Reader = http.MaxBytesReader(w, r.Body, transferLimit)
+	if r.Header.Get("Content-Type") == "application/base64" {
+		source = base64.NewDecoder(base64.StdEncoding, http.MaxBytesReader(w, r.Body, transferLimit*3/2))
+	}
+	if err := extractWorkspace(src, source); err != nil {
 		return fmt.Errorf("unpack iOS workspace: %w", err)
 	}
 	args := []string{"-scheme", scheme, "-destination", "platform=iOS Simulator,id=" + id,

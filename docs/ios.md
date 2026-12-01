@@ -62,7 +62,9 @@ wget -qO- http://127.0.0.1:9580/device
 
 # Include the paths that the scheme actually needs.
 tar -czf /tmp/source.tar.gz Package.swift Sources Tests
-wget -T 660 -O /tmp/ios-results.tar.gz --post-file=/tmp/source.tar.gz \
+base64 /tmp/source.tar.gz > /tmp/source.base64
+wget -T 660 -O /tmp/ios-results.tar.gz --post-file=/tmp/source.base64 \
+    --header='Content-Type: application/base64' \
     http://127.0.0.1:9580/test/MyScheme
 mkdir -p /artifacts/ios
 tar -xzf /tmp/ios-results.tar.gz -C /artifacts/ios
@@ -71,6 +73,8 @@ test "$(cat /artifacts/ios/xcodebuild.status)" -eq 0
 ```
 
 For an Xcode project or workspace, send the relative path in the `X-Karibako-Project` header, for example `--header='X-Karibako-Project: App.xcworkspace'`, and use a shared scheme. Use `POST /build/MyScheme` for a build without tests. Percent-encode spaces in scheme names. The worker sets the destination, disables code signing and parallel simulator cloning, and gives each invocation up to ten minutes. Automatic package version resolution is disabled. Include dependency pins and make the pinned dependencies available to the Mac worker.
+
+The base64 wrapper lets the guest's BusyBox `wget` send the archive as text. A binary-safe client can send the gzip archive directly with `Content-Type: application/gzip`.
 
 The response includes the Xcode exit status and log even when compilation or tests fail. When Xcode writes a result bundle it appears as `tests.xcresult`. The worker also collects a screenshot and the simulator's unified log and copies crash reports available in the assigned simulator's logging directories. Xcode may include additional crash diagnostics in the result bundle. Inspect `karibako logs ios-test` if a device or diagnostic command fails. Archives accept regular files and directories, up to 10,000 entries and 256 MiB.
 
