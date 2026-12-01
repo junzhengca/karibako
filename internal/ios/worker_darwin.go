@@ -222,6 +222,19 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 	if err := os.WriteFile(filepath.Join(artifacts, "xcodebuild.status"), fmt.Appendf(nil, "%d\n", status), 0600); err != nil {
 		return err
 	}
+	result := filepath.Join(artifacts, "tests.xcresult")
+	if _, err := os.Stat(result); err == nil {
+		// Keep Xcode's internal filenames intact inside a portable artifact.
+		archive := appleCommand(ctx, "/usr/bin/ditto", "-c", "-k", "--keepParent", result, result+".zip")
+		if out, err := archive.CombinedOutput(); err != nil {
+			return fmt.Errorf("archive Xcode result bundle: %w: %s", err, out)
+		}
+		if err := os.RemoveAll(result); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if action == "test" && ctx.Err() == nil {
 		collectDiagnostics(ctx, artifacts, id, log)
 	}

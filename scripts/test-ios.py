@@ -76,7 +76,13 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
             tar -xzf /tmp/ios-output.tar.gz -C /artifacts/ios
             git restore ProbeTests.swift
         ''', "ios-test", name)
-        export = Path(kb("export", name, "--artifacts"))
+        try:
+            export = Path(kb("export", name, "--artifacts"))
+        except RuntimeError:
+            log = kb("exec", name, "--", "cat", "/artifacts/ios/xcodebuild.log")
+            (evidence / f"{name}-xcodebuild.log").write_text(log)
+            print(f"{name} Xcode log:\n{log[-14000:]}", flush=True)
+            raise
         artifacts, = export.glob("*/artifacts/ios")
         output = evidence / name
         shutil.copytree(artifacts, output)
@@ -87,8 +93,10 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
         assert f"Simulator marker: {other}" not in build_log
         assert (output / "screen.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         assert (output / "simulator.log").stat().st_size > 0
-        summary = json.loads(run("xcrun", "xcresulttool", "get", "test-results", "summary",
-                                 "--path", output / "tests.xcresult"))
+        with tempfile.TemporaryDirectory(prefix="ios-xcresult-") as unpacked:
+            run("ditto", "-x", "-k", output / "tests.xcresult.zip", unpacked)
+            summary = json.loads(run("xcrun", "xcresulttool", "get", "test-results", "summary",
+                                     "--path", Path(unpacked) / "tests.xcresult"))
         assert summary["passedTests"] == 1 and summary["failedTests"] == 0, summary
         (output / "summary.json").write_text(json.dumps(summary, indent=2))
         print(f"{name}: one XCTest passed and artifacts exported", flush=True)
