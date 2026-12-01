@@ -51,13 +51,13 @@ image = "system-images;android-35;default;x86_64"
 port = 9555
 ```
 
-Use `karibako plan --repo .` to check the grant and `karibako create android-test --repo .` to start. Use checksum-pinned [guest packs](extensions.md) or a project snapshot to provision Linux SDK tools compatible with Alpine, a JDK, and the Gradle dependencies for offline builds. The host SDK is for running the emulator. Gradle and ADB inside the sandbox use the tools staged in that sandbox.
+Use `karibako plan --repo .` to check the grant and `karibako create android-test --repo .` to start. Provision an Alpine-compatible JDK, Linux SDK tools (including ADB and AAPT2), and a populated Gradle cache for offline builds. Use checksum-pinned [guest packs](extensions.md) for smaller bundles, or stream larger preverified archives over `karibako exec` stdin into the sandbox. Set `JAVA_HOME` and `ANDROID_HOME` in the sandbox to those guest installations.
 
 Inside the sandbox:
 
 ```sh
 export ANDROID_SERIAL=127.0.0.1:9555
-until [ "$(adb shell getprop sys.boot_completed 2>/dev/null)" = 1 ]; do
+until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
     adb connect "$ANDROID_SERIAL"
     sleep 2
 done

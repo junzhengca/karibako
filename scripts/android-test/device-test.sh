@@ -34,6 +34,8 @@ grep 'INSTRUMENTATION_RESULT: karibako=dev.karibako.probe' /artifacts/instrument
 grep '^INSTRUMENTATION_CODE: -1' /artifacts/instrumentation.txt
 adb -s "$serial" logcat -d > /artifacts/logcat.txt
 adb -s "$serial" exec-out screencap -p > /artifacts/screen.png
+adb -s "$serial" shell screenrecord --time-limit 1 /data/local/tmp/karibako.mp4
+adb -s "$serial" pull /data/local/tmp/karibako.mp4 /artifacts/test.mp4
 printf '%s\n' "$1" > /workspace/result.txt
 git -C /workspace add result.txt
 git -C /workspace commit -m "Verify Android sandbox $1"

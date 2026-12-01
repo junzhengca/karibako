@@ -129,7 +129,7 @@ image = {json.dumps(image)}
 
         for name in names:
             exported = Path(os.fsdecode(cli("export", name, "--commits", "--artifacts")))
-            for filename in ("probe.apk", "instrumentation.txt", "screen.png", "logcat.txt"):
+            for filename in ("probe.apk", "instrumentation.txt", "screen.png", "logcat.txt", "test.mp4"):
                 artifact, = exported.glob(f"*/artifacts/{filename}")
                 assert artifact.stat().st_size > 0, artifact
             staging = home / "staging.git"

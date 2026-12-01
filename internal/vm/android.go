@@ -122,7 +122,8 @@ func startAndroid(dir, image string) (*androidEmulator, error) {
 		"-report-console", fmt.Sprintf("tcp:%d,max=15", reportPort), "-no-window", "-no-audio",
 		"-no-snapshot", "-no-boot-anim", "-no-metrics", "-accel", "on", "-gpu", "swiftshader",
 		"-feature", "-WiFiPacketStream", "-feature", "-Wifi", "-feature", "-VirtioWifi",
-		"-feature", "-Bluetooth", "-feature", "-UwbPacketStream", "-feature", "-NfcPacketStream",
+		"-feature", "-BluetoothEmulation", "-feature", "-Uwb", "-feature", "-UwbPacketStream", "-feature", "-NfcPacketStream",
+		"-feature", "-ModemSimulator", "-feature", "-GnssGrpcV1",
 		"-network-user-mode-options", "restrict=on,ipv6=off",
 		"-wifi-user-mode-options", "restrict=on,ipv6=off")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = home, log, log
