@@ -11,7 +11,7 @@ A release consists of a tagged source revision, matching Windows, Linux, and mac
 
 ## Build and test
 
-Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Dispatch the macOS workflow manually for the full qualification and its release artifacts.
+Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Shared changes run natively on Intel and cross-build for Apple Silicon. Apple Silicon-specific changes also run on a native Apple Silicon runner. Dispatch the macOS workflow manually for the full qualification and its release artifacts.
 
 1. Run the Linux, macOS, and Windows build workflows on the same candidate revision with the intended release version. The release archives are `karibako-linux-amd64.tar.gz`, `karibako-darwin-arm64.tar.gz`, `karibako-darwin-amd64.tar.gz`, and `karibako-windows-amd64.zip`. Each has a matching `.sha256` file. Confirm that the installed CLI on each host reports the chosen version.
 2. Test the public bootstrap on a clean installation and on an existing one, including a nondefault data directory. Install the candidate, run it again, and try a corrupted update. Verify that PATH resolves the selected version, a failed update leaves the previous CLI accessible, and unrelated PATH entries and configuration survive.

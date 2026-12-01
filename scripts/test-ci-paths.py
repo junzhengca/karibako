@@ -2,7 +2,9 @@
 import runpy
 from pathlib import Path
 
-checks = runpy.run_path(str(Path(__file__).with_name("macos-checks.py")))["checks"]
+policy = runpy.run_path(str(Path(__file__).with_name("macos-checks.py")))
+checks = policy["checks"]
+architectures = policy["architectures"]
 
 
 def selected(*paths):
@@ -23,3 +25,7 @@ assert selected("install.sh") == {"installer", "services", "upgrade", "lifecycle
 assert selected("internal/vm/platform_darwin.go") == {"packages", "services", "upgrade", "lifecycle"}
 assert all(checks([], full=True).values())
 assert selected(".github/workflows/macos.yml", "scripts/macos-checks.py") == set()
+
+assert architectures(["internal/vm/instance.go", "install.sh"]) == ["amd64"]
+assert architectures(["internal/vm/arch_arm64.go"]) == ["amd64", "arm64"]
+assert architectures([], full=True) == ["amd64", "arm64"]

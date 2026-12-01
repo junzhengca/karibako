@@ -5,6 +5,10 @@ from pathlib import PurePosixPath
 import sys
 
 
+def architectures(paths, full=False):
+    return ["amd64", "arm64"] if full or any("arm64" in PurePosixPath(path).name for path in paths) else ["amd64"]
+
+
 def checks(paths, full=False):
     installer = {"install.sh", "scripts/test-install-macos.sh"}
     packaging = {"scripts/build-macos.sh", "scripts/package-macos.py", "LICENSE"}
@@ -42,10 +46,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true")
     args = parser.parse_args()
-    result = checks(sys.stdin.buffer.read().decode("utf-8", errors="replace").split("\0"), args.full)
+    paths = sys.stdin.buffer.read().decode("utf-8", errors="replace").split("\0")
+    result = checks(paths, args.full)
     result["vm"] = any(result[name] for name in ("services", "upgrade", "lifecycle"))
     result["macos"] = any(result.values())
-    arches = ["arm64", "amd64"] if result["packages"] or result["bundle"] or result["vm"] else ["arm64"]
+    arches = architectures(paths, args.full)
     print(f"arches={json.dumps(arches, separators=(',', ':'))}")
     for name, enabled in result.items():
         print(f"{name}={'true' if enabled else 'false'}")

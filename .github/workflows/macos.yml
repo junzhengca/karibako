@@ -101,6 +101,13 @@ jobs:
           go test -mod=readonly -count=1 ./...
           go vet ./...
           go mod verify
+      - name: Cross-build the Apple Silicon CLI
+        if: needs.changes.outputs.packages == 'true' && matrix.arch == 'amd64'
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: '0'
+        run: go build -mod=readonly ./...
       - name: Install QEMU via Homebrew
         if: needs.changes.outputs.vm == 'true'
         run: |
