@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
 	"golang.org/x/crypto/ssh"
@@ -53,6 +54,20 @@ func (s Store) Prepare(name, base, bridge, repo string, config project.Config) (
 	img, err := tool("qemu-img")
 	if err != nil {
 		return sp, err
+	}
+	if config.Guest.OS == project.GuestWindows {
+		pin, err := assets.OpenLocalImage(s.Home, config.Guest.Image, config.Guest.SHA256)
+		if err != nil {
+			return sp, err
+		}
+		defer pin.Close()
+		base = pin.Name()
+		if err := standaloneWindowsBase(img, base); err != nil {
+			return sp, err
+		}
+		if err := writeBaseDigest(tmp, config.Guest.SHA256); err != nil {
+			return sp, err
+		}
 	}
 	out, err := exec.Command(img, "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, filepath.Join(tmp, "disk.qcow2"), fmt.Sprintf("%dG", diskGiB)).CombinedOutput()
 	if err != nil {
@@ -147,6 +162,9 @@ func (s Store) client(sp Spec, timeout time.Duration) (*ssh.Client, error) {
 }
 func (s Store) Start(ctx context.Context, sp Spec) error {
 	dir, _ := s.Dir(sp.Name)
+	var exited <-chan error
+	var log *os.File
+	var logOffset int64
 	if !s.Running(sp) {
 		// An unresponsive supervisor still owns its disk until the OS releases the running lock.
 		lock, err := acquire(filepath.Join(dir, "running.lock"))
@@ -158,11 +176,15 @@ func (s Store) Start(ctx context.Context, sp Spec) error {
 		if err != nil {
 			return err
 		}
-		log, err := os.OpenFile(filepath.Join(dir, "supervisor.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		log, err = os.OpenFile(filepath.Join(dir, "supervisor.log"), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
 		if err != nil {
 			return err
 		}
 		defer log.Close()
+		logOffset, err = log.Seek(0, io.SeekEnd)
+		if err != nil {
+			return err
+		}
 		child := exec.Command(exe, "_supervise", sp.Name)
 		child.Stdout = log
 		child.Stderr = log
@@ -171,7 +193,9 @@ func (s Store) Start(ctx context.Context, sp Spec) error {
 		if err = child.Start(); err != nil {
 			return err
 		}
-		_ = child.Process.Release()
+		done := make(chan error, 1)
+		go func() { done <- child.Wait() }()
+		exited = done
 	}
 	var last error
 	for {
@@ -182,6 +206,12 @@ func (s Store) Start(ctx context.Context, sp Spec) error {
 		}
 		last = err
 		select {
+		case err := <-exited:
+			detail, readErr := io.ReadAll(io.NewSectionReader(log, logOffset, 4096))
+			if readErr == nil && len(detail) > 0 {
+				return fmt.Errorf("boot %s: %s", sp.Name, strings.TrimSpace(string(detail)))
+			}
+			return fmt.Errorf("supervisor for %s exited (%v); see %s", sp.Name, err, log.Name())
 		case <-ctx.Done():
 			return fmt.Errorf("boot %s: %w (%v); see %s", sp.Name, ctx.Err(), last, filepath.Join(dir, "console.log"))
 		case <-time.After(350 * time.Millisecond):

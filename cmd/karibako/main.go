@@ -40,7 +40,7 @@ const usage = `Karibako · local coding sandboxes
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako shell NAME
   karibako export NAME [--commits] [--artifacts]
-  karibako stop NAME [--force] | start NAME
+  karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard]
   karibako list | inspect NAME | logs NAME
 
@@ -204,9 +204,7 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	}
 	var base string
 	var err error
-	if o.config.Guest.OS == project.GuestWindows {
-		base, err = assets.VerifyLocalImage(s.Home, o.config.Guest.Image, o.config.Guest.SHA256)
-	} else {
+	if o.config.Guest.OS != project.GuestWindows {
 		base, err = assets.EnsureBase(s.Home, o.offline)
 	}
 	if err != nil {
@@ -527,8 +525,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	sp = current
 	switch op {
 	case "start":
-		if len(a) != 0 {
-			return errors.New("usage: start NAME")
+		if len(a) == 2 && a[0] == "--image-sha256" && a[1] != "" {
+			if err := s.PinLegacyWindowsBase(sp, a[1]); err != nil {
+				return err
+			}
+		} else if len(a) != 0 {
+			return errors.New("usage: start NAME [--image-sha256 ORIGINAL_SHA256]")
 		}
 		return boot(ctx, s, sp)
 	case "stop":

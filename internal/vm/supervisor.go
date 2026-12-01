@@ -22,11 +22,14 @@ import (
 	"github.com/junzhengca/karibako/internal/project"
 )
 
-func machineArgs(sp Spec, address, uefiCode string) []string {
+func machineArgs(sp Spec, address, uefiCode, windowsBase string) []string {
 	_, port, _ := net.SplitHostPort(address)
 	machine := "q35"
 	if GuestArch == "arm64" {
 		machine = "virt,highmem=on"
+	} else if Accelerator == "hvf" {
+		// Use the legacy timer on Intel HVF to avoid early IO-APIC timer panics.
+		machine = "q35,hpet=off"
 	}
 	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", machine, "-accel", Accelerator,
 		"-smp", strconv.Itoa(sp.CPUs), "-m", strconv.Itoa(sp.MemoryMiB), "-display", "none", "-nic", "none", "-no-reboot",
@@ -39,10 +42,12 @@ func machineArgs(sp Spec, address, uefiCode string) []string {
 	} else {
 		args = append(args, "-boot", "order=c")
 	}
+	disk := "file=disk.qcow2,format=qcow2,if=virtio"
 	if sp.IsWindowsGuest() {
 		args = append(args, "-rtc", "base=localtime,driftfix=slew")
+		disk += ",backing.driver=qcow2,backing.file.driver=file,backing.file.filename=" + escapeQEMUValue(windowsBase)
 	}
-	args = append(args, "-drive", "file=disk.qcow2,format=qcow2,if=virtio")
+	args = append(args, "-drive", disk)
 	if GuestArch == "arm64" {
 		args = append(args,
 			"-device", "virtio-scsi-pci,id=scsi0",
@@ -123,6 +128,15 @@ func (s Store) Supervise(name string) error {
 		return err
 	}
 	defer lock.Close()
+	var windowsBase string
+	if sp.IsWindowsGuest() {
+		pin, err := s.openWindowsBacking(sp, "")
+		if err != nil {
+			return err
+		}
+		defer pin.Close()
+		windowsBase = pin.Name()
+	}
 	transport, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -152,7 +166,7 @@ func (s Store) Supervise(name string) error {
 			return errors.New("missing instance UEFI NVRAM file efivars.fd")
 		}
 	}
-	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode)...)
+	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode, windowsBase)...)
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
 	input, err := cmd.StdinPipe()

@@ -266,6 +266,27 @@ func TestUnreachableStagedObjectsBlockDestroy(t *testing.T) {
 	}
 }
 
+func TestGuardFindsStashBehindExportedEntries(t *testing.T) {
+	run, dir, _ := guest(t)
+	state := t.TempDir()
+	initial, err := Import(run, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"oldest", "middle", "newest"} {
+		write(t, dir, "work", value)
+		git(t, dir, "stash", "push", "-u", "-m", value)
+	}
+	git(t, dir, "tag", "--no-sign", "saved-middle", "stash@{1}")
+	oldest := git(t, dir, "rev-parse", "stash@{2}")
+	if err := ExportSelected(run, state, "box", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if dirty, err := Dirty(run, state, "box", initial); !dirty || err == nil || !strings.Contains(err.Error(), oldest) {
+		t.Fatalf("expected guard to identify oldest stash %s, got dirty=%v err=%v", oldest, dirty, err)
+	}
+}
+
 func TestDiagnosticBoundsReaderFrom(t *testing.T) {
 	var d diagnostic
 	// Model exec/ssh code that invokes io.Copy without a source WriterTo.

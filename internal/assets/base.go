@@ -124,59 +124,67 @@ func verifyStream(r io.Reader, dest io.Writer, sum string, limit int64) error {
 	return nil
 }
 
-// VerifyLocalImage verifies a user-supplied base image inside KARIBAKO_HOME/images
-// against its pinned SHA-256 without following symlinks.
-func VerifyLocalImage(home, filename, sum string) (string, error) {
+// OpenLocalImage verifies a user-supplied base image inside KARIBAKO_HOME/images
+// against its pinned SHA-256. On Windows the returned handle excludes writers and replacement.
+func OpenLocalImage(home, filename, sum string) (*os.File, error) {
 	if home == "" {
-		return "", errors.New("empty Karibako home")
+		return nil, errors.New("empty Karibako home")
 	}
-	if filename == "" || strings.ContainsAny(filename, `/\`) || filename == "." || filename == ".." || filepath.Base(filename) != filename || !strings.HasSuffix(strings.ToLower(filename), ".qcow2") {
-		return "", fmt.Errorf("invalid base image filename %q", filename)
+	if !filepath.IsLocal(filename) || strings.ContainsAny(filename, `/\`) || !strings.HasSuffix(strings.ToLower(filename), ".qcow2") {
+		return nil, fmt.Errorf("invalid base image filename %q", filename)
 	}
 	sum = strings.ToLower(sum)
 	if !sha256Hex.MatchString(sum) {
-		return "", errors.New("invalid base image SHA-256 digest")
+		return nil, errors.New("invalid base image SHA-256 digest")
 	}
 	dir := filepath.Join(home, "images")
 	full := filepath.Join(dir, filename)
 	dirInfo, err := os.Lstat(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("base image %s not found; place the prepared .qcow2 image in %s", full, dir)
+			return nil, fmt.Errorf("base image %s not found; place the prepared .qcow2 image in %s", full, dir)
 		}
-		return "", err
+		return nil, err
 	}
 	if dirInfo.Mode().Type() != os.ModeDir {
-		return "", fmt.Errorf("unsafe image directory %s", dir)
+		return nil, fmt.Errorf("unsafe image directory %s", dir)
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer root.Close()
 	info, err := root.Lstat(filename)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("base image %s not found; place the prepared .qcow2 image in %s", full, dir)
+			return nil, fmt.Errorf("base image %s not found; place the prepared .qcow2 image in %s", full, dir)
 		}
-		return "", err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("expected a regular file at %s", full)
+		return nil, fmt.Errorf("expected a regular file at %s", full)
 	}
-	f, err := root.Open(filename)
+	f, err := openLocalImage(root, filename)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	defer f.Close()
+
+	// Check the file actually opened, including the Windows no-follow handle.
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		f.Close()
+		return nil, fmt.Errorf("base image changed while opening %s", full)
+	}
 	h := sha256.New()
 	buf := make([]byte, 1<<20)
 	if _, err := io.CopyBuffer(h, f, buf); err != nil {
-		return "", err
+		f.Close()
+		return nil, err
 	}
 	got := fmt.Sprintf("%x", h.Sum(nil))
 	if got != sum {
-		return "", fmt.Errorf("%w: SHA-256 mismatch for %s (got %s, expected %s)", errInvalidImage, full, got, sum)
+		f.Close()
+		return nil, fmt.Errorf("%w: SHA-256 mismatch for %s (got %s, expected %s)", errInvalidImage, full, got, sum)
 	}
-	return full, nil
+	return f, nil
 }

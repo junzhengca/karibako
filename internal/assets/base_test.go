@@ -103,7 +103,7 @@ func TestFailedDownloadsLeaveNoImage(t *testing.T) {
 	}
 }
 
-func TestVerifyLocalImageChecksDigestAndPathSafety(t *testing.T) {
+func TestOpenLocalImageChecksDigestAndPathSafety(t *testing.T) {
 	home := t.TempDir()
 	images := filepath.Join(home, "images")
 	if err := os.Mkdir(images, 0700); err != nil {
@@ -116,18 +116,22 @@ func TestVerifyLocalImageChecksDigestAndPathSafety(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := VerifyLocalImage(home, "win11-eval.qcow2", strings.ToUpper(sum))
-	if err != nil || got != imgPath {
-		t.Fatalf("VerifyLocalImage = %q, %v; want %q", got, err, imgPath)
+	got, err := OpenLocalImage(home, "win11-eval.qcow2", strings.ToUpper(sum))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := VerifyLocalImage(home, "win11-eval.qcow2", strings.Repeat("0", 64)); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+	defer got.Close()
+	if got.Name() != imgPath {
+		t.Fatalf("OpenLocalImage = %q, %v; want %q", got.Name(), err, imgPath)
+	}
+	if _, err := OpenLocalImage(home, "win11-eval.qcow2", strings.Repeat("0", 64)); err == nil || !strings.Contains(err.Error(), "SHA-256") {
 		t.Fatalf("expected SHA-256 mismatch, got %v", err)
 	}
-	if _, err := VerifyLocalImage(home, "missing.qcow2", sum); err == nil || !strings.Contains(err.Error(), "not found") {
+	if _, err := OpenLocalImage(home, "missing.qcow2", sum); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("expected missing image error, got %v", err)
 	}
 	for _, bad := range []string{"../win11-eval.qcow2", `sub\win.qcow2`, "sub/win.qcow2", "win.iso", ""} {
-		if _, err := VerifyLocalImage(home, bad, sum); err == nil {
+		if _, err := OpenLocalImage(home, bad, sum); err == nil {
 			t.Fatalf("accepted unsafe filename %q", bad)
 		}
 	}
