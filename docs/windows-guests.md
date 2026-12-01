@@ -12,6 +12,18 @@ Karibako does not bundle or redistribute Microsoft Windows images. For local dev
 
 You supply a prepared `.qcow2` base image under `$KARIBAKO_HOME\images\` (default `%LOCALAPPDATA%\Karibako\images\`) and pin its exact SHA-256 digest in `karibako.toml` or via CLI flags.
 
+Use a standalone qcow2 that contains all of its data. Give each rebuild a new filename, such as `windows-eval-v2.qcow2`, and keep the original file as long as any sandbox uses it. Each new Windows sandbox records the creation-time digest and checks its overlay's backing image at every cold start. If the image is missing or its bytes have changed, restore the original file at the original path and retry.
+
+Older Windows sandboxes record the backing path without a digest. Their running VMs remain accessible. On the first restart, supply the trusted digest used at creation from your saved command, build record, or original configuration. A digest calculated from a replacement file cannot establish its identity.
+
+```powershell
+karibako start win-build --image-sha256 <original-trusted-SHA256>
+```
+
+Karibako saves the digest after verifying the backing file. Subsequent starts use `karibako start win-build`. If the original digest is unavailable, preserve the sandbox and its backing file until you can recover it.
+
+If an older base uses another backing image or an external data file, its SHA-256 covers only part of the disk. Keep the overlay, the entire original backing chain, and any external data files together for offline recovery. The restart command accepts standalone bases.
+
 ## Base image requirements
 
 Any prepared Windows x64 `.qcow2` base image works with Karibako as long as it includes:
