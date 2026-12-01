@@ -70,6 +70,7 @@ type Spec struct {
 	Imported    bool                `json:"imported"`
 	DiskGiB     int                 `json:"disk_gib,omitempty"`
 	Repo        string              `json:"repo,omitempty"`
+	ConfigPath  string              `json:"config_path,omitempty"`
 	Tasks       map[string][]string `json:"tasks,omitempty"`
 	Services    []project.Service   `json:"services,omitempty"`
 	GuestOS     string              `json:"guest_os,omitempty"`
@@ -96,6 +97,7 @@ func (sp Spec) EffectiveFirmware() string {
 	}
 	return project.FirmwareBIOS
 }
+
 type runtimeInfo struct {
 	Control  string
 	SSH      string

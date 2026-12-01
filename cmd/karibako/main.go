@@ -32,9 +32,9 @@ const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test]
   karibako image pull [--offline]
-  karibako plan [--repo PATH] [--ref REF] [--guest linux|windows] [--image FILE --image-sha256 HEX]
-  karibako create NAME [--repo PATH] [--ref HEAD] [--snapshot] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
-  karibako run [--repo PATH] [--offline] -- COMMAND [ARG...]
+  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako run [--repo PATH] [--config PATH] [--offline] -- COMMAND [ARG...]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME TASK [ARG...]
   karibako forward NAME HOST_PORT GUEST_PORT
@@ -111,6 +111,7 @@ func afterDash(a []string) ([]string, []string) {
 
 type options struct {
 	repo, ref         string
+	configPath        string
 	offline, snapshot bool
 	config            project.Config
 }
@@ -120,6 +121,7 @@ func parseOptions(args []string, home string) (options, error) {
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&o.repo, "repo", "", "host checkout")
+	fs.StringVar(&o.configPath, "config", "", "project TOML file")
 	fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
 	fs.BoolVar(&o.offline, "offline", false, "use cached image")
 	fs.BoolVar(&o.snapshot, "snapshot", false, "copy selected directory")
@@ -149,12 +151,18 @@ func parseOptions(args []string, home string) (options, error) {
 			return o, err
 		}
 	}
-	cfg, err := project.Load(o.repo, home)
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if visited["config"] && o.configPath == "" {
+		return o, errors.New("--config requires a nonempty file path")
+	}
+	cfg, err := project.LoadFrom(o.repo, home, o.configPath)
 	if err != nil {
 		return o, err
 	}
-	visited := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if visited["config"] {
+		o.configPath = cfg.Source
+	}
 	if visited["guest"] && *guestOS != cfg.Guest.OS {
 		defaults := project.DefaultConfig(*guestOS)
 		if cfg.Guest.OS == project.GuestLinux && *guestOS == project.GuestWindows {
@@ -223,7 +231,7 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 		return sp, err
 	}
 	defer lock.Close()
-	sp, err = s.Prepare(name, base, filepath.Join(filepath.Dir(exe), bridgeName), o.repo, o.config)
+	sp, err = s.Prepare(name, base, filepath.Join(filepath.Dir(exe), bridgeName), o.repo, o.configPath, o.config)
 	if err != nil {
 		return sp, err
 	}
@@ -362,7 +370,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": o.config.Guest.OS + "/" + vm.GuestArch,
 				"firmware": o.config.Guest.Firmware, "network": "none",
 				"repo": o.repo, "ref": o.ref, "snapshot": o.snapshot,
-				"cpus": o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
+				"config_source": o.config.Source,
+				"cpus":          o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
 				"tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "pack_files": o.config.Files,
 			}
 			if o.config.Guest.OS == project.GuestWindows {

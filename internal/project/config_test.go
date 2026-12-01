@@ -2,6 +2,7 @@ package project
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -44,6 +45,70 @@ func TestEmptyRepoUsesDefaultsAndIgnoresCWD(t *testing.T) {
 	cfg, err := Load("", dir)
 	if err != nil || cfg.CPUs != 2 || cfg.MemoryMiB != 1024 || cfg.DiskGiB != 12 || len(cfg.Services) != 0 {
 		t.Fatalf("empty repo config: %+v, %v", cfg, err)
+	}
+}
+
+func TestExplicitConfigRejectsInvalidFiles(t *testing.T) {
+	dir := t.TempDir()
+	file(t, dir, "oversized.toml", strings.Repeat(" ", (256<<10)+1))
+	file(t, dir, "unknown.toml", "unknown = true")
+	for _, tc := range []struct{ file, error string }{
+		{"missing.toml", "--config"},
+		{"oversized.toml", "exceeds 262144 bytes"},
+		{"unknown.toml", "unknown"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			_, err := LoadFrom("", "", filepath.Join(dir, tc.file))
+			if err == nil || !strings.Contains(err.Error(), tc.error) {
+				t.Fatalf("expected %q, got %v", tc.error, err)
+			}
+		})
+	}
+	t.Run("symlink", func(t *testing.T) {
+		file(t, dir, "valid.toml", "[resources]\nvcpus = 4")
+		link := filepath.Join(dir, "link.toml")
+		if err := os.Symlink("valid.toml", link); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("creating symlinks requires privileges: %v", err)
+			}
+			t.Fatal(err)
+		}
+		if _, err := LoadFrom("", "", link); err == nil || !strings.Contains(err.Error(), "regular file") {
+			t.Fatalf("expected regular-file error, got %v", err)
+		}
+	})
+	t.Run("unreadable", func(t *testing.T) {
+		path := filepath.Join(dir, "unreadable.toml")
+		file(t, dir, "unreadable.toml", "[resources]\nvcpus = 4")
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(path, 0600)
+		if f, err := os.Open(path); err == nil {
+			f.Close()
+			t.Skip("test account can open files without read permissions")
+		}
+		if _, err := LoadFrom("", "", path); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("expected permission error, got %v", err)
+		}
+	})
+}
+
+func TestExplicitConfigUsesOnlyCheckoutGrants(t *testing.T) {
+	repo, home, profiles := t.TempDir(), t.TempDir(), t.TempDir()
+	file(t, profiles, "ci.toml", cacheRequest)
+	source := filepath.Join(profiles, "ci.toml")
+	file(t, home, "config.toml", hostGrantTOML(profiles))
+	if _, err := LoadFrom(repo, home, source); err == nil || !strings.Contains(err.Error(), "no matching host grant") {
+		t.Fatalf("expected checkout grant requirement, got %v", err)
+	}
+	if _, err := LoadFrom("", home, source); err == nil || !strings.Contains(err.Error(), "require --repo") {
+		t.Fatalf("expected no-checkout rejection, got %v", err)
+	}
+	file(t, home, "config.toml", hostGrantTOML(repo))
+	cfg, err := LoadFrom(repo, home, source)
+	if err != nil || len(cfg.Services) != 1 || cfg.Services[0].Endpoint != "http://127.0.0.1:8080" {
+		t.Fatalf("expected checkout grant, got %+v, %v", cfg.Services, err)
 	}
 }
 

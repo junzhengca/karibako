@@ -46,6 +46,7 @@ type Guest struct {
 }
 
 type Config struct {
+	Source    string              `json:"-"`
 	Guest     Guest               `json:"guest"`
 	CPUs      int                 `json:"vcpus"`
 	MemoryMiB int                 `json:"memory_mib"`
@@ -148,17 +149,35 @@ type pack struct {
 
 // Load reads manifests without running commands or contacting services.
 func Load(repo, home string) (Config, error) {
+	return LoadFrom(repo, home, "")
+}
+
+// LoadFrom uses an explicit project manifest when source is nonempty.
+// Services always use the checkout as their grant scope.
+func LoadFrom(repo, home, source string) (Config, error) {
 	cfg := DefaultConfig(GuestLinux)
-	if repo == "" {
-		return cfg, nil
+	if repo != "" {
+		abs, err := filepath.Abs(repo)
+		if err != nil {
+			return Config{}, err
+		}
+		repo, err = filepath.EvalSymlinks(abs)
+		if err != nil {
+			return Config{}, err
+		}
 	}
-	abs, err := filepath.Abs(repo)
-	if err != nil {
-		return Config{}, err
-	}
-	repo, err = filepath.EvalSymlinks(abs)
-	if err != nil {
-		return Config{}, err
+	explicit := source != ""
+	if !explicit {
+		if repo == "" {
+			return cfg, nil
+		}
+		source = filepath.Join(repo, "karibako.toml")
+	} else {
+		abs, err := filepath.Abs(source)
+		if err != nil {
+			return Config{}, fmt.Errorf("--config %q: %w", source, err)
+		}
+		source = abs
 	}
 	var project struct {
 		Guest     Guest `toml:"guest"`
@@ -174,11 +193,14 @@ func Load(repo, home string) (Config, error) {
 		Services []Service `toml:"services"`
 		Packs    []pack    `toml:"packs"`
 	}
-	err = readManifest(repo, "karibako.toml", "", &project)
-	if errors.Is(err, os.ErrNotExist) {
+	err := readManifest(filepath.Dir(source), filepath.Base(source), "", &project)
+	if !explicit && errors.Is(err, os.ErrNotExist) {
 		return cfg, nil
 	}
 	if err != nil {
+		if explicit {
+			return Config{}, fmt.Errorf("--config %q: %w", source, err)
+		}
 		return Config{}, err
 	}
 	guestOS := project.Guest.OS
@@ -186,6 +208,7 @@ func Load(repo, home string) (Config, error) {
 		guestOS = GuestLinux
 	}
 	cfg = DefaultConfig(guestOS)
+	cfg.Source = source
 	cfg.Guest = project.Guest
 	if cfg.Guest.OS == "" {
 		cfg.Guest.OS = GuestLinux
@@ -252,6 +275,13 @@ func readManifestAt(root *os.Root, name, digest string, v any) error {
 		return err
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return fmt.Errorf("%s must remain the same regular file while opening", name)
+	}
 	const limit = 256 << 10
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
@@ -270,6 +300,9 @@ func readManifestAt(root *os.Root, name, digest string, v any) error {
 }
 
 func resolveServices(repo, home string, requests []Service) ([]Service, error) {
+	if repo == "" {
+		return nil, errors.New("project services require --repo to match a checkout-scoped host grant")
+	}
 	if home == "" {
 		return nil, errors.New("project services need host grants in KARIBAKO_HOME/config.toml")
 	}
