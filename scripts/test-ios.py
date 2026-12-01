@@ -31,6 +31,16 @@ def smoke(cli, evidence, ssh_host):
     def kb(*args):
         return run(cli, *args)
 
+    def guest(name, *args):
+        for attempt in range(3):
+            try:
+                return kb("exec", name, "--", *args)
+            except RuntimeError as exc:
+                # A failed handshake means the guest command was never started.
+                if attempt == 2 or "karibako: ssh: handshake failed:" not in str(exc):
+                    raise
+                time.sleep(5)
+
     def devices():
         result = json.loads(run("xcrun", "simctl", "list", "devices", "--json"))
         return {device["udid"]: device for entries in result["devices"].values() for device in entries}
@@ -59,12 +69,12 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
 
     def create(name):
         kb("create", name, "--offline", "--repo", checkouts[name])
-        assert kb("exec", name, "--", "uname", "-s") == "Linux"
-        return kb("exec", name, "--", "wget", "-qO-", "http://127.0.0.1:9580/device")
+        assert guest(name, "uname", "-s") == "Linux"
+        return guest(name, "wget", "-qO-", "http://127.0.0.1:9580/device")
 
     def test(name):
         print(f"{name}: sending source to Xcode", flush=True)
-        kb("exec", name, "--", "sh", "-ec", '''
+        guest(name, "sh", "-ec", '''
             cd /workspace
             sed -i "s/KARIBAKO_SIMULATOR_MARKER/$1/g" ProbeTests.swift
             tar -czf /tmp/ios-input.tar.gz ProbeTests.swift SimulatorProbe.xcodeproj
@@ -80,7 +90,7 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
         try:
             export = Path(kb("export", name, "--artifacts"))
         except RuntimeError:
-            log = kb("exec", name, "--", "cat", "/artifacts/ios/xcodebuild.log")
+            log = guest(name, "cat", "/artifacts/ios/xcodebuild.log")
             (evidence / f"{name}-xcodebuild.log").write_text(log)
             print(f"{name} Xcode log:\n{log[-14000:]}", flush=True)
             raise
@@ -111,16 +121,8 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
             print(f"Allocated two independent iOS Simulator devices: {ids}", flush=True)
             # Cold boots compete for CoreSimulator resources on hosted Intel Macs.
             for name, device in zip(names, ids, strict=True):
-                warm = ("exec", name, "--", "wget", "-T", "1200", "-qO-", "--post-data=",
-                        "http://127.0.0.1:9580/boot")
-                for attempt in range(3):
-                    try:
-                        assert kb(*warm) == device
-                        break
-                    except RuntimeError as exc:
-                        if attempt == 2 or "ssh: handshake failed:" not in str(exc):
-                            raise
-                        time.sleep(5)
+                assert guest(name, "wget", "-T", "1200", "-qO-", "--post-data=",
+                             "http://127.0.0.1:9580/boot") == device
                 print(f"{name}: assigned simulator booted", flush=True)
             list(pool.map(test, names))
         kb("destroy", names[0])
