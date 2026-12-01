@@ -1,5 +1,7 @@
 # Karibako
 
+<img src="docs/assets/karibako.png" width="128" height="128" alt="Karibako mascot peeking over four stacked boxes">
+
 Karibako is a CLI for running coding agents in local virtual machines. Give a sandbox a Git commit and it gets its own Linux kernel, writable disk, and copy of the checkout. Run your agent, build, or test there, then export the commits and artifacts you want to keep. Your working tree stays on the host.
 
 The guest starts with loopback networking only. Projects can supply language tools and setup scripts through packs, or request access to a specific host service such as a read-only Bazel cache. [Extensions and examples](docs/extensions.md)
