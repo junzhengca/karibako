@@ -1,0 +1,25 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+if (providers.gradleProperty('probeBuildDirectory').isPresent()) {
+    layout.buildDirectory.set(file(providers.gradleProperty('probeBuildDirectory').get()))
+}
+
+android {
+    namespace 'dev.karibako.gradleprobe'
+    compileSdk 35
+    buildToolsVersion '34.0.0'
+
+    defaultConfig {
+        applicationId 'dev.karibako.gradleprobe'
+        minSdk 23
+        targetSdk 35
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+}
+
+dependencies {
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'junit:junit:4.13.2'
+}

@@ -84,3 +84,22 @@ python3 scripts/test-android.py build/linux-amd64/karibako build/guest-tools.tar
 ```
 
 On Windows, pass `build/karibako.exe` as the first argument. Install `platforms;android-35` and `build-tools;36.0.0` in the host SDK for the fixture. The test starts two sandboxes together, compiles and signs an APK in each guest, runs Android instrumentation, checks device isolation and process teardown, and exports results.
+
+## Qualify Gradle on Windows
+
+The Gradle fixture runs the Android Gradle Plugin's `:app:connectedDebugAndroidTest` inside the offline Alpine sandbox, using the Windows WHPX emulator from the standalone SDK configured above. Set `ANDROID_HOME` to that SDK and run `sdkmanager --licenses` before staging the Linux guest tools. A separate x64 container downloads Gradle 8.9, AGP 8.7.3, the SDK, and the instrumentation dependencies. It packages an isolated glibc runtime for the guest tools.
+
+Run from the repository root in PowerShell with Docker configured for Linux containers:
+
+```powershell
+$out = Join-Path $env:TEMP 'karibako-gradle-tools'
+New-Item -ItemType Directory -Force $out | Out-Null
+docker run --rm --platform linux/amd64 `
+  --mount "type=bind,source=$($PWD.Path)/scripts,target=/scripts,readonly" `
+  --mount "type=bind,source=$env:ANDROID_HOME/licenses,target=/licenses,readonly" `
+  --mount "type=bind,source=$out,target=/out" `
+  eclipse-temurin:17-jdk sh /scripts/prepare-android-gradle-tools.sh
+python scripts/test-android-gradle.py build/karibako.exe "$out/guest-gradle.tar.gz"
+```
+
+The test requires a passing Android instrumentation case in the exported JUnit XML. It retains the report and Gradle log in the temporary fixture directory printed at startup. Copy reports to portable filenames before exporting on Windows because Gradle can include the device address and its colon in filenames.
