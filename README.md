@@ -291,7 +291,7 @@ All three hosts share the same guest `yamux` protocol and export model while usi
 
 | Layer | Windows x64 | Linux x64 (Native & WSL2) | macOS (Apple Silicon & Intel) |
 | --- | --- | --- | --- |
-| Hypervisor & QEMU flags | WHPX (`WinHvPlatform.dll`), `-machine q35 -accel whpx` | KVM (`/dev/kvm`), `-machine q35 -accel kvm -cpu host` | HVF (`kern.hv_support`), `-machine virt,highmem=on` (`arm64` UEFI) or `q35` (`amd64`), `-accel hvf -cpu host` |
+| Hypervisor & QEMU flags | WHPX (`WinHvPlatform.dll`), `-machine q35 -accel whpx` | KVM (`/dev/kvm`), `-machine q35 -accel kvm -cpu host` | HVF (`kern.hv_support`), `-machine virt,highmem=on -cpu host` (`arm64` UEFI) or `-machine q35` (`amd64`), `-accel hvf` |
 | Supervisor containment | Windows Job Object (`KILL_ON_JOB_CLOSE`), `DETACHED_PROCESS` | `setsid`, `runtime.LockOSThread()` + `Pdeathsig: SIGKILL` | `setsid`, `karibako _guard` (`kqueue EVFILT_PROC NOTE_EXIT`) + process group |
 | Directory protection | Protected NTFS DACL (`SYSTEM` + current user SID) | Strict `0700` mode and `euid` ownership checks | Strict `0700` mode and `euid` ownership checks |
 | File locking | `LockFileEx` (shared / exclusive, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) |

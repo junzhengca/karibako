@@ -84,3 +84,13 @@ func TestControlRequiresSecretBeforeShutdown(t *testing.T) {
 		t.Fatalf("stopped %d times", calls)
 	}
 }
+
+func TestSupervisorMuxSurvivesSlowGuestBoot(t *testing.T) {
+	cfg := supervisorMuxConfig()
+	if cfg.EnableKeepAlive {
+		t.Fatal("supervisor yamux keepalive must be disabled so slow guest boots do not close the control session")
+	}
+	if cfg.StreamOpenTimeout != 0 {
+		t.Fatalf("supervisor yamux StreamOpenTimeout = %v, want 0", cfg.StreamOpenTimeout)
+	}
+}

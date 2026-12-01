@@ -61,6 +61,17 @@ func machineArgs(sp Spec, address, uefiCode string) []string {
 	return args
 }
 
+func supervisorMuxConfig() *yamux.Config {
+	cfg := yamux.DefaultConfig()
+	// QEMU connects the virtio-serial chardev before the guest boots guestbridge,
+	// so keepalive and pending-SYN timers would prematurely tear down the session
+	// during slow first boots; QEMU exit closes conn and ends Supervise directly.
+	cfg.EnableKeepAlive = false
+	cfg.StreamOpenTimeout = 0
+	cfg.LogOutput = os.Stderr
+	return cfg
+}
+
 func controlHandler(token, id string, shutdown func(bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
@@ -179,9 +190,7 @@ func (s Store) Supervise(name string) error {
 			return
 		}
 		transport.Close()
-		cfg := yamux.DefaultConfig()
-		cfg.LogOutput = io.Discard
-		mux, err := yamux.Client(conn, cfg)
+		mux, err := yamux.Client(conn, supervisorMuxConfig())
 		if err != nil {
 			conn.Close()
 			bridgeErr <- err

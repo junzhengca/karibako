@@ -291,7 +291,7 @@ flowchart LR
 
 | 层级 | Windows x64 | Linux x64（原生与 WSL2） | macOS（Apple Silicon 与 Intel） |
 | --- | --- | --- | --- |
-| 虚拟化与 QEMU 参数 | WHPX（`WinHvPlatform.dll`），`-machine q35 -accel whpx` | KVM（`/dev/kvm`），`-machine q35 -accel kvm -cpu host` | HVF（`kern.hv_support`），`-machine virt,highmem=on`（`arm64` UEFI）或 `q35`（`amd64`），`-accel hvf -cpu host` |
+| 虚拟化与 QEMU 参数 | WHPX（`WinHvPlatform.dll`），`-machine q35 -accel whpx` | KVM（`/dev/kvm`），`-machine q35 -accel kvm -cpu host` | HVF（`kern.hv_support`），`-machine virt,highmem=on -cpu host`（`arm64` UEFI）或 `-machine q35`（`amd64`），`-accel hvf` |
 | 监控进程约束 | Windows Job Object（`KILL_ON_JOB_CLOSE`）、`DETACHED_PROCESS` | `setsid`、`runtime.LockOSThread()` + `Pdeathsig: SIGKILL` | `setsid`、`karibako _guard`（`kqueue EVFILT_PROC NOTE_EXIT`）+ 进程组 |
 | 状态目录保护 | 受保护的 NTFS DACL（仅 `SYSTEM` 与当前用户 SID） | 严格 `0700` 权限与 `euid` 归属校验 | 严格 `0700` 权限与 `euid` 归属校验 |
 | 文件锁机制 | `LockFileEx`（非阻塞共享锁 / 排他锁） | `flock`（非阻塞 `LOCK_SH` / `LOCK_EX`） | `flock`（非阻塞 `LOCK_SH` / `LOCK_EX`） |

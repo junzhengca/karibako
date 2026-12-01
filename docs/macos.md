@@ -3,7 +3,7 @@
 For a first installation or an upgrade, run the [macOS/Linux bootstrap in the README](../README.md#install-or-upgrade) from your regular macOS account (do **not** use `sudo`). It installs the prebuilt per-architecture CLI into `~/Library/Application Support/Karibako/releases/` (symlinking into `/opt/homebrew/bin`, `/usr/local/bin`, or `~/.local/bin`), installs `qemu` via Homebrew if needed, pulls the pinned Alpine guest image for your CPU architecture, and verifies a real Hypervisor.framework (`hvf`) boot before activating `karibako`.
 
 - **Apple Silicon (`darwin/arm64`):** runs native `linux/arm64` Alpine Linux 3.23.4 UEFI guests (`qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host`) using Homebrew's EDK2 firmware (`edk2-aarch64-code.fd` + `edk2-arm-vars.fd`).
-- **Intel Mac (`darwin/amd64`):** runs native `linux/amd64` Alpine Linux 3.23.4 BIOS guests (`qemu-system-x86_64 -machine q35 -accel hvf -cpu host`).
+- **Intel Mac (`darwin/amd64`):** runs native `linux/amd64` Alpine Linux 3.23.4 BIOS guests (`qemu-system-x86_64 -machine q35 -accel hvf`).
 
 See also: [macOS (HVF) architecture](architecture-macos.md) · [Architecture overview](../README.md#architecture)
 
