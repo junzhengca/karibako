@@ -13,7 +13,7 @@ import tempfile
 def verify(previous, candidate, image, install):
     previous = previous.resolve(strict=True)
     candidate = candidate.absolute()  # The installer may switch a symlink at this path.
-    fixture = Path(tempfile.mkdtemp(prefix="karibako-upgrade-"))
+    fixture = Path(tempfile.mkdtemp(prefix="karibako-upgrade-")).resolve()
     state = fixture / "state"
     state.mkdir(mode=0o700)
     env = dict(os.environ, KARIBAKO_HOME=str(state))

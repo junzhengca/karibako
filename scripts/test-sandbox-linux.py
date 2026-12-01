@@ -43,7 +43,7 @@ def smoke(binary, image):
     if not __debug__:
         raise SystemExit("Run Python with assertions enabled.")
     binary, image = binary.resolve(strict=True), image.resolve(strict=True)
-    fixture = Path(tempfile.mkdtemp(prefix="karibako-kvm-"))
+    fixture = Path(tempfile.mkdtemp(prefix="karibako-kvm-")).resolve()
     print(f"Fixture: {fixture}", flush=True)
     home, repo = fixture / "state", fixture / "source checkout"
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}

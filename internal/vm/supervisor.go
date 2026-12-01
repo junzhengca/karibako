@@ -55,7 +55,7 @@ func machineArgs(sp Spec, address, uefiCode string) []string {
 	args = append(args,
 		"-device", "virtio-serial-pci", "-chardev", "socket,id=control,host=127.0.0.1,port="+port,
 		"-device", "virtserialport,chardev=control,name=org.karibako.control")
-	if Accelerator == "kvm" || Accelerator == "hvf" {
+	if Accelerator == "kvm" || GuestArch == "arm64" {
 		args = append(args, "-cpu", "host")
 	}
 	return args

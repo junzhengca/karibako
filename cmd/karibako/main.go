@@ -592,6 +592,18 @@ func probeBoot(ctx context.Context, s vm.Store, out io.Writer) error {
 	if err == nil {
 		err = s.Run(ctx, sp, []string{"uname", "-sm"}, nil, out, out)
 	}
+	if err != nil {
+		if dir, dirErr := s.Dir(name); dirErr == nil {
+			for _, logName := range []string{"supervisor.log", "console.log"} {
+				if data, readErr := os.ReadFile(filepath.Join(dir, logName)); readErr == nil && len(data) > 0 {
+					if len(data) > 4096 {
+						data = data[len(data)-4096:]
+					}
+					fmt.Fprintf(out, "--- %s ---\n%s\n", logName, strings.TrimSpace(string(data)))
+				}
+			}
+		}
+	}
 	if sp.ID == "" {
 		return err
 	}
