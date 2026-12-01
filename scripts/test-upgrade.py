@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -70,6 +71,12 @@ def verify(previous, candidate, image, install):
                     continue
         print(f"Upgrade fixture retained at {fixture}", flush=True)
         raise
+    # Git for Windows marks packed objects read-only. Clear that attribute only
+    # in this fixture after the guest and its exported work have been checked.
+    if os.name == "nt":
+        for obj in (state / "staging.git" / "objects").rglob("*"):
+            if obj.is_file():
+                obj.chmod(stat.S_IREAD | stat.S_IWRITE)
     shutil.rmtree(fixture)
     print("Passed upgrade with a live supervisor, private disk, guarded destroy, Git export and artifact recovery")
 
