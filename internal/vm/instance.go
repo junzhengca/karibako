@@ -85,6 +85,13 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 		bindings.Ports = make(map[string]int, len(config.Services))
 		for _, svc := range config.Services {
 			bindings.Ports[svc.Name] = svc.Port
+			if svc.Kind == project.AndroidEmulator {
+				bindings.Android = svc.Name
+				bindings.AndroidKey, err = prepareAndroidKey(tmp)
+				if err != nil {
+					return sp, err
+				}
+			}
 		}
 		if err = os.WriteFile(filepath.Join(tmp, "service.key"), []byte(bindings.Token), 0600); err != nil {
 			return sp, err

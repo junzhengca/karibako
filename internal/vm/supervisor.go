@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/yamux"
+	"github.com/junzhengca/karibako/internal/broker"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
@@ -186,6 +187,19 @@ func (s Store) Supervise(name string) error {
 	}
 	defer release()
 	defer killVMM(cmd)
+	grants := make(map[string]broker.Grant)
+	for _, service := range s.grantedServices(sp) {
+		grant := broker.Grant{Name: service.Name, Kind: service.Kind, Endpoint: service.Endpoint, Methods: service.Methods}
+		if service.Kind == project.AndroidEmulator {
+			emulator, err := startAndroid(dir, service.Image)
+			if err != nil {
+				return err
+			}
+			defer emulator.stop()
+			grant.OpenDevice = emulator.connect
+		}
+		grants[service.Name] = grant
+	}
 	var writer sync.Mutex
 	send := func(op string) {
 		writer.Lock()
@@ -236,7 +250,9 @@ func (s Store) Supervise(name string) error {
 		}
 		defer mux.Close()
 		ready := waitBridgeReady(mux)
-		go s.serveServices(mux, sp, dir)
+		if len(sp.Services) != 0 {
+			go serveServices(mux, grants, dir)
+		}
 		for {
 			local, err := proxy.Accept()
 			if err != nil {

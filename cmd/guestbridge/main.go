@@ -17,8 +17,9 @@ import (
 const portName = "org.karibako.control"
 
 type serviceBindings struct {
-	Token string         `json:"token"`
-	Ports map[string]int `json:"ports"`
+	Token   string         `json:"token"`
+	Ports   map[string]int `json:"ports"`
+	Android string         `json:"android"`
 }
 
 func main() {
@@ -98,7 +99,7 @@ func serveLoop(stop <-chan struct{}, configPath string) {
 		}
 		port, err := openPort()
 		if err == nil {
-			err = serveWithStop(stop, port, "127.0.0.1:22", bindings.Token, bindings.Ports)
+			err = serveWithStop(stop, port, "127.0.0.1:22", bindings)
 		}
 		select {
 		case <-stop:
@@ -119,10 +120,10 @@ func serve(port io.ReadWriteCloser, target string) error {
 }
 
 func serveConfigured(port io.ReadWriteCloser, target, token string, ports map[string]int) error {
-	return serveWithStop(nil, port, target, token, ports)
+	return serveWithStop(nil, port, target, serviceBindings{Token: token, Ports: ports})
 }
 
-func serveWithStop(stop <-chan struct{}, port io.ReadWriteCloser, target, token string, ports map[string]int) error {
+func serveWithStop(stop <-chan struct{}, port io.ReadWriteCloser, target string, bindings serviceBindings) error {
 	defer port.Close()
 	session, err := yamux.Server(port, nil)
 	if err != nil {
@@ -143,7 +144,7 @@ func serveWithStop(stop <-chan struct{}, port io.ReadWriteCloser, target, token 
 		}()
 	}
 	slots := make(chan struct{}, 8)
-	for name, listenPort := range ports {
+	for name, listenPort := range bindings.Ports {
 		ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(listenPort)))
 		if err != nil {
 			return err
@@ -160,7 +161,7 @@ func serveWithStop(stop <-chan struct{}, port io.ReadWriteCloser, target, token 
 				case slots <- struct{}{}:
 					go func() {
 						defer func() { <-slots }()
-						sendService(conn, session, token, svcName)
+						sendService(conn, session, bindings.Token, svcName, svcName == bindings.Android)
 					}()
 				default:
 					conn.Close()
@@ -199,7 +200,7 @@ func forward(stream net.Conn, target string) {
 	<-done
 }
 
-func sendService(conn net.Conn, session *yamux.Session, token, name string) {
+func sendService(conn net.Conn, session *yamux.Session, token, name string, persistent bool) {
 	defer conn.Close()
 	deadline := time.Now().Add(40 * time.Second)
 	conn.SetDeadline(deadline)
@@ -211,6 +212,10 @@ func sendService(conn net.Conn, session *yamux.Session, token, name string) {
 	stream.SetDeadline(deadline)
 	if _, err = fmt.Fprintf(stream, "%s\n%s\n", token, name); err != nil {
 		return
+	}
+	if persistent {
+		conn.SetDeadline(time.Time{})
+		stream.SetDeadline(time.Time{})
 	}
 	done := make(chan struct{})
 	go func() { _, _ = io.Copy(stream, conn); stream.Close(); close(done) }()

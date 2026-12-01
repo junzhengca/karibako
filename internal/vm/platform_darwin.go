@@ -15,6 +15,10 @@ import (
 
 var privateStoreDirs = []string{"", "instances", "locks"}
 
+func startAndroidProcess(*exec.Cmd) (func(), error) {
+	return nil, errors.New("Android emulators require an x64 Windows or Linux host")
+}
+
 func privateDir(path string) error {
 	if err := os.MkdirAll(path, 0700); err != nil {
 		return err

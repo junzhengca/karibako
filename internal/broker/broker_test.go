@@ -34,6 +34,36 @@ func exchange(t *testing.T, grant Grant, id, method, target, header, body string
 	return resp, string(raw)
 }
 
+func TestDeviceGrantUsesOnlyItsOwnTransport(t *testing.T) {
+	var opened atomic.Int32
+	grant := Grant{Name: "android", OpenDevice: func() (net.Conn, error) {
+		opened.Add(1)
+		device, remote := net.Pipe()
+		go func() {
+			defer remote.Close()
+			payload := make([]byte, 3)
+			if _, err := io.ReadFull(remote, payload); err == nil {
+				_, _ = remote.Write(payload)
+			}
+		}()
+		return device, nil
+	}}
+	if resp, _ := exchange(t, grant, "other-device", "GET", "/", "", ""); resp.StatusCode != 403 || opened.Load() != 0 {
+		t.Fatal("an ungranted name opened the Android device")
+	}
+	server, guest := net.Pipe()
+	defer guest.Close()
+	guest.SetDeadline(time.Now().Add(3 * time.Second))
+	go Serve(server, map[string]Grant{grant.Name: grant})
+	if _, err := io.WriteString(guest, "android\n\x00\xff\x01"); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 3)
+	if _, err := io.ReadFull(guest, got); err != nil || string(got) != "\x00\xff\x01" || opened.Load() != 1 {
+		t.Fatalf("unexpected device traffic %x, %v", got, err)
+	}
+}
+
 func TestReadOnlyBazelGrantForwardsOnlyPermittedResource(t *testing.T) {
 	digest := strings.Repeat("a3", 32)
 	calls := make(chan string, 2)

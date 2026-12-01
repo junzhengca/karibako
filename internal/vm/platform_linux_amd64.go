@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -55,6 +57,45 @@ func killVMM(cmd *exec.Cmd) {
 	}
 }
 
-func GuardVMM(int, []string) error {
-	return errors.New("_guard is only used on macOS")
+func startAndroidProcess(cmd *exec.Cmd) (func(), error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	cmd.Args = append([]string{exe, "_guard", strconv.Itoa(os.Getpid()), "--", cmd.Path}, cmd.Args[1:]...)
+	cmd.Path = exe
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	pid := cmd.Process.Pid
+	return func() { _ = syscall.Kill(-pid, syscall.SIGKILL) }, nil
+}
+
+func GuardVMM(parent int, argv []string) error {
+	// A separate process group lets the guard terminate the emulator launcher
+	// and all of its helpers even after the sandbox supervisor is killed.
+	if parent <= 1 || len(argv) == 0 || os.Getppid() != parent || syscall.Getpgrp() != os.Getpid() {
+		return errors.New("invalid Android emulator guard")
+	}
+	child := exec.Command(argv[0], argv[1:]...)
+	child.Stdin, child.Stdout, child.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := child.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- child.Wait() }()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case err := <-done:
+			_ = syscall.Kill(-os.Getpid(), syscall.SIGKILL)
+			return err
+		case <-ticker.C:
+			if os.Getppid() != parent {
+				return syscall.Kill(-os.Getpid(), syscall.SIGKILL)
+			}
+		}
+	}
 }

@@ -19,11 +19,12 @@ import (
 )
 
 type Grant struct {
-	Name      string    `json:"name"`
-	Kind      string    `json:"kind"`
-	Endpoint  string    `json:"endpoint"`
-	Methods   []string  `json:"methods,omitempty"`
-	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	Name       string                   `json:"name"`
+	Kind       string                   `json:"kind"`
+	Endpoint   string                   `json:"endpoint"`
+	Methods    []string                 `json:"methods,omitempty"`
+	ExpiresAt  time.Time                `json:"expires_at,omitzero"`
+	OpenDevice func() (net.Conn, error) `json:"-"`
 }
 
 const (
@@ -88,6 +89,30 @@ func (g Grant) target(req *http.Request) (string, bool) {
 	return strings.TrimRight(g.Endpoint, "/") + req.RequestURI, true
 }
 
+func streamDevice(stream io.ReadWriteCloser, input io.Reader, open func() (net.Conn, error)) error {
+	if conn, ok := stream.(net.Conn); ok {
+		if err := conn.SetDeadline(time.Time{}); err != nil {
+			return err
+		}
+	}
+	device, err := open()
+	if err != nil {
+		return err
+	}
+	defer device.Close()
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(device, input)
+		_ = device.Close()
+		close(done)
+	}()
+	_, err = io.Copy(stream, device)
+	_ = stream.Close()
+	_ = device.Close()
+	<-done
+	return err
+}
+
 func reject(conn io.Writer, status int, why error) error {
 	_, err := fmt.Fprintf(conn, "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", status, http.StatusText(status))
 	return errors.Join(why, err)
@@ -127,11 +152,30 @@ func setStreamDeadline(ctx context.Context, conn io.ReadWriteCloser) error {
 	return nil
 }
 
-// Serve owns conn. The guest sends "<service-name>\n" followed by one HTTP/1.1
-// request. No HTTP client, cookie jar, redirect logic or environment proxy is
-// shared with the guest. Only the configured endpoint is dialed.
+// Serve owns conn. The guest selects a granted service by name.
 func Serve(conn io.ReadWriteCloser, grants map[string]Grant) error {
 	defer conn.Close()
+	preamble, endPreamble := context.WithTimeout(context.Background(), 3*time.Second)
+	defer endPreamble()
+	if err := setStreamDeadline(preamble, conn); err != nil {
+		return err
+	}
+	br := bufio.NewReaderSize(conn, headerLimit)
+	line, err := br.ReadSlice('\n')
+	if err != nil || len(line) > 33 {
+		return reject(conn, 400, errors.New("invalid service preamble"))
+	}
+	id := string(line[:len(line)-1])
+	g, ok := grants[id]
+	if !ok || g.Name != id {
+		return reject(conn, 403, errors.New("service is not granted"))
+	}
+	if g.OpenDevice != nil {
+		return streamDevice(conn, br, g.OpenDevice)
+	}
+	if err := g.Validate(); err != nil {
+		return reject(conn, 403, err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), streamLifetime)
 	defer cancel()
 	if err := setStreamDeadline(ctx, conn); err != nil {
@@ -144,16 +188,6 @@ func Serve(conn io.ReadWriteCloser, grants map[string]Grant) error {
 		defer func() { <-slots }()
 	default:
 		return errors.New("service broker is busy")
-	}
-	br := bufio.NewReaderSize(conn, headerLimit)
-	line, err := br.ReadSlice('\n')
-	if err != nil || len(line) > 33 {
-		return reject(conn, 400, errors.New("invalid service preamble"))
-	}
-	id := string(line[:len(line)-1])
-	g, ok := grants[id]
-	if !ok || g.Name != id || g.Validate() != nil {
-		return reject(conn, 403, errors.New("service is not granted"))
 	}
 	if !g.ExpiresAt.IsZero() {
 		if !time.Now().Before(g.ExpiresAt) {

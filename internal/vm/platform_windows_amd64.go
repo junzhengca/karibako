@@ -79,3 +79,12 @@ func killVMM(cmd *exec.Cmd) {
 func GuardVMM(int, []string) error {
 	return errors.New("_guard is only used on macOS")
 }
+
+func startAndroidProcess(cmd *exec.Cmd) (func(), error) {
+	// The supervisor is already in its kill-on-close job after startVMM.
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return func() { killVMM(cmd) }, nil
+}

@@ -2,6 +2,8 @@
 
 A guest pack runs commands as `agent` after workspace import. A host service is a program you run separately and grant to one checkout. Both use data in `karibako.toml`. Project scripts execute inside the VM. This keeps the VM core independent of your language, build system and sidecar implementation.
 
+Android projects can grant a per-sandbox host emulator and use ADB from inside the workspace. [Android emulator setup](android.md)
+
 `plan`, `create`, and `run` accept `--config PATH` to select a project TOML file. Relative paths are resolved from the current working directory. You can combine it with `--repo` and `--snapshot`, or use it for an empty workspace. Without the flag, Karibako reads `karibako.toml` at the checkout root when present and uses defaults otherwise. The plan reports the absolute path in `config_source`, or an empty string when using defaults.
 
 ## Install a reusable guest recipe
