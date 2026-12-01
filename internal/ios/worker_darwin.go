@@ -196,7 +196,13 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 			return errors.New("Xcode container must be an .xcworkspace or .xcodeproj")
 		}
 	}
-	// Xcode can compile while starting the explicitly selected simulator.
+	if action == "test" {
+		// Xcode shuts down devices it starts. Keep this one up for diagnostics.
+		fmt.Fprintf(log, "%s iOS Simulator %s: waiting for boot\n", time.Now().Format(time.RFC3339), id)
+		if _, err := simctl(ctx, "bootstatus", id, "-b"); err != nil {
+			return err
+		}
+	}
 	fmt.Fprintf(log, "%s iOS Simulator %s: xcodebuild %s %s\n", time.Now().Format(time.RFC3339), id, action, scheme)
 	file, err := os.Create(filepath.Join(artifacts, "xcodebuild.log"))
 	if err != nil {
@@ -261,10 +267,13 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 func collectDiagnostics(ctx context.Context, dest, id string, log io.Writer) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if _, err := simctl(ctx, "io", id, "screenshot", filepath.Join(dest, "screen.png")); err != nil {
+	screen := filepath.Join(dest, "screen.png")
+	if _, err := simctl(ctx, "io", id, "screenshot", screen); err != nil {
+		_ = os.Remove(screen)
 		fmt.Fprintln(log, err)
 	}
-	out, err := simctl(ctx, "spawn", id, "log", "show", "--last", "2m", "--style", "compact")
+	out, err := simctl(ctx, "spawn", id, "log", "show", "--last", "2m", "--style", "compact",
+		"--predicate", `process == "xctest" OR process == "testmanagerd" OR subsystem BEGINSWITH "com.apple.dt."`)
 	if err != nil {
 		fmt.Fprintln(log, err)
 	} else if err := os.WriteFile(filepath.Join(dest, "simulator.log"), out, 0600); err != nil {

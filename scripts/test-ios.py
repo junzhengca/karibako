@@ -91,14 +91,14 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
         assert f"Simulator marker: {name}" in build_log, build_log[-8000:]
         other, = set(names) - {name}
         assert f"Simulator marker: {other}" not in build_log
-        assert (output / "screen.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-        assert (output / "simulator.log").stat().st_size > 0
         with tempfile.TemporaryDirectory(prefix="ios-xcresult-") as unpacked:
             run("ditto", "-x", "-k", output / "tests.xcresult.zip", unpacked)
             summary = json.loads(run("xcrun", "xcresulttool", "get", "test-results", "summary",
                                      "--path", Path(unpacked) / "tests.xcresult"))
         assert summary["passedTests"] == 1 and summary["failedTests"] == 0, summary
         (output / "summary.json").write_text(json.dumps(summary, indent=2))
+        assert (output / "screen.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"{name} screenshot"
+        assert (output / "simulator.log").stat().st_size > 0, f"{name} simulator log"
         print(f"{name}: one XCTest passed and artifacts exported", flush=True)
 
     before = set(devices())
