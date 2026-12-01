@@ -126,10 +126,11 @@ func startAndroid(dir, image string) (*androidEmulator, error) {
 		"-network-user-mode-options", "restrict=on,ipv6=off",
 		"-wifi-user-mode-options", "restrict=on,ipv6=off")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = home, log, log
+	notificationPort := strconv.Itoa(notifications.Addr().(*net.TCPAddr).Port)
 	cmd.Env = append(os.Environ(), "ANDROID_HOME="+sdk, "ANDROID_SDK_ROOT="+sdk,
 		"ANDROID_USER_HOME="+home, "ANDROID_AVD_HOME="+home, "ANDROID_EMULATOR_HOME="+home,
-		"ANDROID_EMULATOR_FEATURES=", "ADB_SERVER_SOCKET=", "ADB_VENDOR_KEYS=", "ANDROID_ADB_SERVER_ADDRESS=127.0.0.1",
-		"ANDROID_ADB_SERVER_PORT="+strconv.Itoa(notifications.Addr().(*net.TCPAddr).Port))
+		"ANDROID_EMULATOR_FEATURES=", "ADB_SERVER_SOCKET=tcp:127.0.0.1:"+notificationPort,
+		"ADB_VENDOR_KEYS=", "ANDROID_ADB_SERVER_ADDRESS=127.0.0.1", "ANDROID_ADB_SERVER_PORT="+notificationPort)
 	console.Close()
 	device.Close()
 	kill, err := startAndroidProcess(cmd)

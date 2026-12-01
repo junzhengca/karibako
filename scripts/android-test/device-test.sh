@@ -5,8 +5,15 @@ runtime=$HOME/karibako-android-tools
 export LD_LIBRARY_PATH="$runtime/lib"
 export PATH="$runtime/bin:$runtime/jdk/bin:$PATH"
 serial=127.0.0.1:9555
+attempts=0
 until [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
     adb connect "$serial" >/dev/null 2>&1 || :
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 150 ]; then
+        adb devices -l
+        echo "Android boot or ADB authorization timed out" >&2
+        exit 1
+    fi
     sleep 2
 done
 adb -s "$serial" shell "echo $1 > /data/local/tmp/karibako-marker"
@@ -28,5 +35,5 @@ grep '^INSTRUMENTATION_CODE: -1' /artifacts/instrumentation.txt
 adb -s "$serial" logcat -d > /artifacts/logcat.txt
 adb -s "$serial" exec-out screencap -p > /artifacts/screen.png
 printf '%s\n' "$1" > /workspace/result.txt
-git add /workspace/result.txt
-git commit -m "Verify Android sandbox $1"
+git -C /workspace add result.txt
+git -C /workspace commit -m "Verify Android sandbox $1"

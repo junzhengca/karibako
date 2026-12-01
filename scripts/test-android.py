@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import tempfile
 import time
@@ -64,8 +65,10 @@ def smoke(binary, tools, image, platform, build_tools):
 
     def verify_instance(name):
         cli("create", name, "--offline", "--repo", repo)
+        print(f"{name}: Linux workspace and emulator process started", flush=True)
         cli("exec", name, "--", "sh", "/workspace/device-test.sh", name)
         assert adb(name, "cat /data/local/tmp/karibako-marker") == name.encode()
+        print(f"{name}: Android booted and instrumentation passed", flush=True)
 
     try:
         base = cli("image", "pull")
@@ -148,6 +151,11 @@ image = {json.dumps(image)}
             if (home / "instances" / name / "instance.json").is_file():
                 subprocess.run([binary, "stop", name, "--force"], env=env, timeout=40, check=False)
         raise
+    if os.name == "nt":
+        for objects in (repo / ".git/objects", home / "staging.git/objects"):
+            for obj in objects.rglob("*"):
+                if obj.is_file():
+                    obj.chmod(stat.S_IREAD | stat.S_IWRITE)
     shutil.rmtree(fixture)
     print("PASS: two Android boots, isolated ADB, in-guest APK builds and instrumentation, exports, and teardown")
 

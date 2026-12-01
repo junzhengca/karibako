@@ -15,7 +15,7 @@ chmod 700 /home/agent/.ssh
 chmod 600 /home/agent/.ssh/authorized_keys
 chown -R agent:agent /home/agent/.ssh /workspace /artifacts
 if [ -f "$mnt/android-adbkey" ]; then
-    mkdir -m 700 /home/agent/.android
+    mkdir -p -m 700 /home/agent/.android
     cp "$mnt/android-adbkey" /home/agent/.android/adbkey
     chown -R agent:agent /home/agent/.android
 fi
