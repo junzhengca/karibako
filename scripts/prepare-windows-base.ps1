@@ -68,7 +68,7 @@ $imagesDir = Join-Path $KaribakoHome 'images'
 $null = [IO.Directory]::CreateDirectory($imagesDir)
 $finalDisk = Join-Path $imagesDir $OutputName
 if (Test-Path -LiteralPath $finalDisk) {
-    throw "Base image already exists at $finalDisk. Remove it or choose a different -OutputName."
+    throw "Base image already exists at $finalDisk. Keep it for existing sandboxes and choose a new -OutputName."
 }
 
 $stage = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ('karibako-winbase-' + [guid]::NewGuid().ToString('N')))
