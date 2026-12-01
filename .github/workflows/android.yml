@@ -1,12 +1,30 @@
 name: Android emulator lifecycle
 on:
   push:
+    branches: [main]
     paths: &android-paths
       - '.github/workflows/android.yml'
-      - 'cmd/**'
-      - 'internal/**'
+      - 'cmd/guestbridge/main.go'
+      - 'cmd/guestbridge/port_linux.go'
+      - 'cmd/karibako/main.go'
+      - 'internal/assets/**'
+      - '!internal/assets/**/*_windows*'
+      - '!internal/assets/**/*_arm64*'
+      - 'internal/broker/broker.go'
+      - 'internal/project/config.go'
+      - 'internal/seed/**'
+      - '!internal/seed/**/*_arm64*'
+      - '!internal/seed/user-data.ps1'
+      - '!internal/seed/windows.go'
+      - 'internal/vm/android.go'
+      - 'internal/vm/instance.go'
+      - 'internal/vm/platform_linux_amd64.go'
+      - 'internal/vm/services.go'
+      - 'internal/vm/supervisor.go'
+      - 'internal/workspace/**'
       - 'scripts/android-test/**'
-      - 'scripts/*android*'
+      - 'scripts/prepare-android-test-tools.sh'
+      - 'scripts/test-android.py'
       - 'scripts/build-linux.sh'
       - 'go.*'
   pull_request:
@@ -15,6 +33,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   android-kvm:
