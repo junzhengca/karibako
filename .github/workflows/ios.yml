@@ -4,8 +4,30 @@ on:
     branches: [main]
     paths: &ios-paths
       - '.github/workflows/ios.yml'
-      - 'cmd/**'
-      - 'internal/**'
+      - 'cmd/guestbridge/main.go'
+      - 'cmd/guestbridge/port_linux.go'
+      - 'cmd/karibako/main.go'
+      - 'internal/assets/base.go'
+      - 'internal/assets/base_amd64.go'
+      - 'internal/broker/broker.go'
+      - 'internal/ios/**'
+      - '!internal/ios/**/*_test.go'
+      - '!internal/ios/worker_other.go'
+      - 'internal/project/config.go'
+      - 'internal/seed/apks.sha256'
+      - 'internal/seed/manifest_amd64.go'
+      - 'internal/seed/seed.go'
+      - 'internal/seed/user-data.sh'
+      - 'internal/vm/arch_amd64.go'
+      - 'internal/vm/doctor_darwin.go'
+      - 'internal/vm/instance.go'
+      - 'internal/vm/ios.go'
+      - 'internal/vm/platform_darwin.go'
+      - 'internal/vm/services.go'
+      - 'internal/vm/state.go'
+      - 'internal/vm/supervisor.go'
+      - 'internal/workspace/**'
+      - '!internal/workspace/**/*_test.go'
       - 'scripts/ios-test/**'
       - 'scripts/test-ios.py'
       - 'scripts/build-macos.sh'
@@ -19,7 +41,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ios-hvf:
