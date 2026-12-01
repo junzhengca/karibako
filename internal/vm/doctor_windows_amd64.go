@@ -8,11 +8,17 @@ import (
 )
 
 const (
-	Accelerator       = "whpx"
-	executableSuffix  = ".exe"
-	hypervisorProblem = "WHPX partition unavailable: %v. Enable firmware virtualization and Windows Hypervisor Platform, then restart Windows."
-	gitProblem        = "Git for Windows is missing"
+	Accelerator      = "whpx"
+	executableSuffix = ".exe"
 )
+
+func formatHypervisorProblem(err error) string {
+	return fmt.Sprintf("WHPX partition unavailable: %v. Enable firmware virtualization and Windows Hypervisor Platform, then restart Windows.", err)
+}
+
+func gitMissingProblem() string {
+	return "Git for Windows is missing"
+}
 
 type acceleratorStatus struct {
 	WHPX bool `json:"whpx"`

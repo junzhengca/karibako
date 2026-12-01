@@ -2,6 +2,7 @@ package vm
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,5 +47,37 @@ esac
 		if !strings.Contains(problems, want) {
 			t.Errorf("missing %q diagnostic in %s", want, problems)
 		}
+	}
+}
+
+func TestLinuxDiagnosticsDistinguishNativeFromWSL2(t *testing.T) {
+	orig := osReleasePath
+	t.Cleanup(func() { osReleasePath = orig })
+
+	native := filepath.Join(t.TempDir(), "native-osrelease")
+	if err := os.WriteFile(native, []byte("6.8.0-49-generic\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	osReleasePath = native
+	if isWSL2() {
+		t.Fatal("detected native Linux kernel as WSL2")
+	}
+	if got := formatHypervisorProblem(errors.New("permission denied")); strings.Contains(got, "WSL2") || !strings.Contains(got, "AMD-V") {
+		t.Fatalf("unexpected native KVM message: %q", got)
+	}
+	if got := gitMissingProblem(); strings.Contains(got, "WSL") || !strings.Contains(got, "Ubuntu") || !strings.Contains(got, "Fedora") {
+		t.Fatalf("unexpected native git message: %q", got)
+	}
+
+	wsl := filepath.Join(t.TempDir(), "wsl-osrelease")
+	if err := os.WriteFile(wsl, []byte("6.6.36.3-microsoft-standard-WSL2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	osReleasePath = wsl
+	if !isWSL2() {
+		t.Fatal("did not detect WSL2 kernel")
+	}
+	if got := formatHypervisorProblem(errors.New("permission denied")); !strings.Contains(got, "WSL2") {
+		t.Fatalf("unexpected WSL2 KVM message: %q", got)
 	}
 }

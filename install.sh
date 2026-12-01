@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the Karibako release on Alpine x86-64 in WSL2.
+# Install the Karibako release on Linux x86-64 (Ubuntu, Fedora, or Alpine 3.23).
 set -eu
 release=v0.1.0-preview.1
 archive=karibako-linux-amd64.tar.gz
@@ -9,6 +9,17 @@ boot=/usr/local/sbin/karibako-kvm
 
 die() { echo "karibako setup: $*" >&2; exit 1; }
 usage() { echo "Usage: sh install.sh [--user REGULAR_ACCOUNT] [--asset-directory DIR]"; }
+shquote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+download() {
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --max-time 120 -o "$2" "$1"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -T 120 -O "$2" "$1"
+    else
+        die "neither curl nor wget is available"
+    fi
+}
+
 assets=
 user=
 while [ "$#" -gt 0 ]; do
@@ -19,9 +30,31 @@ while [ "$#" -gt 0 ]; do
         *) usage >&2; exit 2 ;;
     esac
 done
-[ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] && grep -iq 'microsoft.*wsl2' /proc/sys/kernel/osrelease &&
-    [ -r /etc/alpine-release ] && grep -q '^3\.23\.' /etc/alpine-release ||
-    die "this installer requires Alpine 3.23 x86-64 inside WSL2"
+
+[ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] || die "this installer requires Linux x86-64"
+is_wsl2=false
+if [ -r /proc/sys/kernel/osrelease ] && grep -iq 'microsoft.*wsl2' /proc/sys/kernel/osrelease; then
+    is_wsl2=true
+fi
+
+os_id=
+os_like=
+if [ -r /etc/os-release ]; then
+    os_id=$(awk -F= '/^ID=/{gsub(/["'\'']/, "", $2); print tolower($2); exit}' /etc/os-release)
+    os_like=$(awk -F= '/^ID_LIKE=/{gsub(/["'\'']/, "", $2); print tolower($2); exit}' /etc/os-release)
+fi
+distro=
+if [ -r /etc/alpine-release ] && grep -q '^3\.23\.' /etc/alpine-release; then
+    distro=alpine
+elif [ "$os_id" = ubuntu ] || [ "$os_id" = debian ] || echo " $os_like " | grep -Eq ' (ubuntu|debian) '; then
+    command -v apt-get >/dev/null 2>&1 || die "apt-get is required on Debian/Ubuntu"
+    distro=debian
+elif [ "$os_id" = fedora ] || echo " $os_like " | grep -Eq ' fedora '; then
+    command -v dnf >/dev/null 2>&1 || die "dnf is required on Fedora"
+    distro=fedora
+else
+    die "this installer supports Ubuntu, Fedora, and Alpine 3.23 x86-64"
+fi
 
 state=${KARIBAKO_HOME:-${XDG_CACHE_HOME:+$XDG_CACHE_HOME/Karibako}}
 case "$state" in ''|/*) ;; *) state=$PWD/$state ;; esac
@@ -30,14 +63,17 @@ if [ "$(id -u)" != 0 ]; then
     set -- sh "$0" --user "$user"
     if [ -n "$assets" ]; then set -- "$@" --asset-directory "$assets"; fi
     for admin in sudo doas; do
-        if command -v "$admin" >/dev/null; then exec "$admin" env "KARIBAKO_HOME=$state" "$@"; fi
+        if command -v "$admin" >/dev/null 2>&1; then exec "$admin" env "KARIBAKO_HOME=$state" "$@"; fi
     done
-    die "open this distro as root (in PowerShell: wsl -d \"${WSL_DISTRO_NAME:-DISTRO}\" -u root), then run this installer with --user $user"
+    if [ "$is_wsl2" = true ]; then
+        die "open this distro as root (in PowerShell: wsl -d \"${WSL_DISTRO_NAME:-DISTRO}\" -u root), then run this installer with --user $user"
+    fi
+    die "run this installer as root with --user $user"
 fi
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 user=${user:-${SUDO_USER:-${DOAS_USER:-}}}
-case "$user" in ''|-*) die "supply --user YOUR_REGULAR_LINUX_ACCOUNT (create the account with adduser if needed)" ;; esac
+case "$user" in ''|-*) die "supply --user YOUR_REGULAR_LINUX_ACCOUNT (create the account with adduser/useradd if needed)" ;; esac
 uid=$(id -u "$user") && [ "$uid" != 0 ] || die "supply an existing non-root account with --user"
 umask 022
 [ ! -L "$lib" ] || die "preserving existing symlink $lib"
@@ -51,11 +87,45 @@ if [ -e "$cli" ] || [ -L "$cli" ]; then
     [ "$target" = "$active/karibako" ] && [ "$(dirname "$active")" = "$lib" ] &&
         [ -f "$active/.karibako-release" ] || die "preserving existing symlink $cli -> $target"
 fi
-deps='qemu-system-x86_64 qemu-img git openssh-client-default kmod ca-certificates-bundle'
-if ! apk info -e $deps >/dev/null; then
-    # Alpine's QEMU packages live in community, which a minimal rootfs may omit.
-    apk add --no-cache -X https://dl-cdn.alpinelinux.org/alpine/v3.23/community $deps
-fi
+
+case "$distro" in
+    alpine)
+        deps='qemu-system-x86_64 qemu-img git openssh-client-default kmod ca-certificates-bundle'
+        if ! apk info -e $deps >/dev/null; then
+            # Alpine's QEMU packages live in community, which a minimal rootfs may omit.
+            apk add --no-cache -X https://dl-cdn.alpinelinux.org/alpine/v3.23/community $deps
+        fi
+        ;;
+    debian)
+        missing=
+        for pkg in qemu-system-x86 qemu-utils git openssh-client ca-certificates kmod diffutils tar gzip; do
+            if ! dpkg-query -W -f='${Status}\n' "$pkg" 2>/dev/null | grep -qx 'install ok installed'; then
+                missing="$missing $pkg"
+            fi
+        done
+        if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+            missing="$missing curl"
+        fi
+        if [ -n "$missing" ]; then
+            DEBIAN_FRONTEND=noninteractive apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing
+        fi
+        ;;
+    fedora)
+        missing=
+        for pkg in qemu-system-x86-core qemu-img git-core openssh-clients ca-certificates kmod diffutils tar gzip gawk util-linux shadow-utils; do
+            if ! rpm -q "$pkg" >/dev/null 2>&1; then
+                missing="$missing $pkg"
+            fi
+        done
+        if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+            missing="$missing curl"
+        fi
+        if [ -n "$missing" ]; then
+            dnf install -y --setopt=install_weak_deps=False $missing
+        fi
+        ;;
+esac
 
 work=$(mktemp -d)
 candidate=
@@ -72,7 +142,7 @@ trap 'exit 1' HUP INT TERM
 cd "$work"
 for file in "$archive" "$archive.sha256"; do
     if [ -n "$assets" ]; then cp "$assets/$file" "$file"; else
-        wget -T 120 -O "$file" "https://github.com/junzhengca/karibako/releases/download/$release/$file"
+        download "https://github.com/junzhengca/karibako/releases/download/$release/$file" "$file"
     fi
 done
 # Check exactly the expected file, even when the sidecar comes from a local directory.
@@ -104,14 +174,33 @@ while read -r hash name; do
         [ "$(sha256sum "$active/apks/$name" | cut -d ' ' -f 1)" = "$hash" ]; then
         cp "$active/apks/$name" "$dest"
     else
-        wget -T 120 -O "$dest" "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/$name"
+        download "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/$name" "$dest"
     fi
 done < "$candidate/apks.sha256"
 (cd "$candidate/apks" && sha256sum -c ../apks.sha256) || die "guest APK checksums failed"
 chmod 0644 "$candidate"/apks/*.apk
 
-if ! id -Gn "$user" | tr ' ' '\n' | grep -qx kvm; then addgroup "$user" kvm; fi
-cat > kvm-boot <<'EOF'
+if ! getent group kvm >/dev/null 2>&1 && ! grep -q '^kvm:' /etc/group; then
+    if command -v groupadd >/dev/null 2>&1; then
+        groupadd --system kvm
+    elif command -v addgroup >/dev/null 2>&1; then
+        addgroup -S kvm
+    else
+        die "cannot create kvm group"
+    fi
+fi
+if ! id -Gn "$user" | tr ' ' '\n' | grep -qx kvm; then
+    if command -v usermod >/dev/null 2>&1; then
+        usermod -aG kvm "$user"
+    elif command -v addgroup >/dev/null 2>&1; then
+        addgroup "$user" kvm
+    else
+        die "cannot add $user to kvm group"
+    fi
+fi
+
+if [ "$is_wsl2" = true ]; then
+    cat > kvm-boot <<'EOF'
 #!/bin/sh
 set -eu
 if [ ! -c /dev/kvm ]; then
@@ -124,45 +213,56 @@ fi
 chgrp kvm /dev/kvm
 chmod 0660 /dev/kvm
 EOF
-sh kvm-boot
-manage_boot=true
-if [ -e "$boot" ] || [ -L "$boot" ]; then
-    if [ -L "$boot" ] || [ ! -x "$boot" ] || ! cmp -s kvm-boot "$boot"; then manage_boot=false; fi
-else
-    install -m 0755 kvm-boot "$boot"
-fi
-# Preserve other INI settings and leave custom boot commands in their owner's control.
-config=/etc/wsl.conf
-if [ "$manage_boot" = false ]; then
-    echo "Preserving existing $boot. Configure your WSL boot command to grant group kvm access after restart." >&2
-elif [ -L "$config" ]; then
-    echo "Preserving symlink $config. Include $boot in your WSL boot command." >&2
-else
-    input=$config
-    [ -f "$input" ] || input=/dev/null
-    awk -v helper="$boot" '
-        {line=tolower($0); sub(/^[ \t]+/, "", line); sub(/[ \t\r]+$/, "", line)}
-        line ~ /^\[/ {boot=(line ~ /^\[boot\]([ \t]*[#;].*)?$/); if (boot) section=NR}
-        boot && line ~ /^command[ \t]*=/ {command=NR; value=$0; sub(/^[^=]*=[ \t]*/, "", value); sub(/[ \t\r]+$/, "", value)}
-        {lines[NR]=$0}
-        END {
-            if (command && value != "") {
-                if (value != helper) print "Preserving existing WSL boot command. Include " helper " in it for KVM access after restart." > "/dev/stderr"
-                exit
-            }
-            for (i=1; i<=NR; i++) {
-                if (i == command && value == "") print "command=" helper; else print lines[i]
-                if (i == section && !command) print "command=" helper
-            }
-            if (!section) print "[boot]\ncommand=" helper
-        }' "$input" > wsl.conf
-    if [ -s wsl.conf ]; then
-        config_tmp=$(mktemp /etc/.karibako-wsl.XXXXXX)
-        if [ -f "$config" ]; then cp -p "$config" "$config_tmp"; else chmod 0644 "$config_tmp"; fi
-        cat wsl.conf > "$config_tmp"
-        mv -fT "$config_tmp" "$config"
-        config_tmp=
+    sh kvm-boot
+    manage_boot=true
+    if [ -e "$boot" ] || [ -L "$boot" ]; then
+        if [ -L "$boot" ] || [ ! -x "$boot" ] || ! cmp -s kvm-boot "$boot"; then manage_boot=false; fi
+    else
+        install -m 0755 kvm-boot "$boot"
     fi
+    # Preserve other INI settings and leave custom boot commands in their owner's control.
+    config=/etc/wsl.conf
+    if [ "$manage_boot" = false ]; then
+        echo "Preserving existing $boot. Configure your WSL boot command to grant group kvm access after restart." >&2
+    elif [ -L "$config" ]; then
+        echo "Preserving symlink $config. Include $boot in your WSL boot command." >&2
+    else
+        input=$config
+        [ -f "$input" ] || input=/dev/null
+        awk -v helper="$boot" '
+            {line=tolower($0); sub(/^[ \t]+/, "", line); sub(/[ \t\r]+$/, "", line)}
+            line ~ /^\[/ {boot=(line ~ /^\[boot\]([ \t]*[#;].*)?$/); if (boot) section=NR}
+            boot && line ~ /^command[ \t]*=/ {command=NR; value=$0; sub(/^[^=]*=[ \t]*/, "", value); sub(/[ \t\r]+$/, "", value)}
+            {lines[NR]=$0}
+            END {
+                if (command && value != "") {
+                    if (value != helper) print "Preserving existing WSL boot command. Include " helper " in it for KVM access after restart." > "/dev/stderr"
+                    exit
+                }
+                for (i=1; i<=NR; i++) {
+                    if (i == command && value == "") print "command=" helper; else print lines[i]
+                    if (i == section && !command) print "command=" helper
+                }
+                if (!section) print "[boot]\ncommand=" helper
+            }' "$input" > wsl.conf
+        if [ -s wsl.conf ]; then
+            config_tmp=$(mktemp /etc/.karibako-wsl.XXXXXX)
+            if [ -f "$config" ]; then cp -p "$config" "$config_tmp"; else chmod 0644 "$config_tmp"; fi
+            cat wsl.conf > "$config_tmp"
+            mv -fT "$config_tmp" "$config"
+            config_tmp=
+        fi
+    fi
+else
+    if [ ! -c /dev/kvm ] && command -v modprobe >/dev/null 2>&1; then
+        case "$(awk '/^vendor_id/{print $3; exit}' /proc/cpuinfo)" in
+            AuthenticAMD) modprobe kvm_amd || true ;;
+            GenuineIntel) modprobe kvm_intel || true ;;
+        esac
+    fi
+    [ -c /dev/kvm ] || die "KVM device /dev/kvm is unavailable; enable hardware virtualization (AMD-V / Intel VT-x) in firmware"
+    chgrp kvm /dev/kvm
+    chmod 0660 /dev/kvm
 fi
 
 chmod 0755 "$candidate"
@@ -172,14 +272,11 @@ if [ -n "$active" ] && [ -x "$active/karibako" ] && [ -x "$active/guestbridge" ]
     checked=$active
 fi
 # A fresh login picks up the kvm group immediately and owns the image cache and test VM.
-su - "$user" -c '
-    set -eu
-    if [ -n "$2" ]; then export KARIBAKO_HOME="$2"; fi
-    version=$("$1" version)
-    [ "$version" = "$3" ] || { echo "Expected Karibako $3, got $version" >&2; exit 1; }
-    "$1" image pull
-    "$1" doctor --json --boot-test
-' sh "$checked/karibako" "$state" "$release" 9<&- </dev/null
+q_bin=$(shquote "$checked/karibako")
+q_state=$(shquote "$state")
+q_rel=$(shquote "$release")
+verify_cmd="set -eu; if [ -n $q_state ]; then export KARIBAKO_HOME=$q_state; fi; version=\$($q_bin version); [ \"\$version\" = $q_rel ] || { echo \"Expected Karibako $release, got \$version\" >&2; exit 1; }; $q_bin image pull; $q_bin doctor --json --boot-test"
+su -s /bin/sh - "$user" -c "$verify_cmd" 9<&- </dev/null
 if [ "$checked" = "$candidate" ]; then
     link_dir=$(mktemp -d /usr/local/bin/.karibako.XXXXXX)
     ln -s "$candidate/karibako" "$link_dir/karibako"

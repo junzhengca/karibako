@@ -1,17 +1,24 @@
 #!/bin/sh
-# Run on a prepared Alpine WSL2 host as root: sh scripts/test-install-linux.sh USER
+# Run on a prepared Linux host (Ubuntu, Fedora, or Alpine WSL2) as root:
+#   sh scripts/test-install-linux.sh USER
 set -eu
 if [ "${1:-}" != --isolated ]; then
     exec unshare --mount --net --propagation private sh "$0" --isolated "${1:?supply a regular Linux account}"
 fi
 user=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
+is_wsl2=false
+if [ -r /proc/sys/kernel/osrelease ] && grep -iq 'microsoft.*wsl2' /proc/sys/kernel/osrelease; then
+    is_wsl2=true
+fi
+
 tmp=$(mktemp -d)
-trap 'umount /dev/kvm /etc /usr/local; rm -rf "$tmp"' EXIT
+trap 'umount /dev/kvm 2>/dev/null || :; umount /etc 2>/dev/null || :; umount /usr/local 2>/dev/null || :; rm -rf "$tmp"' EXIT
 mount -t tmpfs tmpfs /usr/local
 cp -a /etc "$tmp/etc"
 mount --bind "$tmp/etc" /etc
 mknod "$tmp/kvm" c 10 232
+if [ ! -e /dev/kvm ]; then touch /dev/kvm; fi
 mount --bind "$tmp/kvm" /dev/kvm
 cd "$tmp"
 mkdir assets assets/apks files
@@ -45,10 +52,15 @@ setup() { sh "$1" --asset-directory "$tmp/assets" --user "$user"; }
 reject() {
     if setup "$1"; then echo "expected installation to fail" >&2; exit 1; fi
 }
-version() { su - "$user" -c "$cli"; }
+version() { su -s /bin/sh - "$user" -c "$cli"; }
 
-printf '[boot]\ncommand=/usr/local/sbin/company-init\n[user]\ndefault=worker' > /etc/wsl.conf
-cp /etc/wsl.conf original.conf
+if [ "$is_wsl2" = true ]; then
+    printf '[boot]\ncommand=/usr/local/sbin/company-init\n[user]\ndefault=worker' > /etc/wsl.conf
+    cp /etc/wsl.conf original.conf
+else
+    rm -f /etc/wsl.conf /usr/local/sbin/karibako-kvm
+fi
+
 bundle old 0 v0.0.1-fixture
 sed 's/v0\.1\.0-preview\.1/v0.0.1-fixture/g' "$repo/install.sh" > old.sh
 setup "$tmp/old.sh"
@@ -56,7 +68,12 @@ setup "$tmp/old.sh"
 old=$(readlink "$cli")
 setup "$tmp/old.sh"
 [ "$(readlink "$cli")" = "$old" ]
-cmp original.conf /etc/wsl.conf
+if [ "$is_wsl2" = true ]; then
+    cmp original.conf /etc/wsl.conf
+else
+    [ ! -e /etc/wsl.conf ]
+    [ ! -e /usr/local/sbin/karibako-kvm ]
+fi
 
 bundle failed 1 v0.1.0-preview.1
 reject "$repo/install.sh"
@@ -73,15 +90,22 @@ echo tamper >> assets/apks/example-1.apk
 reject "$repo/install.sh"
 [ "$(readlink "$cli")" = "$old" ]
 printf 'package\n' > assets/apks/example-1.apk
-printf '[boot]\nsystemd=false\n[user]\ndefault=worker\n' > /etc/wsl.conf
+if [ "$is_wsl2" = true ]; then
+    printf '[boot]\nsystemd=false\n[user]\ndefault=worker\n' > /etc/wsl.conf
+fi
 setup "$repo/install.sh"
 [ "$(version)" = new ]
 [ -x "$old" ]
-grep -q '^systemd=false$' /etc/wsl.conf
-grep -q '^default=worker$' /etc/wsl.conf
-helper=$(sed -n 's/^command=//p' /etc/wsl.conf)
-[ -x "$helper" ]
 [ "$(stat -c '%a %G' /dev/kvm)" = '660 kvm' ]
+if [ "$is_wsl2" = true ]; then
+    grep -q '^systemd=false$' /etc/wsl.conf
+    grep -q '^default=worker$' /etc/wsl.conf
+    helper=$(sed -n 's/^command=//p' /etc/wsl.conf)
+    [ -x "$helper" ]
+else
+    [ ! -e /etc/wsl.conf ]
+    [ ! -e /usr/local/sbin/karibako-kvm ]
+fi
 
 new=$(readlink "$cli")
 echo broken > "$(dirname "$new")/guestbridge"
@@ -98,12 +122,20 @@ rm "$cli"
 echo existing > "$cli"
 reject "$repo/install.sh"
 [ "$(cat "$cli")" = existing ]
-rm "$cli" "$helper"
-ln -s /unrelated "$helper"
-printf '[user]\ndefault=worker\n' > /etc/wsl.conf
-cp /etc/wsl.conf original.conf
-setup "$repo/install.sh"
-[ "$(readlink "$helper")" = /unrelated ]
-cmp original.conf /etc/wsl.conf
+rm "$cli"
+
+if [ "$is_wsl2" = true ]; then
+    rm "$helper"
+    ln -s /unrelated "$helper"
+    printf '[user]\ndefault=worker\n' > /etc/wsl.conf
+    cp /etc/wsl.conf original.conf
+    setup "$repo/install.sh"
+    [ "$(readlink "$helper")" = /unrelated ]
+    cmp original.conf /etc/wsl.conf
+else
+    setup "$repo/install.sh"
+    [ "$(version)" = replacement ]
+fi
+
 [ "$(cat "$KARIBAKO_HOME/existing")" = retained ]
-echo 'Alpine setup install, upgrade, recovery and rejection checks passed'
+echo 'Linux setup install, upgrade, recovery and rejection checks passed'

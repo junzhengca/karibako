@@ -1,25 +1,25 @@
-# Linux (WSL2 KVM) Architecture
+# Linux (Native KVM & WSL2) Architecture
 
-This document details how Karibako runs isolated Alpine Linux x86-64 sandboxes on **Linux x86-64** (`linux/amd64`) using QEMU and KVM. The currently hardware-qualified Linux host is **Alpine Linux 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64** with nested virtualization enabled (`nestedVirtualization=true`). Bare-metal Linux and other WSL2 distributions use the same POSIX and KVM primitives in the binary but have not yet passed hardware qualification.
+This document details how Karibako runs isolated Alpine Linux x86-64 sandboxes on **Linux x86-64** (`linux/amd64`) using QEMU and KVM—both on **native Linux hosts** (qualified on **Ubuntu 24.04** and **Fedora 41**) and on **Alpine Linux 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64** with nested virtualization (`nestedVirtualization=true`).
 
-See also: [Architecture overview](../README.md#architecture) · [Windows (WHPX) architecture](architecture-windows.md) · [WSL2 setup and lifecycle test](wsl2.md)
+See also: [Architecture overview](../README.md#architecture) · [Windows (WHPX) architecture](architecture-windows.md) · [Native Linux setup (Ubuntu & Fedora)](linux.md) · [WSL2 setup and lifecycle test](wsl2.md)
 
-## Nested virtualization and host-to-guest stack
+## Virtualization and host-to-guest stack
 
-On the qualified WSL2 platform, your coding agent or harness runs in the WSL2 Linux environment (or drives it from Windows) and uses `karibako` to execute builds, servers, and tests inside nested Alpine guests. Hardware virtualization (AMD-V or Intel VT-x) is exposed nested into WSL2 as `/dev/kvm`, enabling Linux `qemu-system-x86_64` to boot isolated Alpine guests with hardware acceleration (`-accel kvm -cpu host`). Each sandbox gets a detached per-VM supervisor (`karibako _supervise <name>`), a private `qcow2` overlay, and no guest NIC (`-nic none`).
+On native Linux hosts, `qemu-system-x86_64` opens the host kernel's `/dev/kvm` directly (`-machine q35 -accel kvm -cpu host`). On WSL2, Windows 11 Hyper-V exposes AMD-V or Intel VT-x nested into the WSL2 utility VM kernel as `/dev/kvm`. In both environments, your coding agent or harness runs on the Linux host and uses `karibako` to execute builds, servers, and tests inside isolated Alpine guests. Each sandbox gets a detached per-VM supervisor (`karibako _supervise <name>`), a private `qcow2` overlay, and no guest NIC (`-nic none`).
 
 ```mermaid
 flowchart TB
     HW["Physical x86-64 CPU (AMD-V / Intel VT-x)"]
-    HyperV["Windows 11 Hyper-V / WSL2 Utility VM (nestedVirtualization=true)"]
+    HostKernel["Linux Host Kernel (native KVM, or WSL2 Utility VM nested KVM)"]
 
-    subgraph WSL["Alpine 3.23 x86-64 WSL2 Distribution (Native Linux ext4)"]
+    subgraph Host["Linux x86-64 Host (Ubuntu / Fedora / WSL2 Alpine)"]
         Agent["Coding Agent / User / Harness"]
         CLI["karibako CLI (regular user in kvm group)"]
-        SSHClient["ssh (openssh-client-default)"]
-        GitHost["git (host Alpine Git)"]
+        SSHClient["ssh (OpenSSH client)"]
+        GitHost["git (host Git)"]
         UserCfg["$KARIBAKO_HOME/config.toml & packs/"]
-        KvmBoot["/usr/local/sbin/karibako-kvm (/etc/wsl.conf [boot])"]
+        KvmBoot["WSL2 only: /usr/local/sbin/karibako-kvm (/etc/wsl.conf)"]
 
         subgraph Sup["Detached Supervisor (setsid, karibako _supervise)"]
             ThreadPin["Locked OS Thread + Pdeathsig: SIGKILL"]
@@ -36,7 +36,7 @@ flowchart TB
         Base["images/nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2"]
     end
 
-    subgraph Guest["Nested Alpine Linux 3.23.4 x86-64 Guest (loopback only)"]
+    subgraph Guest["Alpine Linux 3.23.4 x86-64 Guest (loopback only)"]
         GuestKernel["Alpine Linux Kernel (virtio_console + virtio_blk)"]
         VirtSerial["virtio-serial (org.karibako.control)"]
         Bridge["karibako-guestbridge (yamux Server)"]
@@ -45,9 +45,9 @@ flowchart TB
         Workspace["Guest Commands & Dev Servers (/workspace, /artifacts as agent)"]
     end
 
-    HW <--> HyperV
-    HyperV <--> DevKVM
-    KvmBoot -.->|"modprobe kvm_amd|kvm_intel + chgrp/chmod"| DevKVM
+    HW <--> HostKernel
+    HostKernel <--> DevKVM
+    KvmBoot -.->|"WSL2 boot: modprobe + chgrp/chmod"| DevKVM
 
     Agent -->|"create / exec / task / export"| CLI
     CLI -->|"GET /status, POST /stop|/force"| Mgmt
@@ -64,7 +64,7 @@ flowchart TB
     QEMU -->|"virtio-blk + ISO9660"| Storage
     Storage -.->|"read-only backing file"| Base
     QEMU <-->|"KVM ioctl"| DevKVM
-    DevKVM <-->|"nested KVM"| GuestKernel
+    DevKVM <-->|"hardware KVM"| GuestKernel
 
     QEMU <-->|"virtio-serial-pci"| VirtSerial
     GuestKernel -.-> VirtSerial
@@ -98,7 +98,11 @@ Because WSL2 executes `[boot] command` asynchronously on a cold start, scripts l
 
 ### QEMU discovery and machine profile
 
-The CLI resolves `qemu-system-x86_64` and `qemu-img` from `KARIBAKO_QEMU_DIR` first, then `PATH` (`internal/vm/doctor.go`). On Alpine 3.23, `install.sh` installs `qemu-system-x86_64`, `qemu-img`, `git`, `openssh-client-default`, `kmod`, and `ca-certificates-bundle` via `apk` (including Alpine's v3.23 community repository for QEMU).
+The CLI resolves `qemu-system-x86_64` and `qemu-img` from `KARIBAKO_QEMU_DIR` first, then `PATH` (`internal/vm/doctor.go`). `install.sh` installs the required host packages via the distribution's native package manager (`apt-get` on Ubuntu/Debian, `dnf` on Fedora, and `apk` on Alpine 3.23).
+
+### AppArmor and SELinux on native Linux
+
+Because Karibako invokes `qemu-system-x86_64` directly as the regular user (not via `libvirtd`), standard Ubuntu AppArmor `libvirtd` profiles and Fedora `svirt_t` SELinux relabeling do not interfere with `0700` directories under `$KARIBAKO_HOME`.
 
 Each VM is launched with (`internal/vm/supervisor.go`):
 
@@ -284,11 +288,11 @@ Because `flock` locks are tied to open file descriptions, the kernel releases th
 
 Rerunning `install.sh` is both the initial setup and the upgrade path, separating root-level package/KVM configuration from unprivileged user verification:
 
-1. **Platform check & elevation:** Verifies `Linux/x86_64`, a WSL2 kernel (`/proc/sys/kernel/osrelease`), and Alpine 3.23 (`/etc/alpine-release`). When invoked by a regular user, captures `KARIBAKO_HOME` (or `XDG_CACHE_HOME/Karibako`) and re-executes itself via `sudo` or `doas` with `--user <account>`.
-2. **Serialized staging:** Acquires `flock` on `/usr/local/lib/karibako`, verifies that any existing `/usr/local/bin/karibako` symlink is installer-managed, and installs missing Alpine packages via `apk`.
+1. **Platform check & elevation:** Verifies `Linux/x86_64` and detects Ubuntu/Debian (`apt-get`), Fedora (`dnf`), or Alpine 3.23 (`apk`), plus whether the kernel is WSL2 (`/proc/sys/kernel/osrelease`). When invoked by a regular user, captures `KARIBAKO_HOME` (or `XDG_CACHE_HOME/Karibako`) and re-executes itself via `sudo` or `doas` with `--user <account>`.
+2. **Serialized staging:** Acquires `flock` on `/usr/local/lib/karibako`, verifies that any existing `/usr/local/bin/karibako` symlink is installer-managed, and installs missing host packages via `apt-get`, `dnf`, or `apk`.
 3. **Immutable candidate directory:** Verifies `karibako-linux-amd64.tar.gz` against its `.sha256` sidecar, extracts individual members with `tar -xzOf` (ignoring archive paths, symlinks, owners, and permissions) into `/usr/local/lib/karibako/<release>.XXXXXX/`, copies or downloads the 11 Alpine APKs and checks `apks.sha256`, and records `.karibako-release`.
-4. **KVM configuration:** Adds the regular user to `kvm`, runs and installs `/usr/local/sbin/karibako-kvm`, and updates `/etc/wsl.conf` atomically via temp file + `mv -fT`.
-5. **Unprivileged verification gate:** Drops back to the regular user with `su - "$user"` (closing the installer lock fd `9<&-`) so the fresh login inherits group `kvm` and owns the image cache, then runs candidate `version`, `image pull`, and `doctor --json --boot-test`.
+4. **KVM configuration:** Ensures the `kvm` group exists, adds the regular user to `kvm`, loads `kvm_amd`/`kvm_intel` if needed, and sets `/dev/kvm` to `root:kvm` (`0660`). On WSL2 only, it also installs `/usr/local/sbin/karibako-kvm` and updates `/etc/wsl.conf` atomically via temp file + `mv -fT` (native Linux hosts are never modified with `/etc/wsl.conf`).
+5. **Unprivileged verification gate:** Drops back to the regular user with `su -s /bin/sh - "$user"` (portable across util-linux and BusyBox `su`, closing the installer lock fd `9<&-`) so the fresh login inherits group `kvm` and owns the image cache, then runs candidate `version`, `image pull`, and `doctor --json --boot-test`.
 6. **Atomic symlink activation:** Only after the boot test passes does the installer create a symlink in a temp directory under `/usr/local/bin/` and atomically replace `/usr/local/bin/karibako` with `mv -fT`. Previous release directories remain intact under `/usr/local/lib/karibako/` so live supervisors are unaffected; any failed candidate directory is cleaned up on exit without changing `/usr/local/bin/karibako`.
 
 ## Source map

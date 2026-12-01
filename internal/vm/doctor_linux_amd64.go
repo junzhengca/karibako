@@ -3,16 +3,40 @@ package vm
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
 
 const (
-	Accelerator       = "kvm"
-	executableSuffix  = ""
-	hypervisorProblem = "KVM unavailable: %v. Check WSL2 nested virtualization and read/write access to /dev/kvm for the current user (usually the kvm group)."
-	gitProblem        = "Git is missing; install git in the WSL distribution"
+	Accelerator      = "kvm"
+	executableSuffix = ""
 )
+
+var osReleasePath = "/proc/sys/kernel/osrelease"
+
+func isWSL2() bool {
+	data, err := os.ReadFile(osReleasePath)
+	if err != nil {
+		return false
+	}
+	lower := strings.ToLower(string(data))
+	return strings.Contains(lower, "microsoft") && strings.Contains(lower, "wsl2")
+}
+
+func formatHypervisorProblem(err error) string {
+	if isWSL2() {
+		return fmt.Sprintf("KVM unavailable: %v. Check WSL2 nested virtualization and read/write access to /dev/kvm for the current user (usually the kvm group).", err)
+	}
+	return fmt.Sprintf("KVM unavailable: %v. Enable hardware virtualization (AMD-V / Intel VT-x) in firmware, load kvm_amd or kvm_intel, and ensure read/write access to /dev/kvm for the current user (usually the kvm group).", err)
+}
+
+func gitMissingProblem() string {
+	if isWSL2() {
+		return "Git is missing; install git in the WSL distribution"
+	}
+	return "Git is missing; install git (for example, apt install git on Ubuntu or dnf install git-core on Fedora)"
+}
 
 type acceleratorStatus struct {
 	WHPX bool `json:"-"`

@@ -50,3 +50,66 @@ jobs:
           name: karibako-linux-amd64
           path: build/linux-amd64/karibako-linux-amd64.tar.gz*
           if-no-files-found: error
+
+  ubuntu-kvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - name: Build Linux release bundle for installer check
+        run: |
+          test -c /dev/kvm
+          release=$(sed -n 's/^release=//p' install.sh)
+          sh scripts/build-linux.sh --version "$release"
+      - name: Install via install.sh and run installer isolation suite on Ubuntu 24.04
+        run: |
+          sudo sh install.sh --user "$USER" --asset-directory "$PWD/build/linux-amd64"
+          test ! -e /etc/wsl.conf
+          test ! -e /usr/local/sbin/karibako-kvm
+          sudo sh scripts/test-install-linux.sh "$USER"
+      - name: Run full KVM lifecycle, services, and upgrade checks on Ubuntu 24.04
+        run: |
+          base=$(sg kvm -c '/usr/local/bin/karibako image pull --offline')
+          sg kvm -c "python3 scripts/test-sandbox-linux.py /usr/local/bin/karibako '$base'"
+          sg kvm -c "python3 scripts/test-services.py /usr/local/bin/karibako '$base'"
+          sg kvm -c "python3 scripts/test-upgrade.py /usr/local/bin/karibako '$PWD/build/linux-amd64/karibako' '$base'"
+
+  fedora-kvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - name: Build Linux release bundle
+        run: |
+          test -c /dev/kvm
+          release=$(sed -n 's/^release=//p' install.sh)
+          sh scripts/build-linux.sh --version "$release"
+      - name: Install and run full KVM lifecycle, services, and upgrade checks on Fedora 41
+        run: |
+          docker run --rm --device /dev/kvm -v "$PWD:/repo:ro" fedora:41 /bin/sh -eu -c '
+            dnf install -y --setopt=install_weak_deps=False shadow-utils python3
+            useradd -m tester
+            sh /repo/install.sh --user tester --asset-directory /repo/build/linux-amd64
+            test ! -e /etc/wsl.conf
+            test ! -e /usr/local/sbin/karibako-kvm
+            first=$(readlink /usr/local/bin/karibako)
+            sh /repo/install.sh --user tester --asset-directory /repo/build/linux-amd64
+            test "$(readlink /usr/local/bin/karibako)" = "$first"
+            su -s /bin/sh - tester -c "
+              set -eu
+              base=\$(/usr/local/bin/karibako image pull --offline)
+              python3 /repo/scripts/test-sandbox-linux.py /usr/local/bin/karibako \"\$base\"
+              python3 /repo/scripts/test-services.py /usr/local/bin/karibako \"\$base\"
+              python3 /repo/scripts/test-upgrade.py /usr/local/bin/karibako /repo/build/linux-amd64/karibako \"\$base\"
+            "
+          '
