@@ -54,7 +54,7 @@ func Doctor() Diagnostics {
 	d := Diagnostics{Host: Host, Guest: "linux/amd64", Problems: []string{}}
 	hypervisorErr := probeHypervisor()
 	if hypervisorErr != nil {
-		d.Problems = append(d.Problems, fmt.Sprintf(hypervisorProblem, hypervisorErr))
+		d.Problems = append(d.Problems, formatHypervisorProblem(hypervisorErr))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -89,7 +89,7 @@ func Doctor() Diagnostics {
 		d.UEFI = true
 	}
 	if _, err := exec.LookPath("git"); err != nil {
-		d.Problems = append(d.Problems, gitProblem)
+		d.Problems = append(d.Problems, gitMissingProblem())
 	}
 	return d
 }

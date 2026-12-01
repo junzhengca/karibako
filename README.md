@@ -19,11 +19,11 @@ Running coding agents (or automated test loops) directly on your machine breaks 
 
 **Use Karibako if you:**
 - Run **multiple coding agents in parallel** or automated try-and-compare loops on the same repository.
-- Want **VM-level isolation** on Windows 11 x64 or WSL2 without configuring cloud-init, SSH keys, or virtual networking by hand.
+- Want **VM-level isolation** on Windows 11 x64, native Linux x64 (Ubuntu / Fedora), or WSL2 without configuring cloud-init, SSH keys, or virtual networking by hand.
 - Want **offline, reproducible Linux sandboxes** where you review diffs and artifacts before anything touches your main working tree.
 
 **Skip Karibako (for now) if you:**
-- Develop on **macOS**, **Windows on Arm**, or **bare-metal Linux** (not yet hardware-qualified—see [Supported platforms](#supported-platforms)).
+- Develop on **macOS** or **Windows on Arm** (not yet hardware-qualified—see [Supported platforms](#supported-platforms)).
 - Need **unrestricted internet inside the sandbox** (for example, running live `npm install` or `pip install` on every run). Guests have no NIC by default; dependencies come from your checkout, checksum-pinned local packs, or explicitly granted host HTTP services.
 - Expect prebuilt Docker Hub images or GPU passthrough. Karibako boots a minimal Alpine Linux base (BusyBox, Git, OpenSSH) and lets your project or reusable packs layer the tools it needs.
 
@@ -42,9 +42,10 @@ Both hosts run Alpine Linux 3.23.4 x86-64 guests out of the box. Windows x64 hos
 | Run the CLI in | Virtualization | Guests | Setup & offline guide |
 | --- | --- | --- | --- |
 | Windows 11 Home x64 | QEMU with Windows Hypervisor Platform (WHPX) | Alpine Linux x86-64, [Windows x86-64](docs/windows-guests.md) | [Windows setup](docs/setup.md) |
+| Native Linux x86-64 (Ubuntu 24.04, Fedora 41) | Linux QEMU with KVM | Alpine Linux x86-64 | [Native Linux setup](docs/linux.md) |
 | Alpine 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64 (tested on AMD Ryzen AI 9 HX 370) | Linux QEMU with nested KVM | Alpine Linux x86-64 | [WSL2 setup and lifecycle test](docs/wsl2.md) |
 
-Bare-metal Linux, other WSL2 configurations, macOS, and Windows on Arm have yet to pass hardware qualification.
+Other Linux distributions, macOS, and Windows on Arm have yet to pass qualification.
 
 ## Install or upgrade
 
@@ -58,11 +59,13 @@ Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/junzhengca/
 & $setup
 ```
 
-**Linux x86-64 (WSL2 Alpine 3.23)** — run from your regular Linux account:
+**Linux x86-64 (Ubuntu, Fedora, or WSL2 Alpine 3.23)** — run from your regular Linux account:
 
 ```sh
-wget -O karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
+curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
 ```
+
+(On minimal Alpine without `curl`, use `wget -O karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh`.)
 
 What the installer does:
 - Downloads and verifies the prebuilt CLI, sets up QEMU and host tools, pulls the pinned Alpine guest image, and boots a disposable VM to verify everything works before switching your active `karibako`.

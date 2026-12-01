@@ -19,11 +19,11 @@
 
 **适合使用，如果你：**
 - 需要在同一个仓库上**并行运行多个编程 Agent**，或运行自动化的“尝试-测试-对比”循环。
-- 希望在 Windows 11 x64 或 WSL2 上获得**虚拟机级别的强隔离**，又不想手动折腾 cloud-init、SSH 密钥和虚拟网络。
+- 希望在 Windows 11 x64、原生 Linux x64（Ubuntu / Fedora）或 WSL2 上获得**虚拟机级别的强隔离**，又不想手动折腾 cloud-init、SSH 密钥和虚拟网络。
 - 希望拥有**离线、可复现的 Linux 沙箱**，所有改动和产物先审查再合入主工作区。
 
 **暂时不太适合，如果你：**
-- 使用 **macOS**、**Windows on Arm** 或**裸机 Linux**（尚未完成硬件验证，见[支持的平台](#支持的平台)）。
+- 使用 **macOS** 或 **Windows on Arm**（尚未完成硬件验证，见[支持的平台](#支持的平台)）。
 - 需要在沙箱内**直接访问公网**（例如每次运行都在线执行 `npm install` 或 `pip install`）。客户机默认无网卡；依赖需来自代码仓库、带校验和的本地工具包（pack），或宿主机显式授权的 HTTP 服务。
 - 需要现成的 Docker Hub 镜像或 GPU 直通。Karibako 启动的是精简 Alpine Linux 基础镜像（仅含 BusyBox、Git、OpenSSH），由项目配置或工具包按需装配工具。
 
@@ -42,9 +42,10 @@
 | 宿主机环境 | 虚拟化方案 | 支持的客户机 | 安装与离线指南（英文） |
 | --- | --- | --- | --- |
 | Windows 11 Home x64 | QEMU + Windows Hypervisor Platform (WHPX) | Alpine Linux x86-64、[Windows x86-64](docs/windows-guests.md) | [Windows setup](docs/setup.md) |
+| 原生 Linux x86-64（Ubuntu 24.04、Fedora 41） | Linux QEMU + KVM | Alpine Linux x86-64 | [Native Linux setup](docs/linux.md) |
 | Windows 11 Home x64 上 WSL2 内的 Alpine 3.23.4 x86-64（已于 AMD Ryzen AI 9 HX 370 验证） | Linux QEMU + 嵌套 KVM | Alpine Linux x86-64 | [WSL2 setup and lifecycle test](docs/wsl2.md) |
 
-裸机 Linux、其他 WSL2 配置、macOS 以及 Windows on Arm 尚未通过硬件验证。
+其他 Linux 发行版、macOS 以及 Windows on Arm 尚未通过验证。
 
 ## 安装或升级
 
@@ -58,11 +59,13 @@ Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/junzhengca/
 & $setup
 ```
 
-**Linux x86-64（WSL2 Alpine 3.23）** —— 在普通 Linux 账户下执行：
+**Linux x86-64（Ubuntu、Fedora 或 WSL2 Alpine 3.23）** —— 在普通 Linux 账户下执行：
 
 ```sh
-wget -O karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
+curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
 ```
+
+（在没有 `curl` 的精简 Alpine 环境中，请使用 `wget -O karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh`。）
 
 安装脚本会自动完成以下步骤：
 - 下载并校验预编译 CLI，配置 QEMU 与宿主机依赖，拉取固定校验和的 Alpine 基础镜像，并启动一台一次性虚拟机完成真实启动校验后，才切换当前生效的 `karibako`。
