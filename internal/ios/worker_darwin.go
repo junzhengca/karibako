@@ -47,6 +47,20 @@ func simctl(ctx context.Context, args ...string) ([]byte, error) {
 	return out, nil
 }
 
+func bootDevice(ctx context.Context, id string, log io.Writer) ([]byte, error) {
+	out, err := simctl(ctx, "bootstatus", id, "-b")
+	var exit *exec.ExitError
+	if ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() != int(syscall.ETIMEDOUT) {
+		return out, err
+	}
+	// CoreSimulator can time out while binding launchd for a fresh device.
+	fmt.Fprintf(log, "Retrying iOS Simulator boot after timeout: %v\n", err)
+	reset, cancel := context.WithTimeout(ctx, 20*time.Second)
+	_, _ = simctl(reset, "shutdown", id)
+	cancel()
+	return simctl(ctx, "bootstatus", id, "-b")
+}
+
 func removeDevices(name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -199,7 +213,7 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 	if action == "test" {
 		// Xcode shuts down devices it starts. Keep this one up for diagnostics.
 		fmt.Fprintf(log, "%s iOS Simulator %s: waiting for boot\n", time.Now().Format(time.RFC3339), id)
-		boot, err := simctl(ctx, "bootstatus", id, "-b")
+		boot, err := bootDevice(ctx, id, log)
 		if err != nil {
 			return err
 		}
