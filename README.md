@@ -2,9 +2,11 @@
 
 <img src="docs/assets/karibako.png" width="128" height="128" alt="Karibako mascot peeking over four stacked boxes">
 
-Karibako is a CLI for running coding agents in local virtual machines. Give a sandbox a Git commit and it gets its own Linux kernel, writable disk, and copy of the checkout. Run your agent, build, or test there, then export the commits and artifacts you want to keep. Your working tree stays on the host.
+**Karibako gives each coding agent its own local development machine.** A test that passes on its own can fail when a second agent grabs its port or rewrites a shared fixture. With Karibako, two agents on the same laptop can both start a server on `localhost:3000`. Each test suite reaches its own server and reads its own files. Projects that need different compiler versions can run side by side, each with its own toolchain.
 
-The guest starts with loopback networking only. Projects can supply language tools and setup scripts through packs, or request access to a specific host service such as a read-only Bazel cache. [Extensions and examples](docs/extensions.md)
+Docker and Podman can isolate development environments. Karibako provides the coding-agent workflow out of the box in one CLI. Start a local Linux VM from a Git commit, run your agent or test suite there, then export the commits and artifacts you want to review. Each VM gets its own kernel, writable disk, and loopback network. Projects can supply pinned tools and setup scripts, and you choose which host services they can reach. [Extensions and examples](docs/extensions.md)
+
+As a solo developer or a small team, you can give two agents the same bug, let them try different fixes, and compare both against the same regression test. You can also build that loop into your own automation. A tool can start each attempt from the same commit, collect the test results, and use them to choose its next change. To explore recursive self-improvement, an agent could use that loop to propose and test revisions to its own code.
 
 ## Supported platforms
 
