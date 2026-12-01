@@ -1,12 +1,81 @@
-# Karibako
+<div align="center">
+  <img src="docs/assets/karibako.png" width="128" height="128" alt="Karibako mascot peeking over four stacked boxes">
 
-English | [简体中文](README.zh-CN.md)
+  <h1>Karibako</h1>
 
-<img src="docs/assets/karibako.png" width="128" height="128" alt="Karibako mascot peeking over four stacked boxes">
+  <p><strong>Give every coding agent its own disposable Linux VM on your laptop.</strong></p>
 
-**Give every coding agent its own disposable Linux VM on your laptop.**
+  <p>
+    <a href="https://github.com/junzhengca/karibako/releases"><img src="https://img.shields.io/github/v/release/junzhengca/karibako?include_prereleases&style=flat-square&color=24292f&labelColor=57606a" alt="Latest release"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-24292f?style=flat-square&labelColor=57606a" alt="MIT License"></a>
+    <img src="https://img.shields.io/badge/hosts-Windows%2011%20Home%20%7C%20Linux%20KVM%20%7C%20WSL2-24292f?style=flat-square&labelColor=57606a" alt="Supported hosts">
+    <img src="https://img.shields.io/badge/network-zero%20NIC%20(--nic%20none)-24292f?style=flat-square&labelColor=57606a" alt="Zero NIC isolation">
+  </p>
 
-Running coding agents (or automated test loops) directly on your machine breaks quickly: two agents grab `localhost:3000`, overwrite shared fixtures, or run a destructive command next to your real checkout and API keys. Karibako lets your host coding agent spin up an isolated, offline Alpine Linux VM from a Git commit with one CLI, run builds and test suites inside it, and export only the commits and artifacts you want to review.
+  <p>
+    English | <a href="README.zh-CN.md">简体中文</a>
+    &nbsp;·&nbsp;
+    <a href="#install-or-upgrade">Install</a>
+    &nbsp;·&nbsp;
+    <a href="#quickstart-your-first-sandbox">Quickstart</a>
+    &nbsp;·&nbsp;
+    <a href="#why-not-worktrees-or-docker">Why VMs?</a>
+    &nbsp;·&nbsp;
+    <a href="#architecture">Architecture</a>
+  </p>
+</div>
+
+Running coding agents (or automated test loops) directly on your machine breaks quickly: two agents grab `localhost:3000`, reset each other's Postgres database, exhaust RAM with parallel builds, or run a destructive command next to your real checkout and API keys. Karibako lets your host coding agent spin up an isolated, offline Alpine Linux VM from a Git commit with one CLI, run builds and test suites inside it, and export only the commits and artifacts you want to review.
+
+### One repo. Seven parallel agents. Zero collisions.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/before-after-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/before-after-light.gif">
+    <img alt="Before and after running seven parallel coding agents with Karibako isolated VMs" src="docs/assets/before-after-light.gif" width="100%">
+  </picture>
+</p>
+
+<p align="center"><sub><em>Illustrative parallel-agent workflow mockup (works with any host coding agent or harness).</em></sub></p>
+
+```sh
+# Boot two offline VMs from HEAD — each gets its own kernel, disk, localhost:3000, and :5432
+karibako create fix-a --repo . --ref HEAD
+karibako create fix-b --repo . --ref HEAD
+
+karibako task fix-a test &
+karibako task fix-b test &
+wait
+
+# Export commits and /artifacts to a local staging repo and inspect with git diff before merging
+karibako export fix-a --commits --artifacts
+```
+
+## Why not worktrees or Docker?
+
+| Pain point | Git worktrees | Docker / Devcontainers | Cloud sandboxes | **Karibako** |
+| --- | :---: | :---: | :---: | :---: |
+| Parallel `localhost:3000` & Postgres `:5432` | ✗ Collides | Manual port maps | ✓ | **✓ Own loopback per VM** |
+| Protects `~/.aws`, `.env`, and parent dirs | ✗ Same host FS | Shared daemon/mounts | ✓ | **✓ Full VM kernel & disk** |
+| Hard vCPU & RAM caps (no OOM lockups) | ✗ | Optional | ✓ | **✓ `karibako.toml` limits** |
+| Offline by default (zero data exfiltration) | ✗ | Bridged network | ✗ | **✓ `-nic none` (virtio-serial)** |
+| Works on **Windows 11 Home** (no Hyper-V) | ✓ | Needs Docker Desktop | ✓ | **✓ Built-in WHPX** |
+| Local speed & $0 cloud usage cost | ✓ | ✓ | ✗ | **✓ Runs on your laptop** |
+| Built-in `git diff` export & destroy guard | ✓ | ✗ | Varies | **✓ `karibako export`** |
+
+<details>
+<summary><strong>Sound familiar?</strong> Common local agent failure modes Karibako is built to eliminate</summary>
+<br>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/social-frustrations-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/social-frustrations-light.png">
+    <img alt="Illustrative composite of common local coding-agent sandboxing frustrations" src="docs/assets/social-frustrations-dark.png" width="100%">
+  </picture>
+</p>
+<p align="center"><sub><em>Illustrative composite of common local coding-agent failure modes.</em></sub></p>
+</details>
 
 ## Why use Karibako?
 
@@ -148,7 +217,7 @@ Your coding agent, IDE, or automation harness stays on the **host**—where your
 
 ```mermaid
 flowchart LR
-    subgraph Host["Host OS (Windows x64 or Linux WSL2)"]
+    subgraph Host["Host OS (Windows x64, Native Linux, or WSL2)"]
         Agent["Coding Agent / User / Harness"]
         CLI["karibako CLI (exec / shell / export / forward)"]
         subgraph Sup["Per-VM Supervisor (karibako _supervise)"]
