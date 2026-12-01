@@ -1,0 +1,55 @@
+# Contributing to Karibako
+
+Karibako gives each coding task its own local VM and lets you bring selected commits and artifacts back to the host. A good first contribution is one you can demonstrate from the terminal. A clearer error message, a fix to a setup guide you followed, or a small CLI feature are all welcome.
+
+## Find and claim an issue
+
+- [Good first issues](https://github.com/junzhengca/karibako/issues?q=is%3Aissue%20is%3Aopen%20no%3Aassignee%20label%3A%22good%20first%20issue%22) are scoped for newcomers.
+- [Unassigned work with no listed prerequisites](https://github.com/junzhengca/karibako/issues?q=is%3Aissue%20is%3Aopen%20no%3Aassignee%20label%3A%22help%20wanted%22%20-label%3A%22has%20prerequisites%22) is a good place to look for an independent task. Priority runs from P0 (first up) to P3 (longer term). Area labels identify the part of Karibako involved.
+
+Read the acceptance criteria, check the assignee and recent comments, and follow any **blocked by** links. To claim an available issue, leave a comment saying what you’ll verify. For example, “I’d like to take this. I’ll check that snapshot preview lists an ignored file and leaves the sandbox list unchanged.” Assign the issue to yourself if you have access, or ask a maintainer to assign you. If your plans change, leave a comment so someone else can pick it up.
+
+Found a bug outside the backlog? Include the command you ran, what you expected, what happened, and your Karibako version, host OS, and guest type. A minimal reproduction using a disposable checkout is especially helpful.
+
+## Build and run your change
+
+Work on a branch from the latest `main`, in your fork if needed. From the repository root, use the Go version specified in the [build workflows](.github/workflows) to run the package checks.
+
+```sh
+go test -mod=readonly -count=1 ./...
+go vet ./...
+```
+
+Build both the host CLI and guest bridge with the script for your host. Invoke the freshly built CLI by path so you exercise your change. The following commands print the resolved sandbox plan without booting a guest.
+
+**Windows x64 · PowerShell**
+
+```powershell
+.\scripts\build.ps1
+.\build\karibako.exe plan --repo .
+```
+
+**Linux x86-64 or supported WSL2 · shell**
+
+```sh
+sh scripts/build-linux.sh
+./build/linux-amd64/karibako plan --repo .
+```
+
+For changes that affect a running VM, configure QEMU and run the built CLI with `doctor --boot-test`, then exercise the specific behavior from your issue. Use a separate `KARIBAKO_HOME` for development runs. The host guides cover virtualization, offline builds, and lifecycle checks. [Windows setup](docs/setup.md) · [Native Linux setup](docs/linux.md) · [WSL2 setup](docs/wsl2.md) · [Windows guests](docs/windows-guests.md)
+
+If you’re tracing a command, start at the [CLI entry point](cmd/karibako/main.go). Sandbox start and stop live in the [VM package](internal/vm), while Git imports, artifact exports, and the checks behind guarded destruction live in the [workspace package](internal/workspace).
+
+## Preserve existing sandboxes
+
+Guests start offline. Host service access requires an explicit checkout grant, and guarded destruction protects work that still needs exporting. Keep those guarantees when changing imports, exports, services, or cleanup. [Extensions and grants](docs/extensions.md)
+
+Rerunning the public installer is the normal upgrade path. For installer, state-format, or protocol changes, test with work created by the previous CLI, including a live supervisor and a nondefault data home. A failed or interrupted upgrade must leave a usable previous installation. The release guide covers migration, retry, and recovery checks. [Release guidelines](docs/releases.md)
+
+## Open a pull request
+
+Target `main` and keep the diff focused on the issue you claimed.
+
+- Describe what changes for the user. Use `Closes #<issue-number>` with the GitHub issue number so merging the PR closes the ticket.
+- Show how you verified it. For a CLI change, include the command, host and guest, and the result that satisfies the acceptance criteria. For a guide change, name the steps or links you checked.
+- If you need someone with different hardware to confirm a result, say which host and command would help.
