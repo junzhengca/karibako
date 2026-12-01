@@ -83,6 +83,85 @@ test = ["sh", "scripts/test.sh"]
 
 `karibako plan --repo .` shows the resolved settings. `karibako task fix-parser test` executes the saved task. Reusable packs carry checksum-pinned Linux tools and scripts independently of the checkout. The host can grant a named HTTP endpoint, including a read-only Bazel cache. See [the offline Go pack, service grants and port forwarding](docs/extensions.md) for working configurations.
 
+## Architecture
+
+Karibako isolates each coding agent inside a dedicated Alpine Linux x86-64 virtual machine with its own kernel, private copy-on-write disk, and loopback-only network (`-nic none`). All host-guest control, SSH execution, port forwarding, file transfers, and explicitly granted HTTP services are multiplexed over a single `virtio-serial` channel (`org.karibako.control`) using `yamux`.
+
+```mermaid
+flowchart LR
+    subgraph Host["Host OS (Windows x64 or Linux WSL2)"]
+        CLI["karibako CLI (exec / shell / export / forward)"]
+        subgraph Sup["Per-VM Supervisor (karibako _supervise)"]
+            Mgmt["HTTP Control API (127.0.0.1, Bearer token)"]
+            Proxy["SSH TCP Proxy (127.0.0.1)"]
+            Mux["yamux Client"]
+            Broker["Host HTTP Service Broker"]
+            QMP["QMP Control (stdio)"]
+        end
+        Store["KARIBAKO_HOME (base qcow2, overlays, keys, exports)"]
+        Upstream["Granted Host HTTP(S) Services"]
+    end
+
+    subgraph VMM["QEMU (q35, WHPX or KVM, -nic none)"]
+        QEMUCore["QMP + vCPU / Memory"]
+        VirtIO["virtio-serial + virtio-blk + ISO9660"]
+    end
+
+    subgraph Guest["Alpine Linux 3.23.4 Guest (loopback only)"]
+        Bridge["karibako-guestbridge (yamux Server)"]
+        SSHD["sshd (127.0.0.1:22, agent pubkey)"]
+        Svc["Service Listeners (127.0.0.1:PORT)"]
+        Work["/workspace & /artifacts"]
+    end
+
+    CLI -->|"status / stop / force"| Mgmt
+    CLI -->|"Ed25519 SSH"| Proxy
+    Proxy -->|"host → guest streams"| Mux
+    Mux -->|"guest → host streams"| Broker
+    Broker -->|"allowlisted HTTP/1.1"| Upstream
+    QMP -->|"ACPI powerdown"| QEMUCore
+    Mux <-->|"loopback TCP"| VirtIO
+    Store -.->|"backing qcow2 + overlay + seed.iso"| VirtIO
+    VirtIO <-->|"org.karibako.control"| Bridge
+    Bridge -->|"SSH"| SSHD
+    SSHD --> Work
+    Work -->|"HTTP/1.1"| Svc
+    Svc -->|"service.key + name"| Bridge
+```
+
+### Key components
+
+- **Per-VM detached supervisor:** Starting a sandbox detaches `karibako _supervise NAME`, which holds an exclusive `running.lock`, owns QEMU's QMP `stdio` channel, binds ephemeral `127.0.0.1` listeners for control, SSH proxying, and the `virtio-serial` transport, and ties QEMU's lifetime to the supervisor via OS containment.
+- **Zero-NIC `virtio-serial` transport:** Without a virtual NIC, the guest has no direct route to the host network or LAN. Inside the guest, `karibako-guestbridge` runs a `yamux` server on `org.karibako.control`, forwarding host-initiated streams to `sshd` (`127.0.0.1:22`) and guest-initiated service calls (authenticated with a per-VM `service.key`) back to the host HTTP broker.
+- **Immutable base and NoCloud provisioning:** Every VM starts from a private `qcow2` overlay backed by a shared SHA-512-pinned Alpine base image plus a generated `seed.iso` (`CIDATA`) carrying fresh per-VM Ed25519 client/host SSH keys, verified offline Git APKs, `guestbridge`, and first-boot setup.
+- **Guarded workspace and export boundary:** Host Git and artifact transfers run with strict quotas, packfile inflation checks, and cross-platform path validation. Exports publish immutable content-addressed generations (`exports/NAME/RECEIPT_SHA256/`) and pin refs in `staging.git`, allowing `destroy` to fail closed if unexported work remains.
+
+```mermaid
+flowchart LR
+    Create["create (overlay + seed.iso + import + packs + hooks)"]
+    Run["exec / task / shell / forward (shared session lock)"]
+    Export["export (checkPack → staging.git + exports/NAME/SHA256)"]
+    Destroy["destroy (verify clean tree & receipts, or --discard)"]
+
+    Create --> Run
+    Run --> Export
+    Export --> Destroy
+    Run -.->|"stop / start preserves disk.qcow2"| Run
+```
+
+### Platform architecture details
+
+Both platforms share the same guest image, `yamux` bridge protocol, and storage model, while using native OS primitives for virtualization, process containment, permissions, locking, and upgrades:
+
+| Layer | Windows x64 | Linux x64 (WSL2) |
+| --- | --- | --- |
+| Hypervisor & QEMU flags | WHPX (`WinHvPlatform.dll`), `-machine q35 -accel whpx` | Nested KVM (`/dev/kvm`), `-machine q35 -accel kvm -cpu host` |
+| Supervisor containment | Windows Job Object (`KILL_ON_JOB_CLOSE`), `DETACHED_PROCESS` | `setsid`, `runtime.LockOSThread()` + `Pdeathsig: SIGKILL` |
+| Directory protection | Protected NTFS DACL (`SYSTEM` + current user SID) | Strict `0700` mode and `euid` ownership checks |
+| File locking | `LockFileEx` (shared / exclusive, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) |
+| Default `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` |
+| Detailed guide | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (WSL2 KVM) architecture](docs/architecture-linux.md) |
+
 ## Isolation and limits
 
 The guest has a private qcow2 overlay, per-VM SSH keys, a virtio-serial control connection, and no NIC. Windows ties QEMU to its supervisor with a Job object. Linux terminates QEMU if its supervisor dies using a parent-death signal. The host checkout, environment credentials and Docker socket are outside the guest. An explicitly imported directory can still contain credentials. The recovery check covers Git state under `/workspace` and files under `/artifacts`. Quiesce background writers before export or destroy.
