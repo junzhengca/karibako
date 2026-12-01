@@ -108,6 +108,11 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
             assert len(set(ids)) == 2 and not set(ids) & before, ids
             assert set(ids) <= set(devices()), ids
             print(f"Allocated two independent iOS Simulator devices: {ids}", flush=True)
+            # Cold boots compete for CoreSimulator resources on hosted Intel Macs.
+            for name, device in zip(names, ids, strict=True):
+                assert kb("exec", name, "--", "wget", "-T", "1200", "-qO-", "--post-data=",
+                          "http://127.0.0.1:9580/boot") == device
+                print(f"{name}: assigned simulator booted", flush=True)
             list(pool.map(test, names))
         kb("destroy", names[0])
         assert ids[0] not in devices() and ids[1] in devices(), ids

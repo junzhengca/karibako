@@ -76,6 +76,8 @@ For an Xcode project or workspace, send the relative path in the `X-Karibako-Pro
 
 The base64 wrapper lets the guest's BusyBox `wget` send the archive as text. A binary-safe client can send the gzip archive directly with `Content-Type: application/gzip`.
 
+The first test boots the device automatically. To prepare the assigned device in advance, send an empty `POST /boot`. It returns the device ID once the simulator is ready.
+
 The response includes the Xcode exit status and log even when compilation or tests fail. When Xcode writes a result bundle, the worker preserves its internal filenames in `tests.xcresult.zip`. Unzip it before opening `tests.xcresult` in Xcode. The worker collects simulator boot logs and a screenshot before testing. When the device is still available after testing, it refreshes the screenshot and collects a unified log and any available crash reports. Xcode may include additional crash diagnostics in the result bundle. Inspect `karibako logs ios-test` if a device or diagnostic command fails. Archives accept regular files and directories, up to 10,000 entries and 256 MiB.
 
 Run `karibako export ios-test --artifacts` on the host. The usual Karibako export and destroy guards apply. `karibako stop` shuts down and deletes the simulator, and `karibako start` rechecks the grant and provisions a fresh device. `karibako destroy` retries pending simulator cleanup before removing its local state. Export artifacts before destroying the sandbox.

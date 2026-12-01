@@ -136,7 +136,9 @@ func Worker(ctx context.Context, args []string, pipes Pipes, log io.Writer) (err
 			return
 		}
 		action, scheme, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-		if r.Method != "POST" || (action != "test" && action != "build") || !schemeName.MatchString(scheme) || r.URL.RawQuery != "" {
+		boot := r.URL.Path == "/boot" && r.ContentLength == 0
+		build := (action == "test" || action == "build") && schemeName.MatchString(scheme)
+		if r.Method != "POST" || (!boot && !build) || r.URL.RawQuery != "" {
 			http.NotFound(w, r)
 			return
 		}
@@ -150,7 +152,16 @@ func Worker(ctx context.Context, args []string, pipes Pipes, log io.Writer) (err
 		}
 		job, release := context.WithTimeout(r.Context(), 18*time.Minute)
 		defer release()
-		if err := runJob(job, w, r, id, action, scheme, log); err != nil {
+		var err error
+		if boot {
+			_, err = bootDevice(job, id, log)
+			if err == nil {
+				fmt.Fprintln(w, id)
+			}
+		} else {
+			err = runJob(job, w, r, id, action, scheme, log)
+		}
+		if err != nil {
 			fmt.Fprintln(log, err)
 			http.Error(w, "iOS job failed; see supervisor logs", http.StatusBadRequest)
 		}

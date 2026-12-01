@@ -46,7 +46,7 @@ concurrency:
 jobs:
   ios-hvf:
     runs-on: macos-15-intel
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
@@ -69,23 +69,13 @@ jobs:
         run: |
           brew install qemu
           sh scripts/build-macos.sh --arch amd64
-      - name: Initialize the hosted iOS runtime
-        timeout-minutes: 10
-        run: |
-          device=$(xcrun simctl list devices --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-18-5"]
-          print(next(d["udid"] for d in devices if d["isAvailable"] and d["name"] == "iPhone 16"))
-          ')
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl shutdown "$device"
       - name: Start the pinned SSH worker
         id: ssh-worker
         timeout-minutes: 2
         run: sh scripts/ios-test/start-ssh-worker.sh build/darwin-amd64/karibako
       - name: Run two real sandbox builds on iOS Simulator
         if: "!cancelled() && steps.ssh-worker.outcome != 'skipped'"
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           SSH_WORKER: ${{ steps.ssh-worker.outcome == 'success' && 'karibako-ios-ci' || '' }}
         run: |
