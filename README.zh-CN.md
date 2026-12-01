@@ -1,12 +1,80 @@
-# Karibako
+<div align="center">
+  <img src="docs/assets/karibako.png" width="128" height="128" alt="Karibako mascot peeking over four stacked boxes">
 
-[English](README.md) | 简体中文
+  <h1>Karibako</h1>
 
-<img src="docs/assets/karibako.png" width="128" height="128" alt="Karibako mascot peeking over four stacked boxes">
+  <p><strong>让每个编程 Agent 都在你的笔记本上拥有一台独立、用完即扔的 Linux 虚拟机。</strong></p>
 
-**让每个编程 Agent 都在你的笔记本上拥有一台独立、用完即扔的 Linux 虚拟机。**
+  <p>
+    <a href="https://github.com/junzhengca/karibako/releases"><img src="https://img.shields.io/github/v/release/junzhengca/karibako?include_prereleases&style=flat-square&color=24292f&labelColor=57606a" alt="Latest release"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-24292f?style=flat-square&labelColor=57606a" alt="MIT License"></a>
+    <img src="https://img.shields.io/badge/hosts-Windows%2011%20Home%20%7C%20Linux%20KVM%20%7C%20WSL2-24292f?style=flat-square&labelColor=57606a" alt="Supported hosts">
+    <img src="https://img.shields.io/badge/network-zero%20NIC%20(--nic%20none)-24292f?style=flat-square&labelColor=57606a" alt="Zero NIC isolation">
+  </p>
 
-直接在宿主机上跑多个编程 Agent（或自动化测试循环）很快就会出问题：两个 Agent 抢占 `localhost:3000`、互相覆盖测试数据，或者一条误操作命令直接碰到你的真实代码库和密钥。Karibako 让你宿主机上的编程 Agent 通过一个 CLI，基于指定 Git 提交快速拉起离线隔离的 Alpine Linux 虚拟机，在里面编译、启服务、跑测试，最后只导出你想审查的提交和产物。
+  <p>
+    <a href="README.md">English</a> | 简体中文
+    &nbsp;·&nbsp;
+    <a href="#安装或升级">安装</a>
+    &nbsp;·&nbsp;
+    <a href="#快速上手运行你的第一个沙箱">快速上手</a>
+    &nbsp;·&nbsp;
+    <a href="#为什么不用-worktree-或-docker">为什么用 VM？</a>
+    &nbsp;·&nbsp;
+    <a href="#架构概览">架构概览</a>
+  </p>
+</div>
+
+直接在宿主机上跑多个编程 Agent（或自动化测试循环）很快就会出问题：两个 Agent 抢占 `localhost:3000`、重置彼此的 Postgres 数据库、并行编译吃光内存，或者一条误操作命令直接碰到你的真实代码库和密钥。Karibako 让你宿主机上的编程 Agent 通过一个 CLI，基于指定 Git 提交快速拉起离线隔离的 Alpine Linux 虚拟机，在里面编译、启服务、跑测试，最后只导出你想审查的提交和产物。
+
+### 同一个仓库，七个并行 Agent，零冲突
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/before-after-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/before-after-light.gif">
+    <img alt="使用 Karibako 前后并行运行七个编程 Agent 的对比演示" src="docs/assets/before-after-light.gif" width="100%">
+  </picture>
+</p>
+
+<p align="center"><sub><em>并行 Agent 工作流示意界面（适用于任意宿主机编程 Agent 或编排脚本）。</em></sub></p>
+
+```sh
+# 基于 HEAD 拉起两台离线虚拟机——各自拥有独立内核、磁盘、localhost:3000 和 :5432
+karibako create fix-a --repo . --ref HEAD
+karibako create fix-b --repo . --ref HEAD
+
+karibako task fix-a test &
+karibako task fix-b test &
+wait
+
+# 将提交与 /artifacts 导出到本地暂存仓库，合并前直接 git diff 审查
+karibako export fix-a --commits --artifacts
+```
+
+## 为什么不用 Worktree 或 Docker？
+
+| 痛点 | Git Worktree | Docker / Devcontainer | 云端沙箱 | **Karibako** |
+| --- | :---: | :---: | :---: | :---: |
+| 并行监听 `localhost:3000` 与 Postgres `:5432` | ✗ 端口冲突 | 需手动改端口映射 | ✓ | **✓ 每台 VM 独立回环** |
+| 隔离 `~/.aws`、`.env` 与上级目录 | ✗ 共享宿主机文件 | 共享守护进程 / 挂载 | ✓ | **✓ 完整 VM 内核与磁盘** |
+| 硬性 vCPU 与内存上限（防并行编译 OOM 卡死） | ✗ | 需额外配置 | ✓ | **✓ `karibako.toml` 限额** |
+| 默认离线（防止密钥或代码外泄） | ✗ | 默认桥接联网 | ✗ | **✓ `-nic none` (virtio-serial)** |
+| 支持 **Windows 11 家庭版**（无需 Hyper-V） | ✓ | 依赖 Docker Desktop | ✓ | **✓ 原生 WHPX** |
+| 本地零延迟、零云端按量费用 | ✓ | ✓ | ✗ | **✓ 运行在本地笔记本** |
+| 内置 `git diff` 导出与防误删保护 | ✓ | ✗ | 视平台而定 | **✓ `karibako export`** |
+
+### 似曾相识？
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/social-frustrations-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/social-frustrations-light.png">
+    <img alt="本地编程 Agent 沙箱常见痛点示意图" src="docs/assets/social-frustrations-light.png" width="100%">
+  </picture>
+</p>
+
+<p align="center"><sub><em>常见本地编程 Agent 故障场景综合示意。</em></sub></p>
 
 ## 为什么选择 Karibako？
 
@@ -148,7 +216,7 @@ test = ["sh", "scripts/test.sh"]
 
 ```mermaid
 flowchart LR
-    subgraph Host["宿主机 OS (Windows x64 或 Linux WSL2)"]
+    subgraph Host["宿主机 OS (Windows x64、原生 Linux 或 WSL2)"]
         Agent["编程 Agent / 开发者 / 编排脚本"]
         CLI["karibako CLI (exec / shell / export / forward)"]
         subgraph Sup["单 VM 监控进程 (karibako _supervise)"]
