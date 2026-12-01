@@ -199,9 +199,15 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 	if action == "test" {
 		// Xcode shuts down devices it starts. Keep this one up for diagnostics.
 		fmt.Fprintf(log, "%s iOS Simulator %s: waiting for boot\n", time.Now().Format(time.RFC3339), id)
-		if _, err := simctl(ctx, "bootstatus", id, "-b"); err != nil {
+		boot, err := simctl(ctx, "bootstatus", id, "-b")
+		if err != nil {
 			return err
 		}
+		lines := fmt.Appendf(nil, "iOS Simulator %s booted\n%s", id, boot)
+		if err := os.WriteFile(filepath.Join(artifacts, "simulator.log"), lines, 0600); err != nil {
+			return err
+		}
+		captureScreenshot(ctx, artifacts, id, log)
 	}
 	fmt.Fprintf(log, "%s iOS Simulator %s: xcodebuild %s %s\n", time.Now().Format(time.RFC3339), id, action, scheme)
 	file, err := os.Create(filepath.Join(artifacts, "xcodebuild.log"))
@@ -264,19 +270,29 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 	return nil
 }
 
-func collectDiagnostics(ctx context.Context, dest, id string, log io.Writer) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+func captureScreenshot(ctx context.Context, dest, id string, log io.Writer) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	screen := filepath.Join(dest, "screen.png")
-	if _, err := simctl(ctx, "io", id, "screenshot", screen); err != nil {
-		_ = os.Remove(screen)
+	pending := filepath.Join(dest, "pending-screen.png")
+	defer os.Remove(pending)
+	if _, err := simctl(ctx, "io", id, "screenshot", pending); err != nil {
+		fmt.Fprintln(log, err)
+		return
+	}
+	if err := os.Rename(pending, filepath.Join(dest, "screen.png")); err != nil {
 		fmt.Fprintln(log, err)
 	}
+}
+
+func collectDiagnostics(ctx context.Context, dest, id string, log io.Writer) {
+	captureScreenshot(ctx, dest, id, log)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	out, err := simctl(ctx, "spawn", id, "log", "show", "--last", "2m", "--style", "compact",
 		"--predicate", `process == "xctest" OR process == "testmanagerd" OR subsystem BEGINSWITH "com.apple.dt."`)
 	if err != nil {
 		fmt.Fprintln(log, err)
-	} else if err := os.WriteFile(filepath.Join(dest, "simulator.log"), out, 0600); err != nil {
+	} else if err := os.WriteFile(filepath.Join(dest, "simulator-unified.log"), out, 0600); err != nil {
 		fmt.Fprintln(log, err)
 	}
 	out, err = simctl(ctx, "getenv", id, "SIMULATOR_SHARED_RESOURCES_DIRECTORY")
