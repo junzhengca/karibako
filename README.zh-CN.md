@@ -228,3 +228,7 @@ Windows 与 Linux 共享相同的客户机镜像、`yamux` 桥接协议与导出
 - **恢复与导出检查范围：** 导出与销毁保护覆盖 `/workspace` 下的 Git 状态以及 `/artifacts` 下的文件。执行 `export` 或 `destroy` 前，请先停止客户机内的后台写入进程。
 - **极简基础镜像：** 基础镜像仅预装 BusyBox、Git、OpenSSH 与 `karibako-guestbridge`。其他 Linux 二进制工具或依赖请通过项目配置或工具包提供。
 - **适用定位：** 当前配置面向本地开发场景。更多信息请参阅 [QEMU security model](https://www.qemu.org/docs/master/system/security.html)。
+
+## 免责声明
+
+本项目为作者利用个人时间独立开发的个人项目，并非 Google 官方支持的产品，与 Google 没有任何关联，也不代表 Google 的立场或背书。

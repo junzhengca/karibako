@@ -228,3 +228,7 @@ Both hosts share the same guest image, `yamux` protocol, and export model while 
 - **Recovery scope:** The export and destroy guards cover Git state under `/workspace` and files under `/artifacts`. Quiesce background writers before running `export` or `destroy`.
 - **Minimal guest image:** The base guest ships BusyBox, Git, OpenSSH, and `karibako-guestbridge`. Bring additional Linux binaries or dependencies via your project or packs.
 - **Intended use:** These configurations are built for local development. See the [QEMU security model](https://www.qemu.org/docs/master/system/security.html).
+
+## Disclaimer
+
+This is a personal project developed independently by its author in their own time. It is not an officially supported Google product, is not affiliated with or endorsed by Google, and the views and code here are solely the author's own.
