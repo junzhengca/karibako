@@ -3,7 +3,7 @@
 This document details how Karibako runs isolated Alpine Linux 3.23.4 sandboxes on **native macOS** using QEMU and Apple's **Hypervisor.framework (`hvf`)**:
 
 - **Apple Silicon (`darwin/arm64`):** boots native `linux/arm64` Alpine Linux 3.23.4 UEFI guests (`qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host`).
-- **Intel macOS (`darwin/amd64`):** boots native `linux/amd64` Alpine Linux 3.23.4 BIOS guests (`qemu-system-x86_64 -machine q35 -accel hvf`).
+- **Intel macOS (`darwin/amd64`):** boots native `linux/amd64` Alpine Linux 3.23.4 BIOS guests (`qemu-system-x86_64 -machine q35 -accel hvf -cpu host`).
 
 See also: [Architecture overview](../README.md#architecture) · [Windows (WHPX) architecture](architecture-windows.md) · [Linux (Native KVM & WSL2) architecture](architecture-linux.md) · [Native macOS setup](macos.md)
 
@@ -85,12 +85,12 @@ flowchart TB
 
 ### Architecture-specific QEMU profiles
 
-Both macOS architectures use `-no-user-config -nodefaults -accel hvf -display none -nic none -no-reboot` (`internal/vm/supervisor.go`):
+Both macOS architectures use `-no-user-config -nodefaults -accel hvf -cpu host -display none -nic none -no-reboot` (`internal/vm/supervisor.go`):
 
 | Setting | Apple Silicon (`darwin/arm64`) | Intel macOS (`darwin/amd64`) |
 | --- | --- | --- |
 | QEMU binary | `qemu-system-aarch64` | `qemu-system-x86_64` |
-| Machine & CPU | `-machine virt,highmem=on -cpu host` | `-machine q35` |
+| Machine type | `-machine virt,highmem=on` | `-machine q35` |
 | Firmware | UEFI pflash (`edk2-aarch64-code.fd` read-only + per-VM `efivars.fd`) | SeaBIOS (`-boot order=c`) |
 | Base Alpine image | `nocloud_alpine-3.23.4-aarch64-uefi-tiny-r0.qcow2` | `nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2` |
 | Seed ISO attachment | `virtio-scsi-pci` + `scsi-cd` (`virt` has no IDE bus; exposes `/dev/sr0`) | `-cdrom seed.iso` |
