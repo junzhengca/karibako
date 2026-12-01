@@ -47,7 +47,9 @@ jobs:
           brew install qemu
           sh scripts/build-macos.sh --arch amd64
       - name: Run two real sandbox builds on iOS Simulator
-        run: python3 scripts/test-ios.py build/darwin-amd64/karibako "$RUNNER_TEMP/ios-results"
+        run: |
+          sh scripts/ios-test/start-ssh-worker.sh build/darwin-amd64/karibako
+          python3 scripts/test-ios.py build/darwin-amd64/karibako "$RUNNER_TEMP/ios-results" --ssh-host karibako-ios-ci
       - name: Upload exported XCTest results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

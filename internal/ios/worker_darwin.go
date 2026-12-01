@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -107,6 +108,7 @@ func Worker(ctx context.Context, args []string, pipes Pipes, log io.Writer) (err
 	defer cancel()
 	var active sync.Mutex
 	server := &http.Server{
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      12 * time.Minute,
@@ -131,7 +133,7 @@ func Worker(ctx context.Context, args []string, pipes Pipes, log io.Writer) (err
 		if ctx.Err() != nil {
 			return
 		}
-		job, release := context.WithTimeout(ctx, 10*time.Minute)
+		job, release := context.WithTimeout(r.Context(), 10*time.Minute)
 		defer release()
 		if err := runJob(job, w, r, id, action, scheme, log); err != nil {
 			fmt.Fprintln(log, err)

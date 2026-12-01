@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 
-def smoke(cli, evidence):
+def smoke(cli, evidence, ssh_host):
     cli = cli.resolve(strict=True)
     fixture = Path(tempfile.mkdtemp(prefix="karibako-ios-")).resolve()
     source = Path(__file__).resolve().parent / "ios-test"
@@ -40,16 +40,24 @@ port = 9580
 runtime = "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
 device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
 '''
-    (home / "config.toml").write_text(f'[[grants]]\nrepo = {json.dumps(str(repo))}\n' + request)
+    grants = f'[[grants]]\nrepo = {json.dumps(str(repo))}\n' + request
     (repo / "karibako.toml").write_text(
         "[resources]\nmemory_mib = 768\nvcpus = 1\ndisk_gib = 4\n[[services]]\n" + request)
     run("git", "init", "-q")
     run("git", "add", ".")
     run("git", "-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "iOS fixture")
+    checkouts = dict.fromkeys(names, repo)
+    if ssh_host:
+        remote_repo = fixture / "ssh-checkout"
+        run("git", "clone", "-q", repo, remote_repo)
+        grants += f'\n[[grants]]\nrepo = {json.dumps(str(remote_repo))}\n' + request
+        grants += f"ssh_host = {json.dumps(ssh_host)}\n"
+        checkouts[names[1]] = remote_repo
+    (home / "config.toml").write_text(grants)
     kb("image", "pull")
 
     def create(name):
-        kb("create", name, "--offline", "--repo", repo)
+        kb("create", name, "--offline", "--repo", checkouts[name])
         assert kb("exec", name, "--", "uname", "-s") == "Linux"
         return kb("exec", name, "--", "wget", "-qO-", "http://127.0.0.1:9580/device")
 
@@ -106,5 +114,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("karibako", type=Path)
     parser.add_argument("evidence", type=Path)
+    parser.add_argument("--ssh-host", help="use this pinned Mac worker for the second sandbox")
     args = parser.parse_args()
-    smoke(args.karibako, args.evidence)
+    smoke(args.karibako, args.evidence, args.ssh_host)

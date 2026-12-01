@@ -37,10 +37,10 @@ func extractWorkspace(dir string, body io.Reader) error {
 		if err != nil {
 			return err
 		}
-		size += header.Size
-		if entries >= entryLimit || size > transferLimit {
+		if entries >= entryLimit || header.Size > transferLimit-size {
 			return errors.New("iOS workspace exceeds the transfer limit")
 		}
+		size += header.Size
 		name := strings.TrimPrefix(strings.TrimSuffix(header.Name, "/"), "./")
 		if header.Typeflag == tar.TypeXGlobalHeader || (name == "." && header.Typeflag == tar.TypeDir) {
 			continue
@@ -85,11 +85,11 @@ func archiveArtifacts(dir string, output io.Writer) error {
 		if err != nil || !info.Mode().IsRegular() {
 			return err
 		}
-		size += info.Size()
 		entries++
-		if entries > entryLimit || size > transferLimit {
+		if entries > entryLimit || info.Size() > transferLimit-size {
 			return errors.New("iOS artifacts exceed the transfer limit")
 		}
+		size += info.Size()
 		name, err := filepath.Rel(dir, file)
 		if err != nil {
 			return err
