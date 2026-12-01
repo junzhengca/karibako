@@ -1,10 +1,10 @@
 import Foundation
-import SimulatorProbe
 import XCTest
 
 final class ProbeTests: XCTestCase {
     func testPrivateSimulatorState() throws {
         #if targetEnvironment(simulator)
+        let marker = "KARIBAKO_SIMULATOR_MARKER"
         let key = "KaribakoSimulatorProbe"
         let defaults = UserDefaults.standard
         XCTAssertNil(defaults.string(forKey: key))

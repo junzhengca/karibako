@@ -195,13 +195,8 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 			return errors.New("Xcode container must be an .xcworkspace or .xcodeproj")
 		}
 	}
-	if action == "test" {
-		fmt.Fprintf(log, "iOS Simulator %s: waiting for boot\n", id)
-		if _, err := simctl(ctx, "bootstatus", id, "-b"); err != nil {
-			return err
-		}
-	}
-	fmt.Fprintf(log, "iOS Simulator %s: xcodebuild %s %s\n", id, action, scheme)
+	// Xcode can compile while starting the explicitly selected simulator.
+	fmt.Fprintf(log, "%s iOS Simulator %s: xcodebuild %s %s\n", time.Now().Format(time.RFC3339), id, action, scheme)
 	file, err := os.Create(filepath.Join(artifacts, "xcodebuild.log"))
 	if err != nil {
 		return err
