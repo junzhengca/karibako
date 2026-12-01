@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 
 
 def smoke(cli, evidence, ssh_host):
@@ -110,8 +111,16 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
             print(f"Allocated two independent iOS Simulator devices: {ids}", flush=True)
             # Cold boots compete for CoreSimulator resources on hosted Intel Macs.
             for name, device in zip(names, ids, strict=True):
-                assert kb("exec", name, "--", "wget", "-T", "1200", "-qO-", "--post-data=",
-                          "http://127.0.0.1:9580/boot") == device
+                warm = ("exec", name, "--", "wget", "-T", "1200", "-qO-", "--post-data=",
+                        "http://127.0.0.1:9580/boot")
+                for attempt in range(3):
+                    try:
+                        assert kb(*warm) == device
+                        break
+                    except RuntimeError as exc:
+                        if attempt == 2 or "ssh: handshake failed:" not in str(exc):
+                            raise
+                        time.sleep(5)
                 print(f"{name}: assigned simulator booted", flush=True)
             list(pool.map(test, names))
         kb("destroy", names[0])

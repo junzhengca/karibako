@@ -124,9 +124,19 @@ func serveConfigured(port io.ReadWriteCloser, target, token string, ports map[st
 	return serveWithStop(nil, port, target, serviceBindings{Token: token, Ports: ports})
 }
 
+func guestMuxConfig(bindings serviceBindings) *yamux.Config {
+	config := yamux.DefaultConfig()
+	if bindings.IOS != "" {
+		// A busy Mac can pause the guest while a simulator finishes its first boot.
+		config.EnableKeepAlive = false
+		config.ConnectionWriteTimeout = 30 * time.Second
+	}
+	return config
+}
+
 func serveWithStop(stop <-chan struct{}, port io.ReadWriteCloser, target string, bindings serviceBindings) error {
 	defer port.Close()
-	session, err := yamux.Server(port, nil)
+	session, err := yamux.Server(port, guestMuxConfig(bindings))
 	if err != nil {
 		return err
 	}

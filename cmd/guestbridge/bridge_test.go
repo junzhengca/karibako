@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+func TestIOSBindingsKeepIdleBridgeAliveDuringSimulatorBoot(t *testing.T) {
+	if guestMuxConfig(serviceBindings{IOS: "simulator"}).EnableKeepAlive {
+		t.Fatal("an iOS bridge can be dropped while the host is busy booting a device")
+	}
+	if !guestMuxConfig(serviceBindings{}).EnableKeepAlive {
+		t.Fatal("ordinary bridges should keep their default liveness policy")
+	}
+}
+
 func TestServiceStreamCarriesGuestTokenAndNamedRequest(t *testing.T) {
 	host, guest := net.Pipe()
 	client, bridge := net.Pipe()
