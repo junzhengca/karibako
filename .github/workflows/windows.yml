@@ -2,7 +2,26 @@ name: Windows build and install
 
 on:
   push:
+    branches: [main]
+    paths: &windows-paths
+      - '.github/workflows/windows.yml'
+      - 'cmd/**'
+      - 'internal/**'
+      - '!cmd/**/*_linux*'
+      - '!internal/**/*_linux_amd64*'
+      - '!internal/**/*_darwin*'
+      - '!internal/**/*_arm64*'
+      - '!internal/ios/worker_darwin.go'
+      - 'go.*'
+      - 'LICENSE'
+      - 'install.ps1'
+      - 'scripts/build.ps1'
+      - 'scripts/distribution.ps1'
+      - 'scripts/install*.ps1'
+      - 'scripts/test-bootstrap.ps1'
+      - 'scripts/test-setup.ps1'
   pull_request:
+    paths: *windows-paths
   workflow_dispatch:
     inputs:
       version:
@@ -12,6 +31,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   windows-x64:

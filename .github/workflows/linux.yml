@@ -1,7 +1,29 @@
 name: Linux build
 on:
   push:
+    branches: [main]
+    paths: &linux-paths
+      - '.github/workflows/linux.yml'
+      - 'cmd/**'
+      - 'internal/**'
+      - '!cmd/**/*_windows*'
+      - '!internal/**/*_windows*'
+      - '!internal/**/*_darwin*'
+      - '!internal/**/*_arm64*'
+      - '!internal/seed/user-data.ps1'
+      - '!internal/seed/windows.go'
+      - '!internal/ios/worker_darwin.go'
+      - 'go.*'
+      - 'LICENSE'
+      - 'install.sh'
+      - 'scripts/build-linux.sh'
+      - 'scripts/package-linux.py'
+      - 'scripts/test-install-linux.sh'
+      - 'scripts/test-sandbox-linux.py'
+      - 'scripts/test-services.py'
+      - 'scripts/test-upgrade.py'
   pull_request:
+    paths: *linux-paths
   workflow_dispatch:
     inputs:
       version:
@@ -11,6 +33,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   linux-x64:
