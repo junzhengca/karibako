@@ -63,7 +63,7 @@ wget -qO- http://127.0.0.1:9580/device
 # Include the paths that the scheme actually needs.
 tar -czf /tmp/source.tar.gz Package.swift Sources Tests
 base64 /tmp/source.tar.gz > /tmp/source.base64
-wget -T 660 -O /tmp/ios-results.tar.gz --post-file=/tmp/source.base64 \
+wget -T 1200 -O /tmp/ios-results.tar.gz --post-file=/tmp/source.base64 \
     --header='Content-Type: application/base64' \
     http://127.0.0.1:9580/test/MyScheme
 mkdir -p /artifacts/ios
@@ -72,7 +72,7 @@ cat /artifacts/ios/xcodebuild.log
 test "$(cat /artifacts/ios/xcodebuild.status)" -eq 0
 ```
 
-For an Xcode project or workspace, send the relative path in the `X-Karibako-Project` header, for example `--header='X-Karibako-Project: App.xcworkspace'`, and use a shared scheme. Use `POST /build/MyScheme` for a build without tests. Percent-encode spaces in scheme names. The worker sets the destination, disables code signing and parallel simulator cloning, and gives each invocation up to ten minutes. Automatic package version resolution is disabled. Include dependency pins and make the pinned dependencies available to the Mac worker.
+For an Xcode project or workspace, send the relative path in the `X-Karibako-Project` header, for example `--header='X-Karibako-Project: App.xcworkspace'`, and use a shared scheme. Use `POST /build/MyScheme` for a build without tests. Percent-encode spaces in scheme names. The worker sets the destination, disables code signing and parallel simulator cloning, and gives each Xcode invocation up to 16 minutes. Automatic package version resolution is disabled. Include dependency pins and make the pinned dependencies available to the Mac worker.
 
 The base64 wrapper lets the guest's BusyBox `wget` send the archive as text. A binary-safe client can send the gzip archive directly with `Content-Type: application/gzip`.
 

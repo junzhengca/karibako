@@ -20,7 +20,7 @@ def smoke(cli, evidence, ssh_host):
     env = dict(os.environ, KARIBAKO_HOME=str(home))
     names = ("ios-one", "ios-two")
 
-    def run(*args, timeout=720, check=True):
+    def run(*args, timeout=1250, check=True):
         result = subprocess.run(args, cwd=repo, env=env, capture_output=True,
                                 encoding="utf-8", errors="replace", timeout=timeout)
         if check and result.returncode:
@@ -69,7 +69,7 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
             tar -czf /tmp/ios-input.tar.gz ProbeTests.swift SimulatorProbe.xcodeproj
             base64 /tmp/ios-input.tar.gz > /tmp/ios-input.base64
             mkdir -p /artifacts/ios
-            wget -T 660 -qO /tmp/ios-output.tar.gz --post-file=/tmp/ios-input.base64 \
+            wget -T 1200 -qO /tmp/ios-output.tar.gz --post-file=/tmp/ios-input.base64 \
                 --header='Content-Type: application/base64' \
                 --header='X-Karibako-Project: SimulatorProbe.xcodeproj' \
                 http://127.0.0.1:9580/test/SimulatorProbe

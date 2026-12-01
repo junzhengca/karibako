@@ -112,7 +112,7 @@ func Worker(ctx context.Context, args []string, pipes Pipes, log io.Writer) (err
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      12 * time.Minute,
+		WriteTimeout:      19 * time.Minute,
 		MaxHeaderBytes:    4096,
 	}
 	server.SetKeepAlivesEnabled(false)
@@ -134,7 +134,7 @@ func Worker(ctx context.Context, args []string, pipes Pipes, log io.Writer) (err
 		if ctx.Err() != nil {
 			return
 		}
-		job, release := context.WithTimeout(r.Context(), 10*time.Minute)
+		job, release := context.WithTimeout(r.Context(), 18*time.Minute)
 		defer release()
 		if err := runJob(job, w, r, id, action, scheme, log); err != nil {
 			fmt.Fprintln(log, err)
@@ -181,7 +181,8 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 	}
 	args := []string{"-scheme", scheme, "-destination", "platform=iOS Simulator,id=" + id,
 		"-derivedDataPath", filepath.Join(dir, "derived"), "-resultBundlePath", filepath.Join(artifacts, "tests.xcresult"),
-		"-parallel-testing-enabled", "NO", "-disableAutomaticPackageResolution", "CODE_SIGNING_ALLOWED=NO"}
+		"-parallel-testing-enabled", "NO", "-jobs", "2", "-disableAutomaticPackageResolution",
+		"CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO"}
 	if project := r.Header.Get("X-Karibako-Project"); project != "" {
 		if !fs.ValidPath(project) || strings.ContainsAny(project, "\\:") {
 			return errors.New("Xcode container must be a relative workspace path")
@@ -201,9 +202,12 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 	if err != nil {
 		return err
 	}
-	cmd := appleCommand(ctx, "/usr/bin/xcodebuild", append(args, action)...)
+	build, cancelBuild := context.WithTimeout(ctx, 16*time.Minute)
+	defer cancelBuild()
+	cmd := appleCommand(build, "/usr/bin/xcodebuild", append(args, action)...)
 	cmd.Dir = src
-	cmd.Stdout, cmd.Stderr = file, file
+	output := io.MultiWriter(file, log)
+	cmd.Stdout, cmd.Stderr = output, output
 	var status int
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError

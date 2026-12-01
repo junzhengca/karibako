@@ -167,7 +167,7 @@ func serveWithStop(stop <-chan struct{}, port io.ReadWriteCloser, target string,
 						case bindings.Android:
 							limit = 0
 						case bindings.IOS:
-							limit = 13 * time.Minute
+							limit = 20 * time.Minute
 						}
 						sendService(conn, session, bindings.Token, svcName, limit)
 					}()
