@@ -127,6 +127,7 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
             list(pool.map(test, names))
         kb("destroy", names[0])
         assert ids[0] not in devices() and ids[1] in devices(), ids
+        print(f"{names[0]}: destroy removed only its assigned simulator", flush=True)
         kb("destroy", names[1])
         assert not set(ids) & set(devices()) and json.loads(kb("list", "--json")) == [], ids
     finally:

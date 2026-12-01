@@ -9,6 +9,8 @@ import (
 	"github.com/hashicorp/yamux"
 )
 
+const CleanupTimeout = 45 * time.Second
+
 // Pipes carry a private multiplexed session over a local or SSH subprocess.
 type Pipes struct {
 	io.Reader

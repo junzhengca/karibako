@@ -91,6 +91,12 @@ func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
 	if sp.IsWindowsGuest() {
 		timeout = 90 * time.Second
 	}
+	for _, service := range sp.Services {
+		if service.Kind == project.IOSSimulator {
+			timeout = 2 * time.Minute
+			break
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return s.Stop(ctx, sp, force)

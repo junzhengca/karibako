@@ -62,7 +62,7 @@ func bootDevice(ctx context.Context, id string, log io.Writer) ([]byte, error) {
 }
 
 func removeDevices(name string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), CleanupTimeout)
 	defer cancel()
 	out, err := simctl(ctx, "list", "devices", "--json")
 	if err != nil {

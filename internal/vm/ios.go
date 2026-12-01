@@ -70,7 +70,7 @@ func startIOS(dir string, service project.Service, id string) (*yamux.Session, f
 		} else {
 			_ = pipes.Close()
 		}
-		timer := time.AfterFunc(23*time.Second, cancel)
+		timer := time.AfterFunc(ios.CleanupTimeout+5*time.Second, cancel)
 		defer timer.Stop()
 		if err := cmd.Wait(); err == nil {
 			_ = os.Remove(marker)
@@ -105,7 +105,7 @@ func cleanIOS(dir string, sp Spec) error {
 		if service.Kind != project.IOSSimulator {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), ios.CleanupTimeout+10*time.Second)
 		defer cancel()
 		cmd, err := iosCommand(ctx, service, "clean", sp.ID)
 		if err != nil {
