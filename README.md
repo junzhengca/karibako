@@ -1,29 +1,56 @@
 # Karibako
 
+English | [简体中文](README.zh-CN.md)
+
 <img src="docs/assets/karibako.png" width="128" height="128" alt="Karibako mascot peeking over four stacked boxes">
 
-**Karibako gives each coding agent its own local development machine.** A test that passes on its own can fail when a second agent grabs its port or rewrites a shared fixture. With Karibako, two agents on the same laptop can both start a server on `localhost:3000`. Each test suite reaches its own server and reads its own files. Projects that need different compiler versions can run side by side, each with its own toolchain.
+**Give every coding agent its own disposable Linux VM on your laptop.**
 
-Docker and Podman can isolate development environments. Karibako provides the coding-agent workflow out of the box in one CLI. Start a local Linux VM from a Git commit, run your agent or test suite there, then export the commits and artifacts you want to review. Each VM gets its own kernel, writable disk, and loopback network. Projects can supply pinned tools and setup scripts, and you choose which host services they can reach. [Extensions and examples](docs/extensions.md)
+Running coding agents (or automated test loops) directly on your machine breaks quickly: two agents grab `localhost:3000`, overwrite shared fixtures, or run a destructive command next to your real checkout and API keys. Karibako lets your host coding agent spin up an isolated, offline Alpine Linux VM from a Git commit with one CLI, run builds and test suites inside it, and export only the commits and artifacts you want to review.
 
-As a solo developer or a small team, you can give two agents the same bug, let them try different fixes, and compare both against the same regression test. You can also build that loop into your own automation. A tool can start each attempt from the same commit, collect the test results, and use them to choose its next change. To explore recursive self-improvement, an agent could use that loop to propose and test revisions to its own code.
+## Why use Karibako?
+
+- **Zero port or file collisions:** Two agents can start servers on `localhost:3000`, mutate files, and run integration suites at the same time—each VM gets its own kernel, private copy-on-write disk, and loopback network.
+- **Your laptop stays clean and safe:** Your real Git checkout, API keys, environment variables, and Docker socket stay on the host. Guests have no network card (`-nic none`) and only see the commit or snapshot you give them.
+- **Built for the agent review workflow:** Docker and Podman can isolate environments, but Karibako gives you the full coding-agent loop out of the box—import a Git commit, run tasks, export commits to a local staging repo, and inspect everything with `git diff` before merging.
+- **Guarded cleanup:** `karibako destroy` checks `/workspace` and `/artifacts` for uncommitted or unexported work before deleting a VM, so results aren't silently lost.
+
+## Is Karibako right for you?
+
+**Use Karibako if you:**
+- Run **multiple coding agents in parallel** or automated try-and-compare loops on the same repository.
+- Want **VM-level isolation** on Windows 11 x64 or WSL2 without configuring cloud-init, SSH keys, or virtual networking by hand.
+- Want **offline, reproducible Linux sandboxes** where you review diffs and artifacts before anything touches your main working tree.
+
+**Skip Karibako (for now) if you:**
+- Develop on **macOS**, **Windows on Arm**, or **bare-metal Linux** (not yet hardware-qualified—see [Supported platforms](#supported-platforms)).
+- Need **unrestricted internet inside the sandbox** (for example, running live `npm install` or `pip install` on every run). Guests have no NIC by default; dependencies come from your checkout, checksum-pinned local packs, or explicitly granted host HTTP services.
+- Expect prebuilt Docker Hub images or GPU passthrough. Karibako boots a minimal Alpine Linux base (BusyBox, Git, OpenSSH) and lets your project or reusable packs layer the tools it needs.
+
+## Use cases
+
+- **Parallel bug-fixing & A/B agent comparisons:** Start two sandboxes (`fix-a`, `fix-b`) from the same `HEAD` commit and hand each one to a different coding agent or prompt. Both run the full test suite and local servers without colliding; export both and compare `git diff` results side by side.
+- **Safe execution for untrusted code or risky refactors:** Let an agent run migrations, shell scripts, or third-party PR tests inside a throwaway VM. Your host `.env` files, SSH keys, and primary working copy are never mounted into the guest.
+- **Automated evaluate-and-iterate loops:** Drive Karibako from your own host harness—boot fresh VMs from a known commit, execute a candidate change and regression suite, collect `/artifacts` and exit codes, and choose the next attempt. This same loop supports recursive self-improvement experiments where an agent tests revisions to its own codebase safely.
+- **Reproducible, side-by-side toolchains:** Pin per-project resources, setup hooks, and named tasks in `karibako.toml`, and attach checksum-verified **packs** (such as an offline Go toolchain) so projects needing different compiler versions never fight over your host `PATH`.
+- **Inspecting a sandboxed web app from your browser:** Start a dev server on loopback inside the guest and selectively tunnel one port (`karibako forward fix-parser 8000 3000`) to `127.0.0.1:8000` on your host—without giving the VM general network access.
 
 ## Supported platforms
 
-Both installations run Alpine Linux x86-64 guests.
+Both installations run Alpine Linux 3.23.4 x86-64 guests.
 
-| Run the CLI in | Virtualization | Setup |
+| Run the CLI in | Virtualization | Setup & offline guide |
 | --- | --- | --- |
 | Windows 11 Home x64 | QEMU with Windows Hypervisor Platform (WHPX) | [Windows setup](docs/setup.md) |
-| Alpine 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64, AMD Ryzen AI 9 HX 370 | Linux QEMU with nested KVM | [WSL2 setup and lifecycle test](docs/wsl2.md) |
+| Alpine 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64 (tested on AMD Ryzen AI 9 HX 370) | Linux QEMU with nested KVM | [WSL2 setup and lifecycle test](docs/wsl2.md) |
 
 Bare-metal Linux, other WSL2 configurations, macOS, and Windows on Arm have yet to pass hardware qualification.
 
 ## Install or upgrade
 
-The current preview is [v0.1.0-preview.1](https://github.com/junzhengca/karibako/releases/tag/v0.1.0-preview.1). The installers use prebuilt binaries, so you can start without Go or a repository checkout.
+The current preview is [v0.1.0-preview.1](https://github.com/junzhengca/karibako/releases/tag/v0.1.0-preview.1). The installers use prebuilt binaries, so you don't need Go or a repository checkout.
 
-**Windows 11 x64** — paste this in PowerShell under your regular account.
+**Windows 11 x64** — run in PowerShell under your regular account:
 
 ```powershell
 $setup = Join-Path $env:TEMP 'karibako-install.ps1'
@@ -31,17 +58,21 @@ Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/junzhengca/
 & $setup
 ```
 
-**Linux x86-64** — run this inside your WSL2 distribution, from your regular Linux account.
+**Linux x86-64 (WSL2 Alpine 3.23)** — run from your regular Linux account:
 
 ```sh
 wget -O karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
 ```
 
-The installers fetch the prebuilt CLI, set up QEMU and the host tools, download the pinned guest image, and boot a disposable VM to verify setup. System changes may prompt for administrator access. If Windows asks for a restart or Linux asks for a fresh login, follow the message and rerun the same installer. In a minimal Alpine distribution with only a root shell, run `sh karibako-install.sh --user YOUR_LINUX_USERNAME` for your regular account.
+What the installer does:
+- Downloads and verifies the prebuilt CLI, sets up QEMU and host tools, pulls the pinned Alpine guest image, and boots a disposable VM to verify everything works before switching your active `karibako`.
+- System changes may prompt for administrator access. If Windows asks for a restart or Linux asks for a fresh login, follow the prompt and rerun the same command.
+- In a minimal Alpine WSL2 distro with only a root shell, run `sh karibako-install.sh --user YOUR_LINUX_USERNAME`.
+- **Upgrading:** Rerun the exact same command. Karibako keeps your existing sandboxes, exports, packs, and `KARIBAKO_HOME` intact. See the platform guides above for offline installs or source builds.
 
-For an upgrade, run the same download and setup commands again. Karibako keeps your sandboxes, exported work, packs, and configuration in their existing data directory, including a custom `KARIBAKO_HOME`. See the platform guides above for offline installation or source builds.
+## Quickstart: your first sandbox
 
-## Run a sandbox
+### 1. Create a VM and run commands
 
 ```sh
 karibako create fix-parser --repo . --ref HEAD
@@ -49,24 +80,44 @@ karibako exec fix-parser -- git status --short
 karibako shell fix-parser
 ```
 
-Guest commands run as the unprivileged `agent` user in `/workspace`. Commit changes there and write any files you want back to `/artifacts`. A Git import includes the selected commit and its history. For uncommitted or non-Git inputs, use `--repo PATH --snapshot`. Snapshot includes ignored and untracked files and skips Git metadata, so choose the input directory deliberately. Omit `--repo` for an empty workspace.
+- Commands run inside the VM as the unprivileged `agent` user in `/workspace`.
+- **Input modes:**
+  - `--repo . --ref HEAD` (default): imports the selected Git commit and its history.
+  - `--repo PATH --snapshot`: copies a directory including uncommitted, untracked, and ignored files (skipping `.git`), so pick the directory deliberately.
+  - Omit `--repo` for a clean, empty `/workspace`.
+- Commit code changes inside `/workspace` and write build outputs, logs, or test reports you want back to `/artifacts`.
 
-To review an export in PowerShell, fetch its staging ref into your checkout.
+### 2. Export and review before merging
 
-```powershell
+```sh
 karibako export fix-parser --commits --artifacts
-$state = if ($env:KARIBAKO_HOME) { $env:KARIBAKO_HOME } else { Join-Path $env:LOCALAPPDATA Karibako }
-git fetch (Join-Path $state staging.git) refs/heads/fix-parser
-git diff HEAD FETCH_HEAD
 ```
 
-In Linux, use `git fetch "${KARIBAKO_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/Karibako}/staging.git" refs/heads/fix-parser` after the same export, then `git diff HEAD FETCH_HEAD`. On either host, `karibako stop fix-parser` and `karibako start fix-parser` preserve the guest disk. When the export is complete, `karibako destroy fix-parser` removes the VM.
+Then fetch the exported branch into your host checkout to inspect the diff:
 
-The printed export directory contains receipts and recovered artifacts. Destroy checks Git changes and artifacts first. Use `--discard` when you intend to drop the entire disk, including files outside the export paths.
+- **PowerShell (Windows):**
+  ```powershell
+  $state = if ($env:KARIBAKO_HOME) { $env:KARIBAKO_HOME } else { Join-Path $env:LOCALAPPDATA Karibako }
+  git fetch (Join-Path $state staging.git) refs/heads/fix-parser
+  git diff HEAD FETCH_HEAD
+  ```
+- **Linux (WSL2):**
+  ```sh
+  git fetch "${KARIBAKO_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/Karibako}/staging.git" refs/heads/fix-parser
+  git diff HEAD FETCH_HEAD
+  ```
 
-## Add project tools or host services
+The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
 
-Put command arguments in `karibako.toml` in the checkout root. The CLI reads this file from the host checkout even when you select a different Git ref. Setup runs once, after import, and a failing command leaves the named sandbox available for diagnosis.
+### 3. Pause, resume, or destroy
+
+- `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
+- `karibako destroy fix-parser` verifies that all Git commits and `/artifacts` files have been exported before deleting the VM.
+- Pass `karibako destroy fix-parser --discard` when you intentionally want to wipe the entire disk, including unexported work.
+
+## Project configuration, packs, and host services
+
+Add a `karibako.toml` in your checkout root to declare VM resources, one-time setup hooks, and reusable tasks. The CLI reads this file from your host checkout even when importing an older Git ref, and a failing setup hook leaves the sandbox running so you can inspect it.
 
 ```toml
 [resources]
@@ -81,10 +132,107 @@ setup = [["sh", "scripts/prepare.sh"]]
 test = ["sh", "scripts/test.sh"]
 ```
 
-`karibako plan --repo .` shows the resolved settings. `karibako task fix-parser test` executes the saved task. Reusable packs carry checksum-pinned Linux tools and scripts independently of the checkout. The host can grant a named HTTP endpoint, including a read-only Bazel cache. See [the offline Go pack, service grants and port forwarding](docs/extensions.md) for working configurations.
+- `karibako plan --repo .` previews the resolved resources, packs, hooks, tasks, and service grants without starting a VM.
+- `karibako task fix-parser test` runs a saved task inside the sandbox.
+- **Reusable packs** deliver checksum-pinned Linux binaries and scripts outside your checkout.
+- **Host service grants** let you expose a specific host HTTP endpoint (such as a read-only Bazel cache or local sidecar) to one checkout without giving the VM general network access.
+
+See [Extensions and examples](docs/extensions.md) for working offline Go pack, Bazel cache, HTTP sidecar, and port-forwarding setups.
+
+## Architecture
+
+Your coding agent, IDE, or automation harness stays on the **host**—where your LLM credentials and main checkout live—and uses `karibako` to execute commands, builds, dev servers, and tests inside a dedicated Alpine Linux x86-64 VM. Each VM runs with its own kernel, private copy-on-write disk, and loopback-only network (`-nic none`). All host-guest control, SSH execution, port forwarding, file transfers, and granted HTTP service traffic flows over a single `virtio-serial` channel (`org.karibako.control`) multiplexed with `yamux`.
+
+```mermaid
+flowchart LR
+    subgraph Host["Host OS (Windows x64 or Linux WSL2)"]
+        Agent["Coding Agent / User / Harness"]
+        CLI["karibako CLI (exec / shell / export / forward)"]
+        subgraph Sup["Per-VM Supervisor (karibako _supervise)"]
+            Mgmt["HTTP Control API (127.0.0.1, Bearer token)"]
+            Proxy["SSH TCP Proxy (127.0.0.1)"]
+            Mux["yamux Client"]
+            Broker["Host HTTP Service Broker"]
+            QMP["QMP Control (stdio)"]
+        end
+        Store["KARIBAKO_HOME (base qcow2, overlays, keys, exports)"]
+        Upstream["Granted Host HTTP(S) Services"]
+    end
+
+    subgraph VMM["QEMU (q35, WHPX or KVM, -nic none)"]
+        QEMUCore["QMP + vCPU / Memory"]
+        VirtIO["virtio-serial + virtio-blk + ISO9660"]
+    end
+
+    subgraph Guest["Alpine Linux 3.23.4 Guest (loopback only)"]
+        Bridge["karibako-guestbridge (yamux Server)"]
+        SSHD["sshd (127.0.0.1:22, agent pubkey)"]
+        Svc["Service Listeners (127.0.0.1:PORT)"]
+        Work["Guest Commands & Dev Servers (/workspace, /artifacts)"]
+    end
+
+    Agent -->|"create / exec / task / export"| CLI
+    CLI -->|"status / stop / force"| Mgmt
+    CLI -->|"Ed25519 SSH"| Proxy
+    Proxy -->|"host → guest streams"| Mux
+    Mux -->|"guest → host streams"| Broker
+    Broker -->|"allowlisted HTTP/1.1"| Upstream
+    QMP -->|"ACPI powerdown"| QEMUCore
+    Mux <-->|"loopback TCP"| VirtIO
+    Store -.->|"backing qcow2 + overlay + seed.iso"| VirtIO
+    VirtIO <-->|"org.karibako.control"| Bridge
+    Bridge -->|"SSH"| SSHD
+    SSHD -->|"runs as agent user"| Work
+    Work -->|"HTTP/1.1"| Svc
+    Svc -->|"service.key + name"| Bridge
+```
+
+### How it fits together
+
+- **Host-driven execution:** Agents and orchestrators run on the host and invoke `karibako` over SSH. Because guests have `-nic none`, even a tool or agent run inside the VM has no direct internet access and can only reach endpoints explicitly granted through the host HTTP broker.
+- **Per-VM detached supervisor:** Starting a sandbox spawns `karibako _supervise NAME`, which holds an exclusive `running.lock`, owns QEMU's QMP `stdio` pipe, binds ephemeral `127.0.0.1` listeners for control, SSH proxying, and the `virtio-serial` transport, and ensures QEMU exits if its supervisor dies.
+- **Zero-NIC `virtio-serial` transport:** Inside the guest, `karibako-guestbridge` runs a `yamux` server on `org.karibako.control`, routing host-initiated streams to `sshd` (`127.0.0.1:22`) and guest-initiated service calls (authenticated with a per-VM `service.key`) back to the host broker.
+- **Shared base + NoCloud seed:** Every VM boots from a private `qcow2` overlay backed by a shared SHA-512-verified Alpine base image plus a generated `seed.iso` (`CIDATA`) carrying fresh per-VM Ed25519 client/host SSH keys, verified offline Git APKs, `guestbridge`, and first-boot setup.
+- **Guarded export boundary:** Host Git and artifact transfers enforce size quotas, packfile inflation checks, and cross-platform path validation. Exports write immutable content-addressed generations (`exports/NAME/RECEIPT_SHA256/`) and pin refs in `staging.git`.
+
+```mermaid
+flowchart LR
+    Create["create (overlay + seed.iso + import + packs + hooks)"]
+    Run["exec / task / shell / forward (shared session lock)"]
+    Export["export (checkPack → staging.git + exports/NAME/SHA256)"]
+    Destroy["destroy (verify clean tree & receipts, or --discard)"]
+
+    Create --> Run
+    Run --> Export
+    Export --> Destroy
+    Run -.->|"stop / start preserves disk.qcow2"| Run
+```
+
+### Platform architecture guides
+
+Both hosts share the same guest image, `yamux` protocol, and export model while using native OS primitives underneath:
+
+| Layer | Windows x64 | Linux x64 (WSL2) |
+| --- | --- | --- |
+| Hypervisor & QEMU flags | WHPX (`WinHvPlatform.dll`), `-machine q35 -accel whpx` | Nested KVM (`/dev/kvm`), `-machine q35 -accel kvm -cpu host` |
+| Supervisor containment | Windows Job Object (`KILL_ON_JOB_CLOSE`), `DETACHED_PROCESS` | `setsid`, `runtime.LockOSThread()` + `Pdeathsig: SIGKILL` |
+| Directory protection | Protected NTFS DACL (`SYSTEM` + current user SID) | Strict `0700` mode and `euid` ownership checks |
+| File locking | `LockFileEx` (shared / exclusive, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) |
+| Default `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` |
+| Detailed guide | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (WSL2 KVM) architecture](docs/architecture-linux.md) |
 
 ## Isolation and limits
 
-The guest has a private qcow2 overlay, per-VM SSH keys, a virtio-serial control connection, and no NIC. Windows ties QEMU to its supervisor with a Job object. Linux terminates QEMU if its supervisor dies using a parent-death signal. The host checkout, environment credentials and Docker socket are outside the guest. An explicitly imported directory can still contain credentials. The recovery check covers Git state under `/workspace` and files under `/artifacts`. Quiesce background writers before export or destroy.
+- **VM boundary:** Each guest gets a private `qcow2` overlay, fresh per-VM Ed25519 SSH keys, a `virtio-serial` control link, and no virtual NIC. Windows binds QEMU to its supervisor with a Job Object; Linux terminates QEMU on supervisor exit via a parent-death signal.
+- **What stays outside the VM:** Your host checkout, environment variables, credentials, and Docker socket are not exposed to the guest. (Watch what you pass to `--snapshot`: an explicitly imported directory can still contain secrets.)
+- **Recovery scope:** The export and destroy guards cover Git state under `/workspace` and files under `/artifacts`. Quiesce background writers before running `export` or `destroy`.
+- **Minimal guest image:** The base guest ships BusyBox, Git, OpenSSH, and `karibako-guestbridge`. Bring additional Linux binaries or dependencies via your project or packs.
+- **Intended use:** These configurations are built for local development. See the [QEMU security model](https://www.qemu.org/docs/master/system/security.html).
 
-The base guest includes BusyBox, Git, OpenSSH and the Karibako bridge. Bring additional Linux binaries or dependencies with your project or pack. These configurations are for local development. [QEMU security model](https://www.qemu.org/docs/master/system/security.html)
+## Disclaimer
+
+This is a personal project by the author. It is not an officially supported Google product, is not affiliated with or endorsed by Google, and the views and code here are solely the author's own.
+
+## License
+
+Licensed under the [MIT License](LICENSE).
