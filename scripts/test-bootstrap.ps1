@@ -1,0 +1,101 @@
+# Exercise the public bootstrap with local release fixtures and a private PATH.
+[CmdletBinding()]
+param()
+$ErrorActionPreference = 'Stop'
+$bootstrap = Join-Path (Split-Path -Parent $PSScriptRoot) 'install.ps1'
+if (!(Test-Path -LiteralPath $bootstrap)) { throw 'The public Windows bootstrap is missing.' }
+. $bootstrap
+
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+$fixture = New-Item -Type Directory -Path (Join-Path $tempRoot ('karibako-bootstrap-test-' + [guid]::NewGuid()))
+$originalPath = $env:Path
+$originalLocal = $env:LOCALAPPDATA
+$originalQemu = $env:KARIBAKO_QEMU_DIR
+try {
+    $env:LOCALAPPDATA = $fixture.FullName
+    $env:KARIBAKO_QEMU_DIR = $fixture.FullName
+    foreach ($app in 'qemu-system-x86_64.exe', 'qemu-img.exe', 'git.exe', 'ssh.exe') {
+        Set-Content -LiteralPath (Join-Path $fixture.FullName $app) -Value 'present'
+    }
+    $env:Path = "$($fixture.FullName);$originalPath"
+    $installRoot = Join-Path $env:LOCALAPPDATA 'Programs\Karibako'
+    $userPath = '%USERPROFILE%\bin;C:\other\windows-amd64-aaaaaaaaaaaaaaaa'
+    # Only the user's registry and environment broadcast are substituted.
+    function Set-KaribakoUserEnvironment($Root, $Bin, $Qemu) {
+        $script:userPath = Get-KaribakoPath $script:userPath $Root $Bin
+    }
+    $package = New-Item -Type Directory -Path (Join-Path $fixture.FullName 'package')
+    $assets = New-Item -Type Directory -Path (Join-Path $fixture.FullName 'assets')
+    $archiveName = 'karibako-windows-amd64.zip'
+    $archive = Join-Path $assets.FullName $archiveName
+    Set-Content -LiteralPath (Join-Path $package.FullName 'install.ps1') -Value @'
+param($InstallRoot)
+$id = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'id')
+$dir = [IO.Directory]::CreateDirectory((Join-Path $InstallRoot "windows-amd64-$id"))
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'karibako.cmd') -Destination $dir.FullName -Force
+Join-Path $dir.FullName 'karibako.cmd'
+'@
+    Set-Content -LiteralPath (Join-Path $package.FullName 'karibako.cmd') -Value @'
+@echo off
+if "%*"=="version" (echo v0.1.0-preview.1& exit /b 0)
+if "%*"=="doctor --json" (echo {"whpx":true,"problems":[]}& exit /b 0)
+if "%*"=="image pull" (echo pulled>"%LOCALAPPDATA%\image-pulled"& exit /b 0)
+if not "%*"=="doctor --boot-test" exit /b 47
+if not exist "%LOCALAPPDATA%\image-pulled" exit /b 49
+if exist "%LOCALAPPDATA%\boot-fails" exit /b 48
+echo passed>"%LOCALAPPDATA%\guest-booted"
+exit /b 0
+'@
+    function Write-Release([string]$Id) {
+        Set-Content -LiteralPath (Join-Path $package.FullName 'id') -Value $Id
+        Compress-Archive -Path (Join-Path $package.FullName '*') -DestinationPath $archive -Force
+        Set-Content -LiteralPath "$archive.sha256" -Value "$((Get-FileHash -LiteralPath $archive).Hash)  $archiveName"
+    }
+    function Expect-SetupError([string]$Pattern) {
+        try { Install-Karibako -AssetDirectory $assets.FullName }
+        catch { if ($_.Exception.Message -notmatch $Pattern) { throw }; return }
+        throw "Setup should have failed ($Pattern)."
+    }
+
+    $a = 'aaaaaaaaaaaaaaaa'
+    $b = 'bbbbbbbbbbbbbbbb'
+    Write-Release $a
+    Set-Content -LiteralPath "$archive.sha256" -Value "$(('0' * 64))  $archiveName"
+    Expect-SetupError 'SHA-256'
+    Set-Content -LiteralPath "$archive.sha256" -Value "$((Get-FileHash -LiteralPath $archive).Hash)  different.zip"
+    Expect-SetupError 'SHA-256'
+    if (Test-Path -LiteralPath $installRoot) { throw 'Unverified code ran.' }
+    Write-Release $a
+    Install-Karibako -AssetDirectory $assets.FullName
+    $first = Join-Path $installRoot "windows-amd64-$a"
+    $other = '%USERPROFILE%\bin;C:\other\windows-amd64-aaaaaaaaaaaaaaaa'
+    if ($userPath -cne "$first;$other" -or !(Test-Path (Join-Path $env:LOCALAPPDATA 'guest-booted'))) {
+        throw 'Verified installation failed to activate after the boot test.'
+    }
+    $script:userPath = "%LOCALAPPDATA%\Programs\Karibako\windows-amd64-$a;$other"
+    $previousPath = $env:Path
+    Write-Release $b
+    Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'boot-fails') -Value '1'
+    Expect-SetupError 'boot-test'
+    if ($env:Path -cne $previousPath -or $userPath -notlike "*$a;$other" -or
+        (Get-Command karibako.cmd -CommandType Application | Select-Object -First 1).Source -ne (Join-Path $first 'karibako.cmd')) {
+        throw 'Failed upgrade displaced the previous CLI.'
+    }
+    [IO.File]::Delete((Join-Path $env:LOCALAPPDATA 'boot-fails'))
+    Install-Karibako -AssetDirectory $assets.FullName
+    Install-Karibako -AssetDirectory $assets.FullName
+    $second = Join-Path $installRoot "windows-amd64-$b"
+    if ($userPath -cne "$second;$other" -or ($env:Path -split ';') -contains $first -or
+        @($env:Path -split ';' | Where-Object { $_ -eq $second }).Count -ne 1 -or
+        !(Test-Path -LiteralPath (Join-Path $first 'karibako.cmd'))) {
+        throw 'Upgrade or repeat installation damaged PATH or the previous release.'
+    }
+    Write-Host 'Windows bootstrap checks passed.'
+} finally {
+    $env:Path = $originalPath
+    $env:LOCALAPPDATA = $originalLocal
+    $env:KARIBAKO_QEMU_DIR = $originalQemu
+    if ($fixture.Parent.FullName -eq $tempRoot -and $fixture.Name -match '^karibako-bootstrap-test-[a-f0-9-]{36}$') {
+        Remove-Item -LiteralPath $fixture.FullName -Recurse -Force
+    }
+}

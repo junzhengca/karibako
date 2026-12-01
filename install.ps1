@@ -1,0 +1,159 @@
+# Install the pinned Windows x64 release from GitHub or a local pair of assets.
+[CmdletBinding()]
+param([string]$AssetDirectory)
+
+function Get-KaribakoPath([string]$Path, [string]$Root, [string]$Bin) {
+    $owned = '^' + [regex]::Escape($Root.TrimEnd('\')) + '\\windows-amd64-[a-f0-9]{16}$'
+    $entries = @($Bin)
+    if ($Path) {
+        foreach ($entry in $Path.Split(';')) {
+            $expanded = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"')).TrimEnd('\')
+            if ($expanded -notmatch $owned) { $entries += $entry }
+        }
+    }
+    $entries -join ';'
+}
+
+function Set-KaribakoUserEnvironment([string]$Root, [string]$Bin, [string]$Qemu, [string[]]$ToolDirs) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try {
+        $raw = $key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $newPath = Get-KaribakoPath $raw $Root $Bin
+        $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+        foreach ($dir in $ToolDirs) {
+            if (([Environment]::ExpandEnvironmentVariables("$machine;$newPath") -split ';') -notcontains $dir) {
+                $newPath += ";$dir"
+            }
+        }
+        if ($newPath -cne $raw) {
+            $kind = if ($key.GetValueNames() -contains 'Path') { $key.GetValueKind('Path') } else { 'ExpandString' }
+            $key.SetValue('Path', $newPath, $kind)
+        }
+        # The User setter also broadcasts the changes to Explorer for new terminals.
+        [Environment]::SetEnvironmentVariable('KARIBAKO_QEMU_DIR', $Qemu, 'User')
+    } finally { $key.Dispose() }
+}
+
+function Find-Application([string]$Name, [string[]]$Locations) {
+    $app = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($app) { return $app.Source }
+    foreach ($location in $Locations) {
+        if (Test-Path -LiteralPath $location -PathType Leaf) { return $location }
+    }
+}
+
+function Install-WinGetTool([string]$Name, [string]$Id, [string[]]$Locations) {
+    $app = Find-Application $Name $Locations
+    if (!$app) {
+        $winget = Find-Application 'winget.exe'
+        if (!$winget) { throw "Install Microsoft's App Installer for WinGet, then rerun setup to install $Id." }
+        Write-Host "Installing $Id with WinGet"
+        & $winget install --id $Id --exact --source winget --accept-source-agreements --accept-package-agreements | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "WinGet could not install $Id (exit $LASTEXITCODE)." }
+        $app = Find-Application $Name $Locations
+        if (!$app) { throw "$Name could not be found after installing $Id. Reopen PowerShell and rerun setup." }
+    }
+    $app
+}
+
+function Install-WindowsComponent([string]$Name, [string[]]$Options) {
+    Write-Host "Enabling $Name. Windows may request administrator approval."
+    $dism = Join-Path ([Environment]::SystemDirectory) 'dism.exe'
+    $process = Start-Process -FilePath $dism -ArgumentList (@('/Online', '/NoRestart') + $Options) -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+    if ($process.ExitCode -eq 3010) { throw "Restart Windows, then rerun this installer to finish enabling $Name." }
+    if ($process.ExitCode -ne 0) { throw "Windows could not enable $Name (DISM exit $($process.ExitCode)). See %WINDIR%\Logs\DISM\dism.log." }
+}
+
+function Install-Karibako([string]$AssetDirectory) {
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or $env:PROCESSOR_ARCHITEW6432) {
+        throw 'Run this installer in x64 PowerShell on Windows 11 x64.'
+    }
+    $tag = 'v0.1.0-preview.1'
+    $base = "https://github.com/junzhengca/karibako/releases/download/$tag"
+    $name = 'karibako-windows-amd64.zip'
+    $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+    $stage = New-Item -ItemType Directory -Path (Join-Path $tempRoot ('karibako-release-' + [guid]::NewGuid()))
+    $oldQemu = $env:KARIBAKO_QEMU_DIR
+    $oldPath = $env:Path
+    $activated = $false
+    try {
+        foreach ($file in $name, "$name.sha256") {
+            $dest = Join-Path $stage.FullName $file
+            if ($AssetDirectory) {
+                Copy-Item -LiteralPath (Join-Path $AssetDirectory $file) -Destination $dest
+            } else {
+                Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -Uri "$base/$file" -OutFile $dest
+            }
+        }
+        $archive = Join-Path $stage.FullName $name
+        $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+        $sidecar = (Get-Content -Raw -LiteralPath "$archive.sha256").TrimEnd([char[]]"`r`n")
+        if ($sidecar -ne "$hash  $name") { throw "Release SHA-256 mismatch for $name." }
+        $bundle = Join-Path $stage.FullName 'bundle'
+        Expand-Archive -LiteralPath $archive -DestinationPath $bundle
+        $root = Join-Path $env:LOCALAPPDATA 'Programs\Karibako'
+        $cli = & (Join-Path $bundle 'install.ps1') -InstallRoot $root
+        $version = & $cli version
+        if ($LASTEXITCODE -ne 0 -or $version -cne $tag) { throw "Expected Karibako $tag, got '$version'." }
+
+        $git = Install-WinGetTool 'git.exe' 'Git.Git' @((Join-Path $env:ProgramFiles 'Git\cmd\git.exe'), (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd\git.exe'))
+        $sshLocation = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh.exe'
+        $ssh = Find-Application 'ssh.exe' $sshLocation
+        if (!$ssh) {
+            Install-WindowsComponent 'OpenSSH Client' @('/Add-Capability', '/CapabilityName:OpenSSH.Client~~~~0.0.1.0')
+            $ssh = Find-Application 'ssh.exe' $sshLocation
+            if (!$ssh) { throw 'OpenSSH Client is unavailable after setup. Restart Windows and rerun this installer.' }
+        }
+        $toolDirs = @((Split-Path -Parent $git), (Split-Path -Parent $ssh)) | Select-Object -Unique
+        foreach ($dir in $toolDirs) {
+            if (($env:Path -split ';') -notcontains $dir) { $env:Path += ";$dir" }
+        }
+
+        $systemQemu = Find-Application 'qemu-system-x86_64.exe' (Join-Path $env:ProgramFiles 'qemu\qemu-system-x86_64.exe')
+        $candidates = @($env:KARIBAKO_QEMU_DIR)
+        if ($systemQemu) { $candidates += Split-Path -Parent $systemQemu }
+        $qemu = $null
+        foreach ($dir in $candidates) {
+            if ($dir -and (Test-Path -LiteralPath (Join-Path $dir 'qemu-system-x86_64.exe') -PathType Leaf) -and
+                (Test-Path -LiteralPath (Join-Path $dir 'qemu-img.exe') -PathType Leaf)) {
+                $qemu = (Get-Item -LiteralPath $dir).FullName
+                break
+            }
+        }
+        if (!$qemu) {
+            $sevenZip = Install-WinGetTool '7z.exe' '7zip.7zip' (Join-Path $env:ProgramFiles '7-Zip\7z.exe')
+            $qemu = & (Join-Path $bundle 'install-qemu.ps1') -SevenZip $sevenZip
+        }
+        $env:KARIBAKO_QEMU_DIR = $qemu
+        $diagnostic = & $cli doctor --json | Out-String | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0) {
+            if (!($diagnostic.problems -like 'WHPX partition unavailable:*')) { throw "Karibako doctor failed: $($diagnostic.problems -join '; ')" }
+            $feature = Get-CimInstance Win32_OptionalFeature -Filter "Name = 'HypervisorPlatform'"
+            if ($feature.InstallState -eq 1) { throw "Check firmware virtualization and restart Windows. $($diagnostic.problems -join '; ')" }
+            Install-WindowsComponent 'Windows Hypervisor Platform' @('/Enable-Feature', '/FeatureName:HypervisorPlatform', '/All')
+        }
+        & $cli image pull | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Karibako image pull failed (exit $LASTEXITCODE)." }
+        & $cli doctor --boot-test | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Karibako doctor --boot-test failed (exit $LASTEXITCODE)." }
+        $bin = Split-Path -Parent $cli
+        Set-KaribakoUserEnvironment $root $bin $qemu $toolDirs
+        $env:Path = Get-KaribakoPath $env:Path $root $bin
+        $activated = $true
+        Write-Host "Karibako $tag is ready. Run karibako doctor to check this installation."
+    } finally {
+        if (!$activated) {
+            $env:KARIBAKO_QEMU_DIR = $oldQemu
+            $env:Path = $oldPath
+        }
+        if ($stage.Parent.FullName -eq $tempRoot -and $stage.Name -match '^karibako-release-[a-f0-9-]{36}$' -and
+            !(($stage.Attributes) -band [IO.FileAttributes]::ReparsePoint)) {
+            Remove-Item -LiteralPath $stage.FullName -Recurse -Force
+        }
+    }
+}
+
+if ($MyInvocation.InvocationName -ne '.') { Install-Karibako -AssetDirectory $AssetDirectory }

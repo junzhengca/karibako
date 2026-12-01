@@ -1,5 +1,13 @@
 name: Linux build
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to embed in the release bundle (for example v0.1.0-preview.1)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -8,6 +16,8 @@ jobs:
   linux-x64:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      BUILD_VERSION: ${{ inputs.version || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,5 +32,21 @@ jobs:
           go mod verify
       - name: Build and run the bundled Linux CLI
         run: |
-          sh scripts/build-linux.sh
-          build/linux-amd64/karibako version
+          sh scripts/build-linux.sh --version "$BUILD_VERSION"
+          cd build/linux-amd64
+          archive=karibako-linux-amd64.tar.gz
+          sha256sum -c "$archive.sha256"
+          diff -u <(printf '%s\n' THIRD-PARTY.txt apks.sha256 guestbridge karibako) <(tar -tzf "$archive")
+          unpacked=$(mktemp -d)
+          tar -xzf "$archive" -C "$unpacked"
+          test -s "$unpacked/THIRD-PARTY.txt"
+          test -x "$unpacked/guestbridge"
+          cmp "$unpacked/apks.sha256" ../../internal/seed/apks.sha256
+          test "$("$unpacked/karibako" version)" = "$BUILD_VERSION"
+      - name: Upload checked Linux release bundle
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: karibako-linux-amd64
+          path: build/linux-amd64/karibako-linux-amd64.tar.gz*
+          if-no-files-found: error

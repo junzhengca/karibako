@@ -1,6 +1,14 @@
 name: Windows build and install
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to embed in the release bundle (for example v0.1.0-preview.1)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -9,6 +17,8 @@ jobs:
   windows-x64:
     runs-on: windows-2025
     timeout-minutes: 20
+    env:
+      BUILD_VERSION: ${{ inputs.version || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -19,10 +29,18 @@ jobs:
       - name: Test Windows packages
         run: go test -mod=readonly -count=1 ./...
       - name: Build host, guest and ZIP
-        run: .\scripts\build.ps1 -Version $env:GITHUB_SHA
+        run: .\scripts\build.ps1 -Version $env:BUILD_VERSION
       - name: Test per-user installation, upgrade and bundled CLI
         shell: powershell
         run: |
           .\scripts\test-setup.ps1
+          .\scripts\test-bootstrap.ps1
           $env:KARIBAKO_TEST_APKS = (Resolve-Path .\build\apks).Path
-          .\scripts\test-setup.ps1 -ReleaseZip .\build\karibako-windows-amd64.zip -ExpectedVersion $env:GITHUB_SHA
+          .\scripts\test-setup.ps1 -ReleaseZip .\build\karibako-windows-amd64.zip -ExpectedVersion $env:BUILD_VERSION
+      - name: Upload checked Windows release bundle
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: karibako-windows-amd64
+          path: build/karibako-windows-amd64.zip*
+          if-no-files-found: error

@@ -1,6 +1,8 @@
 # Windows x64 setup
 
-Karibako runs a Linux x86-64 VM through QEMU on Windows 11 x64. Use a Windows PowerShell 5.1 or PowerShell 7 session under your regular Windows account. Install Git for Windows and check that `git --version` succeeds. [Git for Windows](https://gitforwindows.org/)
+For a first installation or an upgrade, run the [Windows bootstrap in the README](https://github.com/junzhengca/karibako#install-or-upgrade) under your regular Windows account. It installs the release and missing host tools, configures the user PATH, pulls the guest image, and checks a real boot. If enabling Windows Hypervisor Platform requires a restart, rerun the bootstrap afterward.
+
+The instructions below cover manual installation, offline machines, and development builds. For manual installation, use Windows PowerShell 5.1 or PowerShell 7 and install Git for Windows. [Git for Windows](https://gitforwindows.org/)
 
 ## Enable hardware virtualization
 

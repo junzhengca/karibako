@@ -2,13 +2,22 @@
 set -eu
 
 offline=false
-if [ "${1:-}" = --offline ]; then
-    offline=true
-    export GOPROXY=off GOTOOLCHAIN=local
-    shift
-fi
+version=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --offline) offline=true; export GOPROXY=off GOTOOLCHAIN=local; shift ;;
+        --version)
+            version=${2:-}
+            case "$version" in
+                ''|[!A-Za-z0-9]*|*[!A-Za-z0-9+._-]*) echo 'invalid release version' >&2; exit 2 ;;
+            esac
+            [ "${#version}" -le 80 ] || { echo 'invalid release version' >&2; exit 2; }
+            shift 2 ;;
+        *) break ;;
+    esac
+done
 if [ "$#" -gt 1 ]; then
-    echo "usage: sh scripts/build-linux.sh [--offline] [APK_DIRECTORY]" >&2
+    echo "usage: sh scripts/build-linux.sh [--offline] [--version VERSION] [APK_DIRECTORY]" >&2
     exit 2
 fi
 source_dir=
@@ -44,7 +53,14 @@ done < "$stage/apks.sha256"
 (cd "$stage/apks" && sha256sum -c ../apks.sha256)
 
 export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0
-go build -mod=readonly -trimpath -buildvcs=false -o "$stage/" ./cmd/karibako ./cmd/guestbridge
+go build -mod=readonly -trimpath -buildvcs=false -ldflags "-X main.version=${version:-dev}" -o "$stage/" ./cmd/karibako ./cmd/guestbridge
+if [ -n "$version" ]; then
+    archive=karibako-linux-amd64.tar.gz
+    python3 scripts/package-linux.py "$stage" "$archive"
+    (cd "$stage" && sha256sum "$archive" > "$archive.sha256")
+    mv "$stage/$archive" "$stage/$archive.sha256" "$out/"
+    echo "Built $out/$archive"
+fi
 mv "$stage"/apks/*.apk "$out/apks/"
 mv "$stage/karibako" "$stage/guestbridge" "$out/"
 echo "Built $out/karibako"

@@ -1,0 +1,23 @@
+# Releasing Karibako
+
+A release consists of a tagged source revision, matching Windows and Linux bundles, and the install scripts that select those bundles. Normal users install and upgrade using the commands in the [README](../README.md#install-or-upgrade).
+
+## Prepare the candidate
+
+1. Choose the new version. Update the release version used by both top-level installers together. The stable README URLs serve installers from `main`. Each installer must select an explicit release tag so a GitHub prerelease can be installed and its downloads cannot move independently.
+2. Compare the candidate with the previous release. Check instance records, overlay backing paths, guest seeds and bridge protocol, SSH identities, host grants, pack metadata, exported artifacts and staging refs. Record whether an upgrade requires a migration, a reboot, or downtime. The first preview reads existing development installations without a state conversion.
+3. If a format changes incompatibly, implement and test its migration in the CLI. Detect the prior format, including unversioned data. Use the existing store locks, write the replacement atomically and advance the format version only after its data is durable. Retrying must resume safely. Reject a newer unsupported format before modifying it. Keep recoverable originals for changes that prevent the old CLI from reading the result.
+4. Invoke required migrations from both install paths as the user who owns the state. Protect live guests and shared backing images. If a migration needs a stopped guest, name that guest and the action required, preserve the current installation, and resume on rerun. Include restore instructions in the release notes whenever selecting the old binary alone will not restore compatibility.
+
+## Build and test
+
+1. Run the Linux and Windows build workflows on the same candidate revision with the intended release version. The two archives are `karibako-linux-amd64.tar.gz` and `karibako-windows-amd64.zip`. Each has a matching `.sha256` file. Confirm that the installed CLI on each host reports the chosen version.
+2. Test the public bootstrap on a clean installation and on an existing one, including a nondefault data directory. Install the candidate, run it again, and try a corrupted update. Verify that PATH resolves the selected version, a failed update leaves the previous CLI accessible, and unrelated PATH entries and configuration survive.
+3. Run `python scripts/test-upgrade.py OLD_CLI NEW_CLI VERIFIED_BASE` on the host. It creates real work with the older CLI, reconnects to its live supervisor with the candidate, restarts the disk, exports a commit and artifact, and checks guarded destruction. To test activation at the same time, append the installer command and its arguments after the base path. The test passes a private `KARIBAKO_HOME` to that command. For the first release, use the previously qualified development build as the baseline.
+4. Run the full CLI lifecycle on each host being qualified. Record hardware results separately from hosted build and installer checks. A host policy that rejects the candidate is a release limitation to document.
+
+## Publish
+
+Upload both archives and both checksum files to a draft at the tested revision. Compare the uploaded bytes with the tested artifacts, then publish the release. Mark preview versions as prereleases. Coordinate updating the README entry points on `main` with asset availability so new installs and upgrades resolve. Release notes list exact supported hosts, verification results and any migration steps or limitations.
+
+Keep published tags and assets immutable. Correct a broken release by publishing a new version. Leave older release assets available for recovery and keep previous per-version installations while running supervisors may need them.

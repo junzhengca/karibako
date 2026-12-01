@@ -1,5 +1,7 @@
 # WSL2 KVM setup
 
+For a first installation or an upgrade, run the [Linux bootstrap in the README](../README.md#install-or-upgrade) inside Alpine. It installs the prebuilt CLI and system dependencies, sets up KVM, and validates a boot as your regular user. The steps below cover host diagnostics, offline source builds and reproducing the full lifecycle tests.
+
 Use a Windows 11 x64 host with hardware virtualization enabled and an x86-64 WSL2 distribution. In PowerShell, run `wsl --list --verbose` and check that the distribution shows version 2. WSL2 must expose nested virtualization. If it has been disabled, set `nestedVirtualization=true` under `[wsl2]` in `%UserProfile%\.wslconfig`. Apply global WSL changes after saving work in all distributions and stopping WSL. [WSL commands](https://learn.microsoft.com/en-us/windows/wsl/basic-commands) · [WSL configuration](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)
 
 ## Give your account KVM access
