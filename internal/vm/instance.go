@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -160,8 +161,38 @@ func (s Store) client(sp Spec, timeout time.Duration) (*ssh.Client, error) {
 	conn.SetDeadline(time.Time{})
 	return ssh.NewClient(c, ch, r), nil
 }
+
+var errIntelHVFTimerPanic = errors.New("guest panicked while initializing the IO-APIC timer under Intel HVF")
+
+func hasIntelHVFTimerPanic(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	return err == nil && bytes.Contains(data, []byte("Kernel panic - not syncing: IO-APIC + timer doesn't work!"))
+}
+
 func (s Store) Start(ctx context.Context, sp Spec) error {
+	for attempt := 1; ; attempt++ {
+		err := s.startOnce(ctx, sp)
+		if !errors.Is(err, errIntelHVFTimerPanic) {
+			return err
+		}
+		// This panic occurs before Linux mounts the guest disk.
+		if stopErr := s.Stop(ctx, sp, true); stopErr != nil {
+			return errors.Join(err, stopErr)
+		}
+		if attempt == 4 || ctx.Err() != nil {
+			return err
+		}
+	}
+}
+
+func (s Store) startOnce(ctx context.Context, sp Spec) error {
 	dir, _ := s.Dir(sp.Name)
+	console := filepath.Join(dir, "console.log")
 	var exited <-chan error
 	var log *os.File
 	var logOffset int64
@@ -204,6 +235,10 @@ func (s Store) Start(ctx context.Context, sp Spec) error {
 			client.Close()
 			return nil
 		}
+		if exited != nil && Accelerator == "hvf" && GuestArch == "amd64" && s.Running(sp) && hasIntelHVFTimerPanic(console) {
+			fmt.Fprintln(log, errIntelHVFTimerPanic)
+			return fmt.Errorf("boot %s: %w; see %s", sp.Name, errIntelHVFTimerPanic, console)
+		}
 		last = err
 		select {
 		case err := <-exited:
@@ -213,7 +248,7 @@ func (s Store) Start(ctx context.Context, sp Spec) error {
 			}
 			return fmt.Errorf("supervisor for %s exited (%v); see %s", sp.Name, err, log.Name())
 		case <-ctx.Done():
-			return fmt.Errorf("boot %s: %w (%v); see %s", sp.Name, ctx.Err(), last, filepath.Join(dir, "console.log"))
+			return fmt.Errorf("boot %s: %w (%v); see %s", sp.Name, ctx.Err(), last, console)
 		case <-time.After(350 * time.Millisecond):
 		}
 	}

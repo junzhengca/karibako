@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +17,28 @@ import (
 	"github.com/hashicorp/yamux"
 	"github.com/junzhengca/karibako/internal/project"
 )
+
+func TestDetectIntelHVFTimerPanic(t *testing.T) {
+	console := filepath.Join(t.TempDir(), "console.log")
+	if hasIntelHVFTimerPanic(console) {
+		t.Fatal("missing log reported an Intel HVF panic")
+	}
+	for _, tc := range []struct {
+		line string
+		want bool
+	}{
+		{"[    0.016000] Kernel panic - not syncing: IO-APIC + timer doesn't work!  Boot with apic=debug", true},
+		{"[    0.016000] Kernel panic - not syncing: VFS: Unable to mount root fs", false},
+		{"[    0.011000] ..MP-BIOS bug: 8254 timer not connected to IO-APIC", false},
+	} {
+		if err := os.WriteFile(console, []byte(tc.line), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := hasIntelHVFTimerPanic(console); got != tc.want {
+			t.Errorf("hasIntelHVFTimerPanic(%q) = %v, want %v", tc.line, got, tc.want)
+		}
+	}
+}
 
 func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
 	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "/fw/code.fd", "")

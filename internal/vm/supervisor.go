@@ -27,9 +27,6 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string) []string {
 	machine := "q35"
 	if GuestArch == "arm64" {
 		machine = "virt,highmem=on"
-	} else if Accelerator == "hvf" {
-		// Use the legacy timer on Intel HVF to avoid early IO-APIC timer panics.
-		machine = "q35,hpet=off"
 	}
 	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", machine, "-accel", Accelerator,
 		"-smp", strconv.Itoa(sp.CPUs), "-m", strconv.Itoa(sp.MemoryMiB), "-display", "none", "-nic", "none", "-no-reboot",
@@ -169,6 +166,12 @@ func (s Store) Supervise(name string) error {
 	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode, windowsBase)...)
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
+	if Accelerator == "hvf" && GuestArch == "amd64" {
+		// Publish readiness only after discarding any panic from a previous boot.
+		if err = os.Remove(filepath.Join(dir, "console.log")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return err
