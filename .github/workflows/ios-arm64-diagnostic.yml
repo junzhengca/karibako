@@ -20,6 +20,14 @@ jobs:
       - name: Build Karibako and arrange software acceleration for the test guests
         run: |
           brew install qemu
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("internal/vm/doctor_darwin.go")
+          source = path.read_text()
+          source = source.replace('\t"errors"\n', '').replace('\n\t"golang.org/x/sys/unix"\n', '')
+          source = source.replace('"hvf"', '"tcg"').split('func probeHypervisor()')[0]
+          path.write_text(source + "func probeHypervisor() error { return nil }\n")
+          PY
           sh scripts/build-macos.sh --arch arm64
           qemu_dir="$RUNNER_TEMP/ios-qemu"
           mkdir "$qemu_dir"
@@ -29,8 +37,9 @@ jobs:
           import os
           import sys
           args = list(sys.argv[1:])
-          if "-accel" in args:
+          if "-accel" in args and args[args.index("-accel") + 1] != "help":
               args[args.index("-accel") + 1] = "tcg,thread=multi"
+              args.extend(["-cpu", "max"])
           if "-cpu" in args:
               args[args.index("-cpu") + 1] = "max"
           binary = "/opt/homebrew/bin/qemu-system-aarch64"
