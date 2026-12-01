@@ -82,7 +82,7 @@ func TestWindowsCommandEncodesLiteralArguments(t *testing.T) {
 }
 
 func TestStoreReadLegacyCompatibilityAndGuestOSPolicy(t *testing.T) {
-	home := t.TempDir()
+	home := filepath.Join(t.TempDir(), "state")
 	t.Setenv("KARIBAKO_HOME", home)
 	store, err := Open()
 	if err != nil {
