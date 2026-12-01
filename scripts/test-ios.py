@@ -1,0 +1,110 @@
+"""Run the iOS workflow through two real macOS-hosted Karibako guests."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+def smoke(cli, evidence):
+    cli = cli.resolve(strict=True)
+    fixture = Path(tempfile.mkdtemp(prefix="karibako-ios-")).resolve()
+    source = Path(__file__).resolve().parent / "ios-test"
+    home, repo = fixture / "state", fixture / "checkout"
+    home.mkdir(mode=0o700)
+    shutil.copytree(source, repo)
+    evidence.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, KARIBAKO_HOME=str(home))
+    names = ("ios-one", "ios-two")
+
+    def run(*args, timeout=720, check=True):
+        result = subprocess.run(args, cwd=repo, env=env, capture_output=True,
+                                encoding="utf-8", errors="replace", timeout=timeout)
+        if check and result.returncode:
+            raise RuntimeError(f"{args}: {result.returncode}\n{result.stdout[-12000:]}\n{result.stderr[-12000:]}")
+        return result.stdout.strip()
+
+    def kb(*args):
+        return run(cli, *args)
+
+    def devices():
+        result = json.loads(run("xcrun", "simctl", "list", "devices", "--json"))
+        return {device["udid"]: device for entries in result["devices"].values() for device in entries}
+
+    request = '''name = "ios"
+kind = "ios-simulator"
+port = 9580
+runtime = "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
+device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
+'''
+    (home / "config.toml").write_text(f'[[grants]]\nrepo = {json.dumps(str(repo))}\n' + request)
+    (repo / "karibako.toml").write_text(
+        "[resources]\nmemory_mib = 768\nvcpus = 1\ndisk_gib = 4\n[[services]]\n" + request)
+    run("git", "init", "-q")
+    run("git", "add", ".")
+    run("git", "-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "iOS fixture")
+    kb("image", "pull")
+
+    def create(name):
+        kb("create", name, "--offline", "--repo", repo)
+        assert kb("exec", name, "--", "uname", "-s") == "Linux"
+        return kb("exec", name, "--", "wget", "-qO-", "http://127.0.0.1:9580/device")
+
+    def test(name):
+        kb("exec", name, "--", "sh", "-ec", '''
+            cd /workspace
+            sed -i "s/KARIBAKO_SIMULATOR_MARKER/$1/g" Sources/SimulatorProbe/Probe.swift
+            tar -czf /tmp/ios-input.tar.gz Package.swift Sources Tests
+            mkdir -p /artifacts/ios
+            wget -qO /tmp/ios-output.tar.gz --post-file=/tmp/ios-input.tar.gz \
+                http://127.0.0.1:9580/test/SimulatorProbe
+            tar -xzf /tmp/ios-output.tar.gz -C /artifacts/ios
+            git restore Sources/SimulatorProbe/Probe.swift
+        ''', "ios-test", name)
+        export = Path(kb("export", name, "--artifacts"))
+        artifacts, = export.glob("*/artifacts/ios")
+        output = evidence / name
+        shutil.copytree(artifacts, output)
+        build_log = (output / "xcodebuild.log").read_text(errors="replace")
+        assert (output / "xcodebuild.status").read_text().strip() == "0", build_log[-16000:]
+        assert f"Simulator marker: {name}" in build_log, build_log[-8000:]
+        other, = set(names) - {name}
+        assert f"Simulator marker: {other}" not in build_log
+        assert (output / "screen.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        assert (output / "simulator.log").stat().st_size > 0
+        summary = json.loads(run("xcrun", "xcresulttool", "get", "test-results", "summary",
+                                 "--path", output / "tests.xcresult"))
+        assert summary["passedTests"] == 1 and summary["failedTests"] == 0, summary
+        (output / "summary.json").write_text(json.dumps(summary, indent=2))
+        print(f"{name}: one XCTest passed and artifacts exported", flush=True)
+
+    before = set(devices())
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            ids = list(pool.map(create, names))
+            assert len(set(ids)) == 2 and not set(ids) & before, ids
+            assert set(ids) <= set(devices()), ids
+            print(f"Allocated two independent iOS Simulator devices: {ids}", flush=True)
+            list(pool.map(test, names))
+        kb("destroy", names[0])
+        assert ids[0] not in devices() and ids[1] in devices(), ids
+        kb("destroy", names[1])
+        assert not set(ids) & set(devices()) and json.loads(kb("list", "--json")) == [], ids
+    finally:
+        for name in names:
+            instance = home / "instances" / name
+            if instance.exists():
+                print(run(cli, "logs", name, check=False)[-16000:], flush=True)
+                run(cli, "destroy", name, "--discard", check=False)
+    print("PASS: two Linux guests, concurrent iOS tests, separate state, exports and simulator deletion")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("karibako", type=Path)
+    parser.add_argument("evidence", type=Path)
+    args = parser.parse_args()
+    smoke(args.karibako, args.evidence)

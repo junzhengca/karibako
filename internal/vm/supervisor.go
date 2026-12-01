@@ -198,6 +198,14 @@ func (s Store) Supervise(name string) error {
 			defer emulator.stop()
 			grant.OpenDevice = emulator.connect
 		}
+		if service.Kind == project.IOSSimulator {
+			session, cleanup, err := startIOS(dir, service, sp.ID)
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+			grant.OpenDevice = session.Open
+		}
 		grants[service.Name] = grant
 	}
 	var writer sync.Mutex

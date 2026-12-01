@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/ios"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/vm"
 	"github.com/junzhengca/karibako/internal/workspace"
@@ -282,6 +283,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		return vm.GuardVMM(pid, argv)
+	}
+	if op == "_ios-worker" {
+		return ios.Worker(ctx, a, ios.Pipes{Reader: in, Writer: out}, errout)
 	}
 	s, err := vm.Open()
 	if err != nil {

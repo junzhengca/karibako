@@ -1,0 +1,57 @@
+name: iOS Simulator lifecycle
+on:
+  push:
+    paths: &ios-paths
+      - '.github/workflows/ios.yml'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'scripts/ios-test/**'
+      - 'scripts/test-ios.py'
+      - 'scripts/build-macos.sh'
+      - 'go.*'
+  pull_request:
+    paths: *ios-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-hvf:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - name: Check HVF, Xcode and iOS runtime
+        run: |
+          test "$(sysctl -n kern.hv_support)" = 1
+          xcodebuild -version
+          xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          assert any(r["isAvailable"] and r["identifier"] == "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
+                     for r in json.load(sys.stdin)["runtimes"])
+          '
+      - name: Build Karibako and install QEMU
+        run: |
+          brew install qemu
+          sh scripts/build-macos.sh --arch amd64
+      - name: Run two real sandbox builds on iOS Simulator
+        run: python3 scripts/test-ios.py build/darwin-amd64/karibako "$RUNNER_TEMP/ios-results"
+      - name: Upload exported XCTest results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: karibako-ios-results
+          path: ${{ runner.temp }}/ios-results
+          if-no-files-found: error

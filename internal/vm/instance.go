@@ -368,6 +368,10 @@ func (s Store) Remove(sp Spec) error {
 	if err != nil {
 		return err
 	}
+	if err := cleanIOS(dir, stored); err != nil {
+		lock.Close()
+		return err
+	}
 	lock.Close()
 	tomb := filepath.Join(filepath.Dir(dir), ".deleting-"+sp.ID)
 	if err = renameStoppedSandbox(dir, tomb); err != nil {

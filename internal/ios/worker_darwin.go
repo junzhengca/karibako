@@ -1,0 +1,268 @@
+package ios
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/hashicorp/yamux"
+)
+
+var instanceID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var deviceID = regexp.MustCompile(`^[0-9A-Fa-f-]{36}$`)
+var schemeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,95}$`)
+
+func appleCommand(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, command, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != syscall.ESRCH {
+			return err
+		}
+		return os.ErrProcessDone
+	}
+	cmd.WaitDelay = 3 * time.Second
+	return cmd
+}
+
+func simctl(ctx context.Context, args ...string) ([]byte, error) {
+	out, err := appleCommand(ctx, "/usr/bin/xcrun", append([]string{"simctl"}, args...)...).CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("simctl %s: %w: %s", args[0], err, out)
+	}
+	return out, nil
+}
+
+func removeDevices(name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := simctl(ctx, "list", "devices", "--json")
+	if err != nil {
+		return err
+	}
+	var list struct {
+		Devices map[string][]struct {
+			Name  string
+			UDID  string
+			State string
+		}
+	}
+	if err = json.Unmarshal(out, &list); err != nil {
+		return err
+	}
+	for _, devices := range list.Devices {
+		for _, dev := range devices {
+			if dev.Name != name {
+				continue
+			}
+			if dev.State != "Shutdown" {
+				_, _ = simctl(ctx, "shutdown", dev.UDID)
+			}
+			if _, err := simctl(ctx, "delete", dev.UDID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func Worker(ctx context.Context, args []string, pipes Pipes, log io.Writer) (err error) {
+	if len(args) != 4 || !instanceID.MatchString(args[1]) || (args[0] != "serve" && args[0] != "clean") {
+		return errors.New("invalid iOS worker arguments")
+	}
+	name := "karibako-" + args[1]
+	if err := removeDevices(name); err != nil || args[0] == "clean" {
+		return err
+	}
+	defer func() { err = errors.Join(err, removeDevices(name)) }()
+	setup, cancel := context.WithTimeout(ctx, 45*time.Second)
+	out, err := simctl(setup, "create", name, args[3], args[2])
+	cancel()
+	if err != nil {
+		return err
+	}
+	id := strings.TrimSpace(string(out))
+	if !deviceID.MatchString(id) {
+		return fmt.Errorf("invalid device ID from simctl: %q", id)
+	}
+	fmt.Fprintf(log, "Karibako iOS Simulator: %s\n", id)
+	mux, err := yamux.Server(pipes, MuxConfig(log))
+	if err != nil {
+		return err
+	}
+	defer mux.Close()
+	ctx, cancel = context.WithCancel(ctx)
+	defer cancel()
+	var active sync.Mutex
+	server := &http.Server{
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      12 * time.Minute,
+		MaxHeaderBytes:    4096,
+	}
+	server.SetKeepAlivesEnabled(false)
+	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/device" {
+			fmt.Fprintln(w, id)
+			return
+		}
+		action, scheme, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		if r.Method != "POST" || (action != "test" && action != "build") || !schemeName.MatchString(scheme) || r.URL.RawQuery != "" {
+			http.NotFound(w, r)
+			return
+		}
+		if !active.TryLock() {
+			http.Error(w, "the simulator already has an active build", http.StatusConflict)
+			return
+		}
+		defer active.Unlock()
+		if ctx.Err() != nil {
+			return
+		}
+		job, release := context.WithTimeout(ctx, 10*time.Minute)
+		defer release()
+		if err := runJob(job, w, r, id, action, scheme, log); err != nil {
+			fmt.Fprintln(log, err)
+			http.Error(w, "iOS job failed; see supervisor logs", http.StatusBadRequest)
+		}
+	})
+	stop := context.AfterFunc(ctx, func() { _ = mux.Close() })
+	defer stop()
+	// Closing the supervisor connection cancels active jobs before device deletion.
+	go func() {
+		<-mux.CloseChan()
+		cancel()
+	}()
+	err = server.Serve(mux)
+	cancel()
+	_ = server.Close()
+	active.Lock()
+	active.Unlock()
+	if errors.Is(err, yamux.ErrSessionShutdown) || errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, action, scheme string, log io.Writer) error {
+	dir, err := os.MkdirTemp("", "karibako-xcode-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	src, artifacts := filepath.Join(dir, "src"), filepath.Join(dir, "artifacts")
+	if err := os.Mkdir(src, 0700); err != nil {
+		return err
+	}
+	if err := os.Mkdir(artifacts, 0700); err != nil {
+		return err
+	}
+	if err := extractWorkspace(src, http.MaxBytesReader(w, r.Body, transferLimit)); err != nil {
+		return fmt.Errorf("unpack iOS workspace: %w", err)
+	}
+	args := []string{"-scheme", scheme, "-destination", "platform=iOS Simulator,id=" + id,
+		"-derivedDataPath", filepath.Join(dir, "derived"), "-resultBundlePath", filepath.Join(artifacts, "tests.xcresult"),
+		"-parallel-testing-enabled", "NO", "-disableAutomaticPackageResolution", "CODE_SIGNING_ALLOWED=NO"}
+	if project := r.Header.Get("X-Karibako-Project"); project != "" {
+		if !fs.ValidPath(project) || strings.ContainsAny(project, "\\:") {
+			return errors.New("Xcode container must be a relative workspace path")
+		}
+		switch filepath.Ext(project) {
+		case ".xcodeproj":
+			args = append(args, "-project", "./"+project)
+		case ".xcworkspace":
+			args = append(args, "-workspace", "./"+project)
+		default:
+			return errors.New("Xcode container must be an .xcworkspace or .xcodeproj")
+		}
+	}
+	if action == "test" {
+		if _, err := simctl(ctx, "bootstatus", id, "-b"); err != nil {
+			return err
+		}
+	}
+	file, err := os.Create(filepath.Join(artifacts, "xcodebuild.log"))
+	if err != nil {
+		return err
+	}
+	cmd := appleCommand(ctx, "/usr/bin/xcodebuild", append(args, action)...)
+	cmd.Dir = src
+	cmd.Stdout, cmd.Stderr = file, file
+	var status int
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			file.Close()
+			return err
+		}
+		status = exit.ExitCode()
+		if status < 0 {
+			status = 1
+		}
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(artifacts, "xcodebuild.status"), fmt.Appendf(nil, "%d\n", status), 0600); err != nil {
+		return err
+	}
+	if action == "test" && ctx.Err() == nil {
+		collectDiagnostics(ctx, artifacts, id, log)
+	}
+	archive, err := os.CreateTemp(dir, "results-*.tar.gz")
+	if err != nil {
+		return err
+	}
+	defer archive.Close()
+	if err := archiveArtifacts(artifacts, archive); err != nil {
+		return err
+	}
+	if _, err := archive.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/gzip")
+	http.ServeContent(w, r, "results.tar.gz", time.Time{}, archive)
+	return nil
+}
+
+func collectDiagnostics(ctx context.Context, dest, id string, log io.Writer) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if _, err := simctl(ctx, "io", id, "screenshot", filepath.Join(dest, "screen.png")); err != nil {
+		fmt.Fprintln(log, err)
+	}
+	out, err := simctl(ctx, "spawn", id, "log", "show", "--last", "2m", "--style", "compact")
+	if err != nil {
+		fmt.Fprintln(log, err)
+	} else if err := os.WriteFile(filepath.Join(dest, "simulator.log"), out, 0600); err != nil {
+		fmt.Fprintln(log, err)
+	}
+	out, err = simctl(ctx, "getenv", id, "SIMULATOR_SHARED_RESOURCES_DIRECTORY")
+	if err != nil {
+		return
+	}
+	data := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(data) || filepath.Base(data) != "data" || !strings.EqualFold(filepath.Base(filepath.Dir(data)), id) {
+		return
+	}
+	for _, name := range []string{"CrashReporter", "DiagnosticReports"} {
+		src := filepath.Join(data, "Library", "Logs", name)
+		if info, err := os.Lstat(src); err == nil && info.IsDir() {
+			if err := os.CopyFS(filepath.Join(dest, "crashes", name), os.DirFS(src)); err != nil {
+				fmt.Fprintln(log, err)
+			}
+		}
+	}
+}
