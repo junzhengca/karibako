@@ -1,6 +1,6 @@
 # Releasing Karibako
 
-A release consists of a tagged source revision, matching Windows and Linux bundles, and the install scripts that select those bundles. Normal users install and upgrade using the commands in the [README](../README.md#install-or-upgrade).
+A release consists of a tagged source revision, matching Windows, Linux, and macOS bundles, and the install scripts that select those bundles. Normal users install and upgrade using the commands in the [README](../README.md#install-or-upgrade).
 
 ## Prepare the candidate
 
@@ -11,13 +11,13 @@ A release consists of a tagged source revision, matching Windows and Linux bundl
 
 ## Build and test
 
-1. Run the Linux and Windows build workflows on the same candidate revision with the intended release version. The two archives are `karibako-linux-amd64.tar.gz` and `karibako-windows-amd64.zip`. Each has a matching `.sha256` file. Confirm that the installed CLI on each host reports the chosen version.
+1. Run the Linux, macOS, and Windows build workflows on the same candidate revision with the intended release version. The release archives are `karibako-linux-amd64.tar.gz`, `karibako-darwin-arm64.tar.gz`, `karibako-darwin-amd64.tar.gz`, and `karibako-windows-amd64.zip`. Each has a matching `.sha256` file. Confirm that the installed CLI on each host reports the chosen version.
 2. Test the public bootstrap on a clean installation and on an existing one, including a nondefault data directory. Install the candidate, run it again, and try a corrupted update. Verify that PATH resolves the selected version, a failed update leaves the previous CLI accessible, and unrelated PATH entries and configuration survive.
 3. Run `python scripts/test-upgrade.py OLD_CLI NEW_CLI VERIFIED_BASE` on the host. It creates real work with the older CLI, reconnects to its live supervisor with the candidate, restarts the disk, exports a commit and artifact, and checks guarded destruction. To test activation at the same time, append the installer command and its arguments after the base path. The test passes a private `KARIBAKO_HOME` to that command. For the first release, use the previously qualified development build as the baseline.
 4. Run the full CLI lifecycle on each host being qualified. Record hardware results separately from hosted build and installer checks. A host policy that rejects the candidate is a release limitation to document.
 
 ## Publish
 
-Upload both archives and both checksum files to a draft at the tested revision. Compare the uploaded bytes with the tested artifacts, then publish the release. Mark preview versions as prereleases. Coordinate updating the README entry points on `main` with asset availability so new installs and upgrades resolve. Release notes list exact supported hosts, verification results and any migration steps or limitations.
+Upload all release archives and checksum files to a draft at the tested revision. Compare the uploaded bytes with the tested artifacts, then publish the release. Mark preview versions as prereleases. Coordinate updating the README entry points on `main` with asset availability so new installs and upgrades resolve. Release notes list exact supported hosts, verification results and any migration steps or limitations.
 
 Keep published tags and assets immutable. Correct a broken release by publishing a new version. Leave older release assets available for recovery and keep previous per-version installations while running supervisors may need them.

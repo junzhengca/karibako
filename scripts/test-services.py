@@ -45,7 +45,7 @@ def smoke(executable, image, go_archive=None):
         home.mkdir(mode=0o700)
         images = home / "images"
         images.mkdir(parents=True)
-        shutil.copyfile(image, images / "nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2")
+        shutil.copyfile(image, images / image.name)
         pack = home / "packs" / "tools" / "1.0"
         pack.mkdir(parents=True)
         helper = b"#!/bin/sh\necho ready\n"

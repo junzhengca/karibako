@@ -1,5 +1,6 @@
 #!/bin/sh
-# Install the Karibako release on Linux x86-64 (Ubuntu, Fedora, or Alpine 3.23).
+# Install the Karibako release on Linux x86-64 (Ubuntu, Fedora, or Alpine 3.23)
+# or macOS (Apple Silicon arm64 or Intel x86_64).
 set -eu
 release=v0.1.0-preview.1
 archive=karibako-linux-amd64.tar.gz
@@ -20,6 +21,164 @@ download() {
     fi
 }
 
+install_macos() {
+    [ "$(id -u)" != 0 ] || die "run this installer as your regular macOS user, not root"
+    if [ -n "$user" ] && [ "$user" != "$(id -un)" ]; then
+        die "--user is only supported on Linux; run as your regular macOS user"
+    fi
+    case "$(uname -m)" in
+        arm64) arch=arm64; apk_arch=aarch64; qemu_bin=qemu-system-aarch64 ;;
+        x86_64) arch=amd64; apk_arch=x86_64; qemu_bin=qemu-system-x86_64 ;;
+        *) die "this installer requires macOS on Apple Silicon (arm64) or Intel (x86_64)" ;;
+    esac
+    archive="karibako-darwin-$arch.tar.gz"
+
+    for dir in /opt/homebrew/bin /usr/local/bin; do
+        case ":$PATH:" in
+            *":$dir:"*) ;;
+            *) if [ -d "$dir" ]; then PATH="$PATH:$dir"; fi ;;
+        esac
+    done
+    export PATH
+
+    lib=${KARIBAKO_INSTALL_ROOT:-$HOME/Library/Application Support/Karibako/releases}
+    case "$lib" in /*) ;; *) lib=$PWD/$lib ;; esac
+    while [ "$lib" != / ] && [ "${lib%/}" != "$lib" ]; do lib=${lib%/}; done
+
+    if [ -n "${KARIBAKO_BIN_DIR:-}" ]; then
+        bin_dir=$KARIBAKO_BIN_DIR
+    elif [ -d /opt/homebrew/bin ] && [ -w /opt/homebrew/bin ]; then
+        bin_dir=/opt/homebrew/bin
+    elif [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
+        bin_dir=/usr/local/bin
+    else
+        bin_dir=$HOME/.local/bin
+    fi
+    case "$bin_dir" in /*) ;; *) bin_dir=$PWD/$bin_dir ;; esac
+    while [ "$bin_dir" != / ] && [ "${bin_dir%/}" != "$bin_dir" ]; do bin_dir=${bin_dir%/}; done
+    cli=$bin_dir/karibako
+
+    state=${KARIBAKO_HOME:-}
+    case "$state" in ''|/*) ;; *) state=$PWD/$state ;; esac
+
+    umask 022
+    [ ! -L "$lib" ] || die "preserving existing symlink $lib"
+    mkdir -p "$lib" "$bin_dir"
+    lockdir=$lib/.install.lock
+    lock_held=false
+    work=
+    candidate=
+    link_dir=
+    cleanup_macos() {
+        if [ -n "$work" ]; then rm -rf "$work"; fi
+        if [ -n "$candidate" ] && [ "$(readlink "$cli" 2>/dev/null || :)" != "$candidate/karibako" ]; then
+            rm -rf "$candidate"
+        fi
+        if [ -n "$link_dir" ]; then rm -rf "$link_dir"; fi
+        if [ "$lock_held" = true ]; then rmdir "$lockdir" 2>/dev/null || :; fi
+    }
+    trap cleanup_macos EXIT
+    trap 'exit 1' HUP INT TERM
+    mkdir "$lockdir" 2>/dev/null || die "another installation is in progress ($lockdir)"
+    lock_held=true
+
+    active=
+    if [ -e "$cli" ] || [ -L "$cli" ]; then
+        target=$(readlink "$cli") || die "$cli already exists and is not managed by this installer"
+        active=$(dirname "$target")
+        [ "$target" = "$active/karibako" ] && [ "$(dirname "$active")" = "$lib" ] &&
+            [ -f "$active/.karibako-release" ] || die "preserving existing symlink $cli -> $target"
+    fi
+
+    have_qemu=false
+    if [ -n "${KARIBAKO_QEMU_DIR:-}" ] && [ -x "$KARIBAKO_QEMU_DIR/$qemu_bin" ] && [ -x "$KARIBAKO_QEMU_DIR/qemu-img" ]; then
+        have_qemu=true
+    elif command -v "$qemu_bin" >/dev/null 2>&1 && command -v qemu-img >/dev/null 2>&1; then
+        have_qemu=true
+    fi
+    if [ "$have_qemu" = false ]; then
+        if command -v brew >/dev/null 2>&1; then
+            brew install qemu
+        else
+            die "$qemu_bin and qemu-img are required; install Homebrew (https://brew.sh) and run: brew install qemu"
+        fi
+    fi
+    command -v git >/dev/null 2>&1 || die "git is required; install Xcode Command Line Tools (xcode-select --install)"
+    command -v ssh >/dev/null 2>&1 || die "ssh is required"
+
+    work=$(mktemp -d)
+    cd "$work"
+    for file in "$archive" "$archive.sha256"; do
+        if [ -n "$assets" ]; then cp "$assets/$file" "$file"; else
+            download "https://github.com/junzhengca/karibako/releases/download/$release/$file" "$file"
+        fi
+    done
+    # Check exactly the expected file, even when the sidecar comes from a local directory.
+    awk -v name="$archive" 'NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ || $2 != name {exit 1}
+        END {if (NR != 1) exit 1}' "$archive.sha256" || die "invalid release checksum"
+    shasum -a 256 -c "$archive.sha256" || die "release checksum failed"
+    digest=$(awk '{print tolower($1)}' "$archive.sha256")
+    if [ -n "$active" ] && [ "$(head -n 1 "$active/.karibako-release")" = "$release" ] &&
+        [ "$(sed -n '2p' "$active/.karibako-release")" != "$digest" ]; then
+        die "a different archive is already installed for $release"
+    fi
+
+    candidate=$(mktemp -d "$lib/$release.XXXXXX")
+    for file in karibako guestbridge apks.sha256 THIRD-PARTY.txt; do
+        # Reading named members to stdout ignores archive paths, links, owners and permissions.
+        tar -xzOf "$archive" "$file" > "$candidate/$file"
+        [ -s "$candidate/$file" ] || die "empty release file: $file"
+    done
+    chmod 0755 "$candidate/karibako" "$candidate/guestbridge"
+    printf '%s\n' "$release" "$digest" > "$candidate/.karibako-release"
+    mkdir "$candidate/apks"
+    awk 'NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ ||
+        $2 !~ /^[a-zA-Z0-9][a-zA-Z0-9_.+-]*\.apk$/ || seen[$2]++ {exit 1}
+        END {if (!NR) exit 1}' "$candidate/apks.sha256" || die "invalid APK checksum manifest"
+    while read -r hash name; do
+        dest=$candidate/apks/$name
+        if [ -n "$assets" ] && [ -d "$assets/apks" ]; then
+            cp "$assets/apks/$name" "$dest"
+        elif [ -n "$active" ] && [ -f "$active/apks/$name" ] &&
+            [ "$(shasum -a 256 "$active/apks/$name" | awk '{print $1}')" = "$hash" ]; then
+            cp "$active/apks/$name" "$dest"
+        else
+            download "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$apk_arch/$name" "$dest"
+        fi
+    done < "$candidate/apks.sha256"
+    (cd "$candidate/apks" && shasum -a 256 -c ../apks.sha256) || die "guest APK checksums failed"
+    chmod 0644 "$candidate"/apks/*.apk
+    chmod 0755 "$candidate"
+
+    checked=$candidate
+    if [ -n "$active" ] && [ -x "$active/karibako" ] && [ -x "$active/guestbridge" ] &&
+        [ -z "$(find "$active" -type l 2>/dev/null)" ] &&
+        diff -qr "$candidate" "$active" >/dev/null 2>&1; then
+        checked=$active
+    fi
+    if [ -n "$state" ]; then
+        export KARIBAKO_HOME="$state"
+    fi
+    version=$("$checked/karibako" version)
+    [ "$version" = "$release" ] || die "expected Karibako $release, got $version"
+    "$checked/karibako" image pull
+    "$checked/karibako" doctor --json --boot-test
+
+    if [ "$checked" = "$candidate" ]; then
+        link_dir=$(mktemp -d "$bin_dir/.karibako.XXXXXX")
+        ln -s "$candidate/karibako" "$link_dir/karibako"
+        mv -f "$link_dir/karibako" "$cli"
+    fi
+    case ":$PATH:" in
+        *":$bin_dir:"*)
+            echo "Installed $release at $cli."
+            ;;
+        *)
+            echo "Installed $release at $cli. Add $bin_dir to your PATH to run karibako directly."
+            ;;
+    esac
+}
+
 assets=
 user=
 while [ "$#" -gt 0 ]; do
@@ -30,6 +189,12 @@ while [ "$#" -gt 0 ]; do
         *) usage >&2; exit 2 ;;
     esac
 done
+
+case "$(uname -s)" in
+    Darwin) install_macos; exit 0 ;;
+    Linux) ;;
+    *) die "this installer requires Linux x86-64 or macOS (arm64 or x86_64)" ;;
+esac
 
 [ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] || die "this installer requires Linux x86-64"
 is_wsl2=false

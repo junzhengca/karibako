@@ -1,4 +1,4 @@
-//go:build (windows || linux) && amd64
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
 
 package vm
 
@@ -24,7 +24,11 @@ import (
 
 func machineArgs(sp Spec, address, uefiCode string) []string {
 	_, port, _ := net.SplitHostPort(address)
-	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", "q35", "-accel", Accelerator,
+	machine := "q35"
+	if GuestArch == "arm64" {
+		machine = "virt,highmem=on"
+	}
+	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", machine, "-accel", Accelerator,
 		"-smp", strconv.Itoa(sp.CPUs), "-m", strconv.Itoa(sp.MemoryMiB), "-display", "none", "-nic", "none", "-no-reboot",
 		"-serial", "file:console.log", "-qmp", "stdio"}
 	if sp.EffectiveFirmware() == project.FirmwareUEFI {
@@ -38,11 +42,20 @@ func machineArgs(sp Spec, address, uefiCode string) []string {
 	if sp.IsWindowsGuest() {
 		args = append(args, "-rtc", "base=localtime,driftfix=slew")
 	}
+	args = append(args, "-drive", "file=disk.qcow2,format=qcow2,if=virtio")
+	if GuestArch == "arm64" {
+		args = append(args,
+			"-device", "virtio-scsi-pci,id=scsi0",
+			"-drive", "file=seed.iso,if=none,id=cd0,media=cdrom,readonly=on",
+			"-device", "scsi-cd,bus=scsi0.0,drive=cd0",
+		)
+	} else {
+		args = append(args, "-cdrom", "seed.iso")
+	}
 	args = append(args,
-		"-drive", "file=disk.qcow2,format=qcow2,if=virtio", "-cdrom", "seed.iso",
 		"-device", "virtio-serial-pci", "-chardev", "socket,id=control,host=127.0.0.1,port="+port,
 		"-device", "virtserialport,chardev=control,name=org.karibako.control")
-	if Accelerator == "kvm" {
+	if Accelerator == "kvm" || Accelerator == "hvf" {
 		args = append(args, "-cpu", "host")
 	}
 	return args
@@ -93,7 +106,7 @@ func (s Store) Supervise(name string) error {
 		return err
 	}
 	defer management.Close()
-	q, err := tool("qemu-system-x86_64")
+	q, err := tool(qemuSystemBinary)
 	if err != nil {
 		return err
 	}
@@ -123,7 +136,7 @@ func (s Store) Supervise(name string) error {
 		return err
 	}
 	defer release()
-	defer cmd.Process.Kill()
+	defer killVMM(cmd)
 	var writer sync.Mutex
 	send := func(op string) {
 		writer.Lock()
@@ -146,7 +159,7 @@ func (s Store) Supervise(name string) error {
 	state := runtimeInfo{Control: management.Addr().String(), SSH: proxy.Addr().String(), Token: newID() + newID(), Instance: sp.ID}
 	server.Handler = controlHandler(state.Token, sp.ID, func(force bool) {
 		if force {
-			_ = cmd.Process.Kill()
+			killVMM(cmd)
 		} else {
 			send("system_powerdown")
 		}
@@ -202,7 +215,7 @@ func (s Store) Supervise(name string) error {
 	case err := <-dead:
 		return err
 	case err := <-bridgeErr:
-		cmd.Process.Kill()
+		killVMM(cmd)
 		<-dead
 		return err
 	}

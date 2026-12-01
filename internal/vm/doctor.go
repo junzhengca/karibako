@@ -1,4 +1,4 @@
-//go:build (windows || linux) && amd64
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
 
 package vm
 
@@ -47,18 +47,26 @@ func tool(name string) (string, error) {
 			return p, nil
 		}
 	}
+	if runtime.GOOS == "darwin" {
+		for _, dir := range []string{"/opt/homebrew/bin", "/usr/local/bin"} {
+			p := filepath.Join(dir, name)
+			if _, err := os.Stat(p); err == nil {
+				return p, nil
+			}
+		}
+	}
 	return "", fmt.Errorf("cannot find %s; set KARIBAKO_QEMU_DIR to the QEMU installation", name)
 }
 
 func Doctor() Diagnostics {
-	d := Diagnostics{Host: Host, Guest: "linux/amd64", Problems: []string{}}
+	d := Diagnostics{Host: Host, Guest: "linux/" + GuestArch, Problems: []string{}}
 	hypervisorErr := probeHypervisor()
 	if hypervisorErr != nil {
 		d.Problems = append(d.Problems, formatHypervisorProblem(hypervisorErr))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	q, err := tool("qemu-system-x86_64")
+	q, err := tool(qemuSystemBinary)
 	if err != nil {
 		d.Problems = append(d.Problems, err.Error())
 	} else {
@@ -76,6 +84,7 @@ func Doctor() Diagnostics {
 			} else if hypervisorErr == nil {
 				d.WHPX = Accelerator == "whpx"
 				d.KVM = Accelerator == "kvm"
+				d.HVF = Accelerator == "hvf"
 			}
 		}
 	}
@@ -87,6 +96,8 @@ func Doctor() Diagnostics {
 	}
 	if _, _, err := uefiFirmwarePaths(); err == nil {
 		d.UEFI = true
+	} else if GuestArch == "arm64" {
+		d.Problems = append(d.Problems, err.Error())
 	}
 	if _, err := exec.LookPath("git"); err != nil {
 		d.Problems = append(d.Problems, gitMissingProblem())

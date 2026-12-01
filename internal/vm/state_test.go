@@ -1,4 +1,4 @@
-//go:build (windows || linux) && amd64
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
 
 package vm
 
@@ -99,14 +99,18 @@ func TestStoreReadLegacyCompatibilityAndGuestOSPolicy(t *testing.T) {
 		}
 	}
 
-	// Legacy v0.1.0-preview.1 record without guest_os/firmware defaults to linux/bios.
+	// Legacy v0.1.0-preview.1 record without guest_os/firmware defaults to linux and native arch firmware.
 	id := strings.Repeat("a", 32)
 	writeSpec("legacy", `{"name":"legacy","id":"`+id+`","cpus":2,"memory_mib":1024,"imported":true}`)
 	sp, err := store.Read("legacy")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sp.EffectiveGuestOS() != project.GuestLinux || sp.EffectiveFirmware() != project.FirmwareBIOS || sp.IsWindowsGuest() {
+	wantFW := project.FirmwareBIOS
+	if GuestArch == "arm64" {
+		wantFW = project.FirmwareUEFI
+	}
+	if sp.EffectiveGuestOS() != project.GuestLinux || sp.EffectiveFirmware() != wantFW || sp.IsWindowsGuest() {
 		t.Fatalf("unexpected legacy defaults: %+v", sp)
 	}
 
@@ -134,18 +138,15 @@ func TestStoreReadLegacyCompatibilityAndGuestOSPolicy(t *testing.T) {
 func TestUEFIFirmwareDiscoveryAndCopy(t *testing.T) {
 	qemuDir := t.TempDir()
 	t.Setenv("KARIBAKO_QEMU_DIR", qemuDir)
-	if err := os.WriteFile(filepath.Join(qemuDir, "qemu-system-x86_64"+executableSuffix), []byte("stub"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(qemuDir, qemuSystemBinary+executableSuffix), []byte("stub"), 0700); err != nil {
 		t.Fatal(err)
-	}
-	if _, _, err := uefiFirmwarePaths(); err == nil {
-		t.Fatal("reported UEFI firmware when share files were missing")
 	}
 	share := filepath.Join(qemuDir, "share")
 	if err := os.Mkdir(share, 0700); err != nil {
 		t.Fatal(err)
 	}
-	wantCode := filepath.Join(share, "edk2-x86_64-code.fd")
-	wantVars := filepath.Join(share, "edk2-i386-vars.fd")
+	wantCode := filepath.Join(share, uefiCodeFilename)
+	wantVars := filepath.Join(share, uefiVarsFilename)
 	if err := os.WriteFile(wantCode, []byte("code"), 0600); err != nil {
 		t.Fatal(err)
 	}

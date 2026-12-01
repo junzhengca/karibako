@@ -1,4 +1,4 @@
-//go:build (windows || linux) && amd64
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
 
 package main
 
@@ -65,7 +65,7 @@ func main() {
 		}
 	}
 	var childExit *exec.ExitError
-	if errors.As(err, &childExit) && len(os.Args) > 1 && os.Args[1] == "shell" {
+	if errors.As(err, &childExit) && len(os.Args) > 1 && (os.Args[1] == "shell" || os.Args[1] == "_guard") {
 		os.Exit(childExit.ExitCode())
 	}
 	fmt.Fprintln(os.Stderr, "karibako:", err)
@@ -266,6 +266,17 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintln(out, version)
 		return nil
 	}
+	if op == "_guard" {
+		head, argv := afterDash(a)
+		if len(head) != 1 || len(argv) == 0 {
+			return errors.New("usage: _guard PARENT_PID -- COMMAND [ARG...]")
+		}
+		pid, err := strconv.Atoi(head[0])
+		if err != nil {
+			return err
+		}
+		return vm.GuardVMM(pid, argv)
+	}
 	s, err := vm.Open()
 	if err != nil {
 		return err
@@ -307,7 +318,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return err
 			}
 		} else {
-			fmt.Fprintf(out, "%s -> %s   %s: %t\n%s\n", d.Host, d.Guest, strings.ToUpper(vm.Accelerator), d.WHPX || d.KVM, d.QEMUVersion)
+			fmt.Fprintf(out, "%s -> %s   %s: %t\n%s\n", d.Host, d.Guest, strings.ToUpper(vm.Accelerator), d.WHPX || d.KVM || d.HVF, d.QEMUVersion)
 			if *bootTest {
 				fmt.Fprintln(out, "Guest boot test:", d.BootTest)
 			}
@@ -350,7 +361,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		if op == "plan" {
 			plan := map[string]any{
-				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": o.config.Guest.OS + "/amd64",
+				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": o.config.Guest.OS + "/" + vm.GuestArch,
 				"firmware": o.config.Guest.Firmware, "network": "none",
 				"repo": o.repo, "ref": o.ref, "snapshot": o.snapshot,
 				"cpus": o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
@@ -575,7 +586,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 
 func probeBoot(ctx context.Context, s vm.Store, out io.Writer) error {
 	name := tempName()
-	sp, err := create(ctx, s, name, options{ref: "HEAD", config: project.Config{CPUs: 2, MemoryMiB: 1024, DiskGiB: 4}})
+	cfg := project.DefaultConfig(project.GuestLinux)
+	cfg.DiskGiB = 4
+	sp, err := create(ctx, s, name, options{ref: "HEAD", config: cfg})
 	if err == nil {
 		err = s.Run(ctx, sp, []string{"uname", "-sm"}, nil, out, out)
 	}

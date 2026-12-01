@@ -28,7 +28,7 @@ def verify(previous, candidate, image, install):
         images = state / "images"
         images.mkdir()
         # Ask the old CLI to verify the cache before preparing its guest.
-        shutil.copyfile(image, images / "nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2")
+        shutil.copyfile(image, images / image.name)
         run(previous, "image", "pull", "--offline")
         pack = state / "packs/tools/1/pack.toml"
         pack.parent.mkdir(parents=True)

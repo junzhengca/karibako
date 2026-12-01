@@ -1,4 +1,4 @@
-//go:build (windows || linux) && amd64
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
 
 package vm
 
@@ -13,10 +13,18 @@ import (
 )
 
 func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
-	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "")
+	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "/fw/code.fd")
 	for _, want := range []string{Accelerator, "none", "-nodefaults", "-no-user-config", "virtserialport,chardev=control,name=org.karibako.control"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("missing %q", want)
+		}
+	}
+	if GuestArch == "arm64" {
+		joined := strings.Join(args, " ")
+		for _, want := range []string{"-machine virt,highmem=on", "if=pflash,format=raw,readonly=on,file=/fw/code.fd", "if=pflash,format=raw,file=efivars.fd", "scsi-cd,bus=scsi0.0,drive=cd0"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("missing arm64 arg %q in %s", want, joined)
+			}
 		}
 	}
 	var offline bool

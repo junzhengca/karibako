@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -46,4 +47,14 @@ func startVMM(cmd *exec.Cmd) (func(), error) {
 		return nil, err
 	}
 	return runtime.UnlockOSThread, nil
+}
+
+func killVMM(cmd *exec.Cmd) {
+	if cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+}
+
+func GuardVMM(int, []string) error {
+	return errors.New("_guard is only used on macOS")
 }

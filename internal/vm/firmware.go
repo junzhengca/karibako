@@ -1,4 +1,4 @@
-//go:build (windows || linux) && amd64
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
 
 package vm
 
@@ -12,22 +12,33 @@ import (
 )
 
 func uefiFirmwarePaths() (code, vars string, err error) {
-	q, err := tool("qemu-system-x86_64")
+	q, err := tool(qemuSystemBinary)
 	if err != nil {
 		return "", "", err
 	}
-	dirs := []string{filepath.Join(filepath.Dir(q), "share")}
+	qDir := filepath.Dir(q)
+	dirs := []string{
+		filepath.Join(qDir, "share"),
+		filepath.Join(qDir, "..", "share", "qemu"),
+	}
+	if resolved, err := filepath.EvalSymlinks(q); err == nil {
+		rDir := filepath.Dir(resolved)
+		dirs = append(dirs, filepath.Join(rDir, "share"), filepath.Join(rDir, "..", "share", "qemu"))
+	}
 	if runtime.GOOS == "linux" {
 		dirs = append(dirs, "/usr/share/qemu", "/usr/share/edk2/ovmf", "/usr/share/OVMF")
 	}
+	if runtime.GOOS == "darwin" {
+		dirs = append(dirs, "/opt/homebrew/share/qemu", "/usr/local/share/qemu")
+	}
 	for _, dir := range dirs {
-		c := filepath.Join(dir, "edk2-x86_64-code.fd")
-		v := filepath.Join(dir, "edk2-i386-vars.fd")
+		c := filepath.Join(dir, uefiCodeFilename)
+		v := filepath.Join(dir, uefiVarsFilename)
 		if isRegularFile(c) && isRegularFile(v) {
 			return c, v, nil
 		}
 	}
-	return "", "", fmt.Errorf("UEFI firmware (edk2-x86_64-code.fd and edk2-i386-vars.fd) not found beside %s", q)
+	return "", "", fmt.Errorf("UEFI firmware (%s and %s) not found beside %s", uefiCodeFilename, uefiVarsFilename, q)
 }
 
 func isRegularFile(path string) bool {

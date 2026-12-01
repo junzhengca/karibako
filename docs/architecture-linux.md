@@ -2,7 +2,7 @@
 
 This document details how Karibako runs isolated Alpine Linux x86-64 sandboxes on **Linux x86-64** (`linux/amd64`) using QEMU and KVM—both on **native Linux hosts** (qualified on **Ubuntu 24.04** and **Fedora 41**) and on **Alpine Linux 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64** with nested virtualization (`nestedVirtualization=true`).
 
-See also: [Architecture overview](../README.md#architecture) · [Windows (WHPX) architecture](architecture-windows.md) · [Native Linux setup (Ubuntu & Fedora)](linux.md) · [WSL2 setup and lifecycle test](wsl2.md)
+See also: [Architecture overview](../README.md#architecture) · [Windows (WHPX) architecture](architecture-windows.md) · [macOS (HVF) architecture](architecture-macos.md) · [Native Linux setup (Ubuntu & Fedora)](linux.md) · [WSL2 setup and lifecycle test](wsl2.md)
 
 ## Virtualization and host-to-guest stack
 

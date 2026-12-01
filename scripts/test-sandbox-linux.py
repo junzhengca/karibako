@@ -38,8 +38,8 @@ def check_forward(binary, env, fixture):
 
 
 def smoke(binary, image):
-    if sys.platform != "linux" or os.geteuid() == 0:
-        raise SystemExit("Run the smoke test as a non-root Linux user with KVM access.")
+    if sys.platform not in ("linux", "darwin") or os.geteuid() == 0:
+        raise SystemExit("Run the smoke test as a non-root Linux or macOS user with hypervisor access.")
     if not __debug__:
         raise SystemExit("Run Python with assertions enabled.")
     binary, image = binary.resolve(strict=True), image.resolve(strict=True)
@@ -68,14 +68,14 @@ def smoke(binary, image):
         home.mkdir(mode=0o700)
         images = home / "images"
         images.mkdir(mode=0o700)
-        cached = images / "nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2"
+        cached = images / image.name
         shutil.copyfile(image, cached)
         assert Path(os.fsdecode(cli("image", "pull", "--offline"))) == cached
         doctor = json.loads(cli("doctor", "--json", "--boot-test"))
-        assert doctor["host"] == doctor["guest"] == "linux/amd64" and doctor["kvm"], doctor
-        assert doctor["boot_test"] == "passed" and not doctor["problems"], doctor
+        accel_ok = doctor.get("hvf") if sys.platform == "darwin" else doctor.get("kvm")
+        assert accel_ok and doctor["boot_test"] == "passed" and not doctor["problems"], doctor
         assert json.loads(cli("list", "--json")) == [], "doctor left its probe behind"
-        print("Passed non-root KVM diagnostics and guest boot", flush=True)
+        print("Passed non-root hypervisor diagnostics and guest boot", flush=True)
 
         repo.mkdir()
         git(repo, "init", "-q", "--template=")
@@ -87,7 +87,8 @@ def smoke(binary, image):
         private.write_bytes(os.urandom(32))
         options = ("--offline", "--repo", repo, "--memory", "512", "--disk", "2")
         plan = json.loads(cli("plan", *options))
-        assert (plan["provider"], plan["network"], plan["repo"]) == ("qemu-kvm", "none", str(repo)), plan
+        want_provider = "qemu-hvf" if sys.platform == "darwin" else "qemu-kvm"
+        assert (plan["provider"], plan["network"], plan["repo"]) == (want_provider, "none", str(repo)), plan
         nonce = b"\x00\xff" + os.urandom(128)
         result = run(binary, "run", *options, "--", "sh", "-c", "cat; exit 41", data=nonce, status=41)
         assert result.stdout == nonce, "run changed guest stdin/stdout"

@@ -8,7 +8,7 @@
   <p>
     <a href="https://github.com/junzhengca/karibako/releases"><img src="https://img.shields.io/github/v/release/junzhengca/karibako?include_prereleases&style=flat-square&color=24292f&labelColor=57606a" alt="Latest release"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-24292f?style=flat-square&labelColor=57606a" alt="MIT License"></a>
-    <img src="https://img.shields.io/badge/hosts-Windows%2011%20Home%20%7C%20Linux%20KVM%20%7C%20WSL2-24292f?style=flat-square&labelColor=57606a" alt="Supported hosts">
+    <img src="https://img.shields.io/badge/hosts-Windows%2011%20Home%20%7C%20Linux%20KVM%20%7C%20macOS%20HVF-24292f?style=flat-square&labelColor=57606a" alt="Supported hosts">
     <img src="https://img.shields.io/badge/network-zero%20NIC%20(--nic%20none)-24292f?style=flat-square&labelColor=57606a" alt="Zero NIC isolation">
   </p>
 
@@ -87,11 +87,11 @@ karibako export fix-a --commits --artifacts
 
 **适合使用，如果你：**
 - 需要在同一个仓库上**并行运行多个编程 Agent**，或运行自动化的“尝试-测试-对比”循环。
-- 希望在 Windows 11 x64、原生 Linux x64（Ubuntu / Fedora）或 WSL2 上获得**虚拟机级别的强隔离**，又不想手动折腾 cloud-init、SSH 密钥和虚拟网络。
+- 希望在 Windows 11 x64、原生 Linux x64（Ubuntu / Fedora）、WSL2 或 macOS（Apple Silicon / Intel）上获得**虚拟机级别的强隔离**，又不想手动折腾 cloud-init、SSH 密钥和虚拟网络。
 - 希望拥有**离线、可复现的 Linux 沙箱**，所有改动和产物先审查再合入主工作区。
 
 **暂时不太适合，如果你：**
-- 使用 **macOS** 或 **Windows on Arm**（尚未完成硬件验证，见[支持的平台](#支持的平台)）。
+- 使用 **Windows on Arm**（尚未完成硬件验证，见[支持的平台](#支持的平台)）。
 - 需要在沙箱内**直接访问公网**（例如每次运行都在线执行 `npm install` 或 `pip install`）。客户机默认无网卡；依赖需来自代码仓库、带校验和的本地工具包（pack），或宿主机显式授权的 HTTP 服务。
 - 需要现成的 Docker Hub 镜像或 GPU 直通。Karibako 启动的是精简 Alpine Linux 基础镜像（仅含 BusyBox、Git、OpenSSH），由项目配置或工具包按需装配工具。
 
@@ -105,15 +105,16 @@ karibako export fix-a --commits --artifacts
 
 ## 支持的平台
 
-两种宿主机默认开箱运行 Alpine Linux 3.23.4 x86-64 客户机。Windows x64 宿主机还支持运行隔离的 [Windows 客户机虚拟机](docs/windows-guests.md)（使用用户自备并经 SHA-256 校验的基础 `.qcow2` 镜像，例如基于微软官方 Windows Evaluation 评估版 ISO 制作）。
+所有已支持的宿主机默认开箱运行 Alpine Linux 3.23.4 客户机（Apple Silicon 上为原生 `arm64` UEFI，x64 宿主机上为 `x86-64` BIOS）。Windows x64 宿主机还支持运行隔离的 [Windows 客户机虚拟机](docs/windows-guests.md)（使用用户自备并经 SHA-256 校验的基础 `.qcow2` 镜像，例如基于微软官方 Windows Evaluation 评估版 ISO 制作）。
 
 | 宿主机环境 | 虚拟化方案 | 支持的客户机 | 安装与离线指南（英文） |
 | --- | --- | --- | --- |
 | Windows 11 Home x64 | QEMU + Windows Hypervisor Platform (WHPX) | Alpine Linux x86-64、[Windows x86-64](docs/windows-guests.md) | [Windows setup](docs/setup.md) |
 | 原生 Linux x86-64（Ubuntu 24.04、Fedora 41） | Linux QEMU + KVM | Alpine Linux x86-64 | [Native Linux setup](docs/linux.md) |
+| 原生 macOS（Apple Silicon arm64 与 Intel x86-64） | macOS QEMU + Hypervisor.framework (HVF) | Alpine Linux arm64（Apple Silicon）/ x86-64（Intel） | [Native macOS setup](docs/macos.md) |
 | Windows 11 Home x64 上 WSL2 内的 Alpine 3.23.4 x86-64（已于 AMD Ryzen AI 9 HX 370 验证） | Linux QEMU + 嵌套 KVM | Alpine Linux x86-64 | [WSL2 setup and lifecycle test](docs/wsl2.md) |
 
-其他 Linux 发行版、macOS 以及 Windows on Arm 尚未通过验证。
+其他 Linux 发行版以及 Windows on Arm 尚未通过验证。
 
 ## 安装或升级
 
@@ -127,7 +128,7 @@ Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/junzhengca/
 & $setup
 ```
 
-**Linux x86-64（Ubuntu、Fedora 或 WSL2 Alpine 3.23）** —— 在普通 Linux 账户下执行：
+**Linux x86-64（Ubuntu、Fedora 或 WSL2 Alpine 3.23）或 macOS（Apple Silicon / Intel）** —— 在普通用户账户下执行：
 
 ```sh
 curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
@@ -137,7 +138,7 @@ curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/k
 
 安装脚本会自动完成以下步骤：
 - 下载并校验预编译 CLI，配置 QEMU 与宿主机依赖，拉取固定校验和的 Alpine 基础镜像，并启动一台一次性虚拟机完成真实启动校验后，才切换当前生效的 `karibako`。
-- 涉及系统配置变更时可能请求管理员权限。如果 Windows 提示重启，或 Linux 提示重新登录，请按提示操作后再次运行同一条安装命令。
+- Windows 与 Linux 涉及系统配置变更时可能请求管理员权限；macOS 全程以普通用户安装（无需 `sudo`，缺少 QEMU 时自动通过 Homebrew 安装）。如果 Windows 提示重启或 Linux 提示重新登录，请按提示操作后再次运行同一条安装命令。
 - 在只有 root Shell 的精简 Alpine WSL2 发行版中，请运行 `sh karibako-install.sh --user YOUR_LINUX_USERNAME` 指定你的普通用户。
 - **升级方法：** 直接重新运行上述同一条安装命令即可。Karibako 会完整保留现有沙箱、导出结果、工具包以及自定义 `KARIBAKO_HOME`。离线安装与源码构建请参考上方的平台指南。
 
@@ -172,9 +173,14 @@ karibako export fix-parser --commits --artifacts
   git fetch (Join-Path $state staging.git) refs/heads/fix-parser
   git diff HEAD FETCH_HEAD
   ```
-- **Linux（WSL2）：**
+- **Linux（原生 / WSL2）：**
   ```sh
   git fetch "${KARIBAKO_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/Karibako}/staging.git" refs/heads/fix-parser
+  git diff HEAD FETCH_HEAD
+  ```
+- **macOS：**
+  ```sh
+  git fetch "${KARIBAKO_HOME:-$HOME/Library/Caches/Karibako}/staging.git" refs/heads/fix-parser
   git diff HEAD FETCH_HEAD
   ```
 
@@ -212,11 +218,11 @@ test = ["sh", "scripts/test.sh"]
 
 ## 架构概览
 
-你的编程 Agent、IDE 或自动化编排程序运行在**宿主机**上（LLM 密钥和真实代码库都留在宿主机），通过 `karibako` CLI 在独立的 Alpine Linux x86-64 虚拟机内执行命令、构建、启服务和跑测试。每台虚拟机拥有独立内核、私有写时复制磁盘以及纯本地回环网络（`-nic none`）。所有宿主机与客户机之间的控制、SSH 执行、端口转发、文件传输以及显式授权的 HTTP 服务流量，都通过单一的 `virtio-serial` 通道（`org.karibako.control`）经 `yamux` 多路复用传输。
+你的编程 Agent、IDE 或自动化编排程序运行在**宿主机**上（LLM 密钥和真实代码库都留在宿主机），通过 `karibako` CLI 在独立的 Alpine Linux 虚拟机内执行命令、构建、启服务和跑测试。每台虚拟机拥有独立内核、私有写时复制磁盘以及纯本地回环网络（`-nic none`）。所有宿主机与客户机之间的控制、SSH 执行、端口转发、文件传输以及显式授权的 HTTP 服务流量，都通过单一的 `virtio-serial` 通道（`org.karibako.control`）经 `yamux` 多路复用传输。
 
 ```mermaid
 flowchart LR
-    subgraph Host["宿主机 OS (Windows x64、原生 Linux 或 WSL2)"]
+    subgraph Host["宿主机 OS (Windows x64、Linux 或 macOS)"]
         Agent["编程 Agent / 开发者 / 编排脚本"]
         CLI["karibako CLI (exec / shell / export / forward)"]
         subgraph Sup["单 VM 监控进程 (karibako _supervise)"]
@@ -230,7 +236,7 @@ flowchart LR
         Upstream["已授权的宿主机 HTTP(S) 服务"]
     end
 
-    subgraph VMM["QEMU (q35, WHPX 或 KVM, -nic none)"]
+    subgraph VMM["QEMU (q35 或 virt, WHPX、KVM 或 HVF, -nic none)"]
         QEMUCore["QMP + vCPU / 内存"]
         VirtIO["virtio-serial + virtio-blk + ISO9660"]
     end
@@ -281,20 +287,20 @@ flowchart LR
 
 ### 各平台详细架构文档
 
-Windows 与 Linux 共享相同的客户机镜像、`yamux` 桥接协议与导出存储模型，在底层分别使用原生操作系统能力：
+三大平台共享相同的客户机 `yamux` 桥接协议与导出存储模型，在底层分别使用原生操作系统能力：
 
-| 层级 | Windows x64 | Linux x64 (WSL2) |
-| --- | --- | --- |
-| 虚拟化与 QEMU 参数 | WHPX（`WinHvPlatform.dll`），`-machine q35 -accel whpx` | 嵌套 KVM（`/dev/kvm`），`-machine q35 -accel kvm -cpu host` |
-| 监控进程约束 | Windows Job Object（`KILL_ON_JOB_CLOSE`）、`DETACHED_PROCESS` | `setsid`、`runtime.LockOSThread()` + `Pdeathsig: SIGKILL` |
-| 状态目录保护 | 受保护的 NTFS DACL（仅 `SYSTEM` 与当前用户 SID） | 严格 `0700` 权限与 `euid` 归属校验 |
-| 文件锁机制 | `LockFileEx`（非阻塞共享锁 / 排他锁） | `flock`（非阻塞 `LOCK_SH` / `LOCK_EX`） |
-| 默认 `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` |
-| 详细架构文档（英文） | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (WSL2 KVM) architecture](docs/architecture-linux.md) |
+| 层级 | Windows x64 | Linux x64（原生与 WSL2） | macOS（Apple Silicon 与 Intel） |
+| --- | --- | --- | --- |
+| 虚拟化与 QEMU 参数 | WHPX（`WinHvPlatform.dll`），`-machine q35 -accel whpx` | KVM（`/dev/kvm`），`-machine q35 -accel kvm -cpu host` | HVF（`kern.hv_support`），`-machine virt,highmem=on`（`arm64` UEFI）或 `q35`（`amd64`），`-accel hvf -cpu host` |
+| 监控进程约束 | Windows Job Object（`KILL_ON_JOB_CLOSE`）、`DETACHED_PROCESS` | `setsid`、`runtime.LockOSThread()` + `Pdeathsig: SIGKILL` | `setsid`、`karibako _guard`（`kqueue EVFILT_PROC NOTE_EXIT`）+ 进程组 |
+| 状态目录保护 | 受保护的 NTFS DACL（仅 `SYSTEM` 与当前用户 SID） | 严格 `0700` 权限与 `euid` 归属校验 | 严格 `0700` 权限与 `euid` 归属校验 |
+| 文件锁机制 | `LockFileEx`（非阻塞共享锁 / 排他锁） | `flock`（非阻塞 `LOCK_SH` / `LOCK_EX`） | `flock`（非阻塞 `LOCK_SH` / `LOCK_EX`） |
+| 默认 `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` | `~/Library/Caches/Karibako` |
+| 详细架构文档（英文） | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (Native KVM & WSL2) architecture](docs/architecture-linux.md) | [macOS (HVF) architecture](docs/architecture-macos.md) |
 
 ## 隔离边界与限制
 
-- **虚拟机隔离：** 每台客户机拥有私有 `qcow2` 增量盘、独立 Ed25519 SSH 密钥、`virtio-serial` 控制连接且无虚拟网卡。Windows 通过 Job Object 将 QEMU 生命周期绑定到监控进程；Linux 通过父进程死亡信号（`Pdeathsig`）在监控进程退出时终止 QEMU。
+- **虚拟机隔离：** 每台客户机拥有私有 `qcow2` 增量盘、独立 Ed25519 SSH 密钥、`virtio-serial` 控制连接且无虚拟网卡。Windows 通过 Job Object 将 QEMU 生命周期绑定到监控进程；Linux 通过父进程死亡信号（`Pdeathsig`）在监控进程退出时终止 QEMU；macOS 通过 `kqueue` 守卫进程监控监控进程退出。
 - **不进入客户机的内容：** 宿主机代码库、环境变量、各类密钥以及 Docker Socket 均不暴露给客户机。（使用 `--snapshot` 时需注意，显式导入的目录本身可能包含敏感凭据。）
 - **恢复与导出检查范围：** 导出与销毁保护覆盖 `/workspace` 下的 Git 状态以及 `/artifacts` 下的文件。执行 `export` 或 `destroy` 前，请先停止客户机内的后台写入进程。
 - **极简基础镜像：** 基础镜像仅预装 BusyBox、Git、OpenSSH 与 `karibako-guestbridge`。其他 Linux 二进制工具或依赖请通过项目配置或工具包提供。

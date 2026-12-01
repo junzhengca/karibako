@@ -8,7 +8,7 @@
   <p>
     <a href="https://github.com/junzhengca/karibako/releases"><img src="https://img.shields.io/github/v/release/junzhengca/karibako?include_prereleases&style=flat-square&color=24292f&labelColor=57606a" alt="Latest release"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-24292f?style=flat-square&labelColor=57606a" alt="MIT License"></a>
-    <img src="https://img.shields.io/badge/hosts-Windows%2011%20Home%20%7C%20Linux%20KVM%20%7C%20WSL2-24292f?style=flat-square&labelColor=57606a" alt="Supported hosts">
+    <img src="https://img.shields.io/badge/hosts-Windows%2011%20Home%20%7C%20Linux%20KVM%20%7C%20macOS%20HVF-24292f?style=flat-square&labelColor=57606a" alt="Supported hosts">
     <img src="https://img.shields.io/badge/network-zero%20NIC%20(--nic%20none)-24292f?style=flat-square&labelColor=57606a" alt="Zero NIC isolation">
   </p>
 
@@ -87,11 +87,11 @@ karibako export fix-a --commits --artifacts
 
 **Use Karibako if you:**
 - Run **multiple coding agents in parallel** or automated try-and-compare loops on the same repository.
-- Want **VM-level isolation** on Windows 11 x64, native Linux x64 (Ubuntu / Fedora), or WSL2 without configuring cloud-init, SSH keys, or virtual networking by hand.
+- Want **VM-level isolation** on Windows 11 x64, native Linux x64 (Ubuntu / Fedora), WSL2, or macOS (Apple Silicon / Intel) without configuring cloud-init, SSH keys, or virtual networking by hand.
 - Want **offline, reproducible Linux sandboxes** where you review diffs and artifacts before anything touches your main working tree.
 
 **Skip Karibako (for now) if you:**
-- Develop on **macOS** or **Windows on Arm** (not yet hardware-qualified—see [Supported platforms](#supported-platforms)).
+- Develop on **Windows on Arm** (not yet hardware-qualified—see [Supported platforms](#supported-platforms)).
 - Need **unrestricted internet inside the sandbox** (for example, running live `npm install` or `pip install` on every run). Guests have no NIC by default; dependencies come from your checkout, checksum-pinned local packs, or explicitly granted host HTTP services.
 - Expect prebuilt Docker Hub images or GPU passthrough. Karibako boots a minimal Alpine Linux base (BusyBox, Git, OpenSSH) and lets your project or reusable packs layer the tools it needs.
 
@@ -105,15 +105,16 @@ karibako export fix-a --commits --artifacts
 
 ## Supported platforms
 
-Both hosts run Alpine Linux 3.23.4 x86-64 guests out of the box. Windows x64 hosts also support isolated [Windows guest VMs](docs/windows-guests.md) using a user-supplied, checksum-pinned `.qcow2` base image (for example from a Microsoft Windows Evaluation ISO).
+All supported hosts run Alpine Linux 3.23.4 guests out of the box (native `arm64` UEFI on Apple Silicon; `x86-64` BIOS on x64 hosts). Windows x64 hosts also support isolated [Windows guest VMs](docs/windows-guests.md) using a user-supplied, checksum-pinned `.qcow2` base image (for example from a Microsoft Windows Evaluation ISO).
 
 | Run the CLI in | Virtualization | Guests | Setup & offline guide |
 | --- | --- | --- | --- |
 | Windows 11 Home x64 | QEMU with Windows Hypervisor Platform (WHPX) | Alpine Linux x86-64, [Windows x86-64](docs/windows-guests.md) | [Windows setup](docs/setup.md) |
 | Native Linux x86-64 (Ubuntu 24.04, Fedora 41) | Linux QEMU with KVM | Alpine Linux x86-64 | [Native Linux setup](docs/linux.md) |
+| Native macOS (Apple Silicon arm64 & Intel x86-64) | macOS QEMU with Hypervisor.framework (HVF) | Alpine Linux arm64 (Apple Silicon) / x86-64 (Intel) | [Native macOS setup](docs/macos.md) |
 | Alpine 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64 (tested on AMD Ryzen AI 9 HX 370) | Linux QEMU with nested KVM | Alpine Linux x86-64 | [WSL2 setup and lifecycle test](docs/wsl2.md) |
 
-Other Linux distributions, macOS, and Windows on Arm have yet to pass qualification.
+Other Linux distributions and Windows on Arm have yet to pass qualification.
 
 ## Install or upgrade
 
@@ -127,7 +128,7 @@ Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/junzhengca/
 & $setup
 ```
 
-**Linux x86-64 (Ubuntu, Fedora, or WSL2 Alpine 3.23)** — run from your regular Linux account:
+**Linux x86-64 (Ubuntu, Fedora, or WSL2 Alpine 3.23) or macOS (Apple Silicon / Intel)** — run from your regular user account:
 
 ```sh
 curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
@@ -137,7 +138,7 @@ curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/k
 
 What the installer does:
 - Downloads and verifies the prebuilt CLI, sets up QEMU and host tools, pulls the pinned Alpine guest image, and boots a disposable VM to verify everything works before switching your active `karibako`.
-- System changes may prompt for administrator access. If Windows asks for a restart or Linux asks for a fresh login, follow the prompt and rerun the same command.
+- System changes on Windows and Linux may prompt for administrator access; macOS installs per-user without `sudo` (installing QEMU via Homebrew if missing). If Windows asks for a restart or Linux asks for a fresh login, follow the prompt and rerun the same command.
 - In a minimal Alpine WSL2 distro with only a root shell, run `sh karibako-install.sh --user YOUR_LINUX_USERNAME`.
 - **Upgrading:** Rerun the exact same command. Karibako keeps your existing sandboxes, exports, packs, and `KARIBAKO_HOME` intact. See the platform guides above for offline installs or source builds.
 
@@ -172,9 +173,14 @@ Then fetch the exported branch into your host checkout to inspect the diff:
   git fetch (Join-Path $state staging.git) refs/heads/fix-parser
   git diff HEAD FETCH_HEAD
   ```
-- **Linux (WSL2):**
+- **Linux (native / WSL2):**
   ```sh
   git fetch "${KARIBAKO_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/Karibako}/staging.git" refs/heads/fix-parser
+  git diff HEAD FETCH_HEAD
+  ```
+- **macOS:**
+  ```sh
+  git fetch "${KARIBAKO_HOME:-$HOME/Library/Caches/Karibako}/staging.git" refs/heads/fix-parser
   git diff HEAD FETCH_HEAD
   ```
 
@@ -212,11 +218,11 @@ See [Extensions and examples](docs/extensions.md) for working offline Go pack, B
 
 ## Architecture
 
-Your coding agent, IDE, or automation harness stays on the **host**—where your LLM credentials and main checkout live—and uses `karibako` to execute commands, builds, dev servers, and tests inside a dedicated Alpine Linux x86-64 VM. Each VM runs with its own kernel, private copy-on-write disk, and loopback-only network (`-nic none`). All host-guest control, SSH execution, port forwarding, file transfers, and granted HTTP service traffic flows over a single `virtio-serial` channel (`org.karibako.control`) multiplexed with `yamux`.
+Your coding agent, IDE, or automation harness stays on the **host**—where your LLM credentials and main checkout live—and uses `karibako` to execute commands, builds, dev servers, and tests inside a dedicated Alpine Linux VM. Each VM runs with its own kernel, private copy-on-write disk, and loopback-only network (`-nic none`). All host-guest control, SSH execution, port forwarding, file transfers, and granted HTTP service traffic flows over a single `virtio-serial` channel (`org.karibako.control`) multiplexed with `yamux`.
 
 ```mermaid
 flowchart LR
-    subgraph Host["Host OS (Windows x64, Native Linux, or WSL2)"]
+    subgraph Host["Host OS (Windows x64, Linux, or macOS)"]
         Agent["Coding Agent / User / Harness"]
         CLI["karibako CLI (exec / shell / export / forward)"]
         subgraph Sup["Per-VM Supervisor (karibako _supervise)"]
@@ -230,7 +236,7 @@ flowchart LR
         Upstream["Granted Host HTTP(S) Services"]
     end
 
-    subgraph VMM["QEMU (q35, WHPX or KVM, -nic none)"]
+    subgraph VMM["QEMU (q35 or virt, WHPX, KVM, or HVF, -nic none)"]
         QEMUCore["QMP + vCPU / Memory"]
         VirtIO["virtio-serial + virtio-blk + ISO9660"]
     end
@@ -281,20 +287,20 @@ flowchart LR
 
 ### Platform architecture guides
 
-Both hosts share the same guest image, `yamux` protocol, and export model while using native OS primitives underneath:
+All three hosts share the same guest `yamux` protocol and export model while using native OS primitives underneath:
 
-| Layer | Windows x64 | Linux x64 (WSL2) |
-| --- | --- | --- |
-| Hypervisor & QEMU flags | WHPX (`WinHvPlatform.dll`), `-machine q35 -accel whpx` | Nested KVM (`/dev/kvm`), `-machine q35 -accel kvm -cpu host` |
-| Supervisor containment | Windows Job Object (`KILL_ON_JOB_CLOSE`), `DETACHED_PROCESS` | `setsid`, `runtime.LockOSThread()` + `Pdeathsig: SIGKILL` |
-| Directory protection | Protected NTFS DACL (`SYSTEM` + current user SID) | Strict `0700` mode and `euid` ownership checks |
-| File locking | `LockFileEx` (shared / exclusive, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) |
-| Default `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` |
-| Detailed guide | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (WSL2 KVM) architecture](docs/architecture-linux.md) |
+| Layer | Windows x64 | Linux x64 (Native & WSL2) | macOS (Apple Silicon & Intel) |
+| --- | --- | --- | --- |
+| Hypervisor & QEMU flags | WHPX (`WinHvPlatform.dll`), `-machine q35 -accel whpx` | KVM (`/dev/kvm`), `-machine q35 -accel kvm -cpu host` | HVF (`kern.hv_support`), `-machine virt,highmem=on` (`arm64` UEFI) or `q35` (`amd64`), `-accel hvf -cpu host` |
+| Supervisor containment | Windows Job Object (`KILL_ON_JOB_CLOSE`), `DETACHED_PROCESS` | `setsid`, `runtime.LockOSThread()` + `Pdeathsig: SIGKILL` | `setsid`, `karibako _guard` (`kqueue EVFILT_PROC NOTE_EXIT`) + process group |
+| Directory protection | Protected NTFS DACL (`SYSTEM` + current user SID) | Strict `0700` mode and `euid` ownership checks | Strict `0700` mode and `euid` ownership checks |
+| File locking | `LockFileEx` (shared / exclusive, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) |
+| Default `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` | `~/Library/Caches/Karibako` |
+| Detailed guide | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (Native KVM & WSL2) architecture](docs/architecture-linux.md) | [macOS (HVF) architecture](docs/architecture-macos.md) |
 
 ## Isolation and limits
 
-- **VM boundary:** Each guest gets a private `qcow2` overlay, fresh per-VM Ed25519 SSH keys, a `virtio-serial` control link, and no virtual NIC. Windows binds QEMU to its supervisor with a Job Object; Linux terminates QEMU on supervisor exit via a parent-death signal.
+- **VM boundary:** Each guest gets a private `qcow2` overlay, fresh per-VM Ed25519 SSH keys, a `virtio-serial` control link, and no virtual NIC. Windows binds QEMU to its supervisor with a Job Object; Linux terminates QEMU on supervisor exit via a parent-death signal; macOS monitors supervisor exit via a `kqueue` guard process.
 - **What stays outside the VM:** Your host checkout, environment variables, credentials, and Docker socket are not exposed to the guest. (Watch what you pass to `--snapshot`: an explicitly imported directory can still contain secrets.)
 - **Recovery scope:** The export and destroy guards cover Git state under `/workspace` and files under `/artifacts`. Quiesce background writers before running `export` or `destroy`.
 - **Minimal guest image:** The base guest ships BusyBox, Git, OpenSSH, and `karibako-guestbridge`. Bring additional Linux binaries or dependencies via your project or packs.
