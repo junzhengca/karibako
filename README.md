@@ -1,5 +1,7 @@
 # Karibako
 
+English | [简体中文](README.zh-CN.md)
+
 <img src="docs/assets/karibako.png" width="128" height="128" alt="Karibako mascot peeking over four stacked boxes">
 
 **Give every coding agent its own disposable Linux VM on your laptop.**
