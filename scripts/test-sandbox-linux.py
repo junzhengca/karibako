@@ -37,7 +37,7 @@ def check_forward(binary, env, fixture):
                 proc.wait(timeout=5)
 
 
-def smoke(binary, image, cpus=None):
+def smoke(binary, image, cpus=None, sequential=False):
     if sys.platform not in ("linux", "darwin") or os.geteuid() == 0:
         raise SystemExit("Run the smoke test as a non-root Linux or macOS user with hypervisor access.")
     if not __debug__:
@@ -100,7 +100,8 @@ def smoke(binary, image, cpus=None):
 
         boots = {}
         boot_id = "/proc/sys/kernel/random/boot_id"
-        for name in ("one", "two"):
+
+        def verify_fresh(name):
             cli("create", name, *options)
             boots[name] = uuid.UUID(guest(name, "cat", boot_id).decode())
             assert guest(name, "id", "-un") == b"agent"
@@ -110,24 +111,49 @@ def smoke(binary, image, cpus=None):
             assert guest(name, "git", "rev-parse", "HEAD") == git(repo, "rev-parse", "HEAD")
             blocks = int(guest(name, "df", "-kP", "/workspace").splitlines()[-1].split()[1])
             assert 1_800_000 <= blocks <= 2_097_152, f"unexpected 2 GiB guest disk capacity: {blocks} KiB"
-        assert boots["one"] != boots["two"], "guests share a boot ID"
-        rows = json.loads(cli("list", "--json"))
-        assert {r["name"] for r in rows if r["running"] and r["imported"]} == {"one", "two"}, rows
+
         disks = home / "instances"
-        assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
+        if sequential:
+            verify_fresh("one")
+            shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
+            assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
+            guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
+            guard = run(binary, "destroy", "one", status=125)
+            assert b"unexported work" in guard.stderr, guard.stderr
+            guest("one", "git", "commit", "-qam", "edited")
+            head = guest("one", "git", "rev-parse", "HEAD")
+            cli("stop", "one")
+            assert not json.loads(cli("inspect", "one"))["running"]
 
-        shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
-        assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
-        guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
-        assert guest("two", "cat", "tracked.txt") == b"baseline" and tracked.read_bytes() == b"baseline\n"
-        guard = run(binary, "destroy", "one", status=125)
-        assert b"unexported work" in guard.stderr, guard.stderr
-        guest("one", "git", "commit", "-qam", "edited")
-        head = guest("one", "git", "rev-parse", "HEAD")
-        print("Passed binary run, shell, two-VM isolation and guarded destroy", flush=True)
+            verify_fresh("two")
+            assert boots["one"] != boots["two"], "guests share a boot ID"
+            rows = json.loads(cli("list", "--json"))
+            assert {r["name"] for r in rows if r["imported"]} == {"one", "two"}, rows
+            assert {r["name"] for r in rows if r["running"]} == {"two"}, rows
+            assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
+            assert guest("two", "cat", "tracked.txt") == b"baseline" and tracked.read_bytes() == b"baseline\n"
+            cli("destroy", "two")
+            print("Passed binary run, shell, two-VM isolation and guarded destroy (sequential)", flush=True)
+        else:
+            for name in ("one", "two"):
+                verify_fresh(name)
+            assert boots["one"] != boots["two"], "guests share a boot ID"
+            rows = json.loads(cli("list", "--json"))
+            assert {r["name"] for r in rows if r["running"] and r["imported"]} == {"one", "two"}, rows
+            assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
 
-        cli("stop", "one")
-        assert not json.loads(cli("inspect", "one"))["running"]
+            shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
+            assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
+            guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
+            assert guest("two", "cat", "tracked.txt") == b"baseline" and tracked.read_bytes() == b"baseline\n"
+            guard = run(binary, "destroy", "one", status=125)
+            assert b"unexported work" in guard.stderr, guard.stderr
+            guest("one", "git", "commit", "-qam", "edited")
+            head = guest("one", "git", "rev-parse", "HEAD")
+            print("Passed binary run, shell, two-VM isolation and guarded destroy", flush=True)
+
+            cli("stop", "one")
+            assert not json.loads(cli("inspect", "one"))["running"]
         cli("start", "one")
         assert json.loads(cli("inspect", "one"))["running"]
         assert uuid.UUID(guest("one", "cat", boot_id).decode()) != boots["one"]
@@ -142,7 +168,8 @@ def smoke(binary, image, cpus=None):
         assert artifact.read_bytes() == b"recovered\n"
         assert git(home / "staging.git", "rev-parse", "refs/heads/one") == head
         cli("destroy", "one")
-        cli("destroy", "two")
+        if not sequential:
+            cli("destroy", "two")
         assert json.loads(cli("list", "--json")) == [] and not any(disks.iterdir())
     except BaseException:
         print(f"Retaining fixture for diagnosis: {fixture}", file=sys.stderr)
@@ -161,4 +188,5 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path, help="Linux karibako executable beside its guestbridge and APKs")
     parser.add_argument("image", type=Path, help="pinned Alpine base qcow2")
     parser.add_argument("--cpus", type=int, default=None, help="override vCPUs per sandbox")
+    parser.add_argument("--sequential", action="store_true", help="run sandboxes sequentially (for nested CI VMs that cannot host concurrent VMs)")
     smoke(**vars(parser.parse_args()))

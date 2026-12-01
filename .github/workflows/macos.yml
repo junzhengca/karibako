@@ -98,10 +98,6 @@ jobs:
           base=$("$KARIBAKO_BIN_DIR/karibako" image pull --offline)
           echo "INSTALLED_CLI=$KARIBAKO_BIN_DIR/karibako" >> "$GITHUB_ENV"
           echo "BASE_IMAGE=$base" >> "$GITHUB_ENV"
-      - name: Run HVF sandbox lifecycle test
-        if: steps.probe.outputs.hv == '1'
-        timeout-minutes: 10
-        run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --cpus 1
       - name: Run HVF services and packs test
         if: steps.probe.outputs.hv == '1'
         timeout-minutes: 8
@@ -110,6 +106,10 @@ jobs:
         if: steps.probe.outputs.hv == '1'
         timeout-minutes: 8
         run: python3 scripts/test-upgrade.py "$INSTALLED_CLI" "$PWD/build/darwin-${{ matrix.arch }}/karibako" "$BASE_IMAGE"
+      - name: Run HVF sandbox lifecycle test
+        if: steps.probe.outputs.hv == '1'
+        timeout-minutes: 12
+        run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --sequential
       - name: Verify image pull and doctor diagnostics without nested HVF
         if: steps.probe.outputs.hv != '1'
         timeout-minutes: 5
