@@ -6,11 +6,75 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestPlanConfigSource(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	t.Setenv("KARIBAKO_HOME", filepath.Join(root, "state"))
+	repo := filepath.Join(root, "repo")
+	if err := os.Mkdir(repo, 0700); err != nil {
+		t.Fatal(err)
+	}
+	defaultPath := filepath.Join(repo, "karibako.toml")
+	custom := filepath.Join(root, "ci.toml")
+	for path, contents := range map[string]string{defaultPath: "[resources]\nmemory_mib=1536", custom: "[resources]\nmemory_mib=2048"} {
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, source string
+		memory       int
+		args         []string
+	}{
+		{"defaults", "", 1024, nil},
+		{"checkout default", defaultPath, 1536, []string{"--repo", repo}},
+		{"explicit with checkout", custom, 2048, []string{"--repo", repo, "--config", "ci.toml"}},
+		{"snapshot with override", custom, 768, []string{"--repo", repo, "--snapshot", "--config", "ci.toml", "--memory", "768"}},
+		{"explicit without checkout", custom, 2048, []string{"--config", "ci.toml"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := cli(context.Background(), append([]string{"plan"}, tc.args...), nil, &out, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			var plan struct {
+				Source string `json:"config_source"`
+				Memory int    `json:"memory_mib"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &plan); err != nil {
+				t.Fatal(err)
+			}
+			if plan.Source != tc.source || plan.Memory != tc.memory {
+				t.Fatalf("unexpected plan: %s", out.Bytes())
+			}
+		})
+	}
+}
+
+func TestConfigOptionFailsClosedOnEveryCommand(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("KARIBAKO_HOME", filepath.Join(root, "state"))
+	for _, args := range [][]string{
+		{"plan", "--config", filepath.Join(root, "missing.toml")},
+		{"create", "sandbox", "--config", root},
+		{"run", "--config=", "--", "true"},
+	} {
+		if err := cli(context.Background(), args, nil, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "--config") {
+			t.Errorf("%v: expected --config error, got %v", args, err)
+		}
+	}
+}
 
 func TestUnknownCommandFailsAndHelpNamesLifecycle(t *testing.T) {
 	var out bytes.Buffer

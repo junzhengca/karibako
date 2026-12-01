@@ -23,7 +23,7 @@ func (s Store) serveServices(mux *yamux.Session, sp Spec, dir string) {
 	if len(sp.Services) == 0 {
 		return
 	}
-	current, err := project.Load(sp.Repo, s.Home)
+	current, err := project.LoadFrom(sp.Repo, s.Home, sp.ConfigPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "service grants disabled:", err)
 		current.Services = nil

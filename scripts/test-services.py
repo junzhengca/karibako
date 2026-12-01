@@ -69,7 +69,8 @@ executable = true
             (repo / "hello.go").write_text('package main\nimport "fmt"\nfunc main(){fmt.Println("guest-go-ok")}\n', encoding="utf-8")
         recipe = recipe_text.encode("utf-8")
         (pack / "pack.toml").write_bytes(recipe)
-        (repo / "karibako.toml").write_text(
+        profile = fixture / "services profile.toml"
+        profile.write_text(
             f'''[[packs]]
 name = "tools"
 version = "1.0"
@@ -84,7 +85,8 @@ kind = "bazel-http"
 port = 9092
 methods = ["GET", "HEAD"]
 ''', encoding="utf-8")
-        cli("plan", "--repo", str(repo), success=False)
+        options = ("--repo", repo, "--snapshot", "--config", profile, "--memory", "768")
+        cli("plan", *options, success=False)
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Cache) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -98,9 +100,10 @@ methods = ["GET", "HEAD"]
 endpoint = "http://127.0.0.1:{server.server_port}"
 ''', encoding="utf-8")
             try:
-                plan = json.loads(cli("plan", "--repo", str(repo), "--memory", "768"))
+                plan = json.loads(cli("plan", *options))
                 assert plan["memory_mib"] == 768 and plan["services"][0]["port"] == 9092
-                cli("create", "services", "--offline", "--snapshot", "--repo", str(repo), "--memory", "768")
+                assert Path(plan["config_source"]) == profile
+                cli("create", "services", "--offline", *options)
                 assert cli("task", "services", "status") == "ready"
                 if go_archive:
                     cli("exec", "services", "--", "tar", "-xzf", guest_pack + "/go.tar.gz", "-C", "/home/agent")
@@ -113,11 +116,14 @@ endpoint = "http://127.0.0.1:{server.server_port}"
                 cli("exec", "services", "--", "wget", "-qO-", "--post-data=x", url + resource, success=False)
                 assert seen == [resource], seen
                 cli("stop", "services")
+                cli("start", "services")
+                assert cli("exec", "services", "--", "wget", "-qO-", url + resource) == payload.decode()
+                cli("stop", "services")
                 config.unlink()
                 cli("start", "services")
                 assert cli("task", "services", "status") == "ready"
                 cli("exec", "services", "--", "wget", "-qO-", url + resource, success=False)
-                assert seen == [resource], seen
+                assert seen == [resource, resource], seen
                 cli("destroy", "services")
             finally:
                 server.shutdown()

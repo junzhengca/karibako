@@ -85,6 +85,13 @@ def smoke(binary, image, cpus=None, sequential=False):
         git(repo, "-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "baseline")
         private = repo / "private.txt"
         private.write_bytes(os.urandom(32))
+        profile = fixture / "ci profile.toml"
+        profile.write_text('''[resources]
+memory_mib = 512
+disk_gib = 2
+[hooks]
+setup = [["touch", "/tmp/custom-config-loaded"]]
+''', encoding="utf-8")
         options = ("--offline", "--repo", repo, "--memory", "512", "--disk", "2")
         if cpus is not None:
             options = options + ("--cpus", str(cpus))
@@ -92,7 +99,10 @@ def smoke(binary, image, cpus=None, sequential=False):
         want_provider = "qemu-hvf" if sys.platform == "darwin" else "qemu-kvm"
         assert (plan["provider"], plan["network"], plan["repo"]) == (want_provider, "none", str(repo)), plan
         nonce = b"\x00\xff" + os.urandom(128)
-        result = run(binary, "run", *options, "--", "sh", "-c", "cat; exit 41", data=nonce, status=41)
+        run_options = ("--cpus", str(cpus)) if cpus is not None else ()
+        result = run(binary, "run", "--offline", "--config", profile.name, *run_options,
+                     "--", "sh", "-ec", "test ! -e tracked.txt; test -f /tmp/custom-config-loaded; cat; exit 41",
+                     data=nonce, status=41)
         assert result.stdout == nonce, "run changed guest stdin/stdout"
         task, = json.loads(cli("list", "--json"))
         assert task["running"] and task["imported"]
@@ -102,7 +112,8 @@ def smoke(binary, image, cpus=None, sequential=False):
         boot_id = "/proc/sys/kernel/random/boot_id"
 
         def verify_fresh(name):
-            cli("create", name, *options)
+            cli("create", name, *options, "--config", profile)
+            guest(name, "test", "-f", "/tmp/custom-config-loaded")
             boots[name] = uuid.UUID(guest(name, "cat", boot_id).decode())
             assert guest(name, "id", "-un") == b"agent"
             assert guest(name, "ls", "-1", "/sys/class/net") == b"lo"
