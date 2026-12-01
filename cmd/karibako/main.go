@@ -32,8 +32,8 @@ const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test]
   karibako image pull [--offline]
-  karibako plan [--repo PATH] [--ref REF]
-  karibako create NAME [--repo PATH] [--ref HEAD] [--snapshot] [--offline]
+  karibako plan [--repo PATH] [--ref REF] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako create NAME [--repo PATH] [--ref HEAD] [--snapshot] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--offline] -- COMMAND [ARG...]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME TASK [ARG...]
@@ -77,12 +77,20 @@ func jsonOut(w io.Writer, value any) error {
 	return e.Encode(value)
 }
 func boot(ctx context.Context, s vm.Store, sp vm.Spec) error {
-	ctx, cancel := context.WithTimeout(ctx, 150*time.Second)
+	timeout := 150 * time.Second
+	if sp.IsWindowsGuest() {
+		timeout = 300 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return s.Start(ctx, sp)
 }
 func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	timeout := 30 * time.Second
+	if sp.IsWindowsGuest() {
+		timeout = 90 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return s.Stop(ctx, sp, force)
 }
@@ -118,6 +126,10 @@ func parseOptions(args []string, home string) (options, error) {
 	memory := fs.Int("memory", 1024, "guest RAM in MiB")
 	cpus := fs.Int("cpus", 2, "guest cores")
 	disk := fs.Int("disk", 12, "guest disk GiB")
+	guestOS := fs.String("guest", "", "guest OS (linux or windows)")
+	image := fs.String("image", "", "base qcow2 filename in KARIBAKO_HOME/images (Windows guests)")
+	imageSHA256 := fs.String("image-sha256", "", "SHA-256 digest of --image (Windows guests)")
+	firmware := fs.String("firmware", "", "guest firmware (bios or uefi)")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
@@ -141,18 +153,46 @@ func parseOptions(args []string, home string) (options, error) {
 	if err != nil {
 		return o, err
 	}
-	fs.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "memory":
-			cfg.MemoryMiB = *memory
-		case "cpus":
-			cfg.CPUs = *cpus
-		case "disk":
-			cfg.DiskGiB = *disk
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if visited["guest"] && *guestOS != cfg.Guest.OS {
+		defaults := project.DefaultConfig(*guestOS)
+		if cfg.Guest.OS == project.GuestLinux && *guestOS == project.GuestWindows {
+			if cfg.CPUs == 2 && !visited["cpus"] {
+				cfg.CPUs = defaults.CPUs
+			}
+			if cfg.MemoryMiB == 1024 && !visited["memory"] {
+				cfg.MemoryMiB = defaults.MemoryMiB
+			}
+			if cfg.DiskGiB == 12 && !visited["disk"] {
+				cfg.DiskGiB = defaults.DiskGiB
+			}
+			if !visited["firmware"] {
+				cfg.Guest.Firmware = defaults.Guest.Firmware
+			}
 		}
-	})
-	if cfg.CPUs < 1 || cfg.CPUs > 32 || cfg.MemoryMiB < 512 || cfg.MemoryMiB > 65536 || cfg.DiskGiB < 2 || cfg.DiskGiB > 128 {
-		return o, errors.New("require 1–32 CPUs, 512–65536 MiB RAM, and 2–128 GiB disk")
+		cfg.Guest.OS = *guestOS
+	}
+	if visited["image"] {
+		cfg.Guest.Image = *image
+	}
+	if visited["image-sha256"] {
+		cfg.Guest.SHA256 = *imageSHA256
+	}
+	if visited["firmware"] {
+		cfg.Guest.Firmware = *firmware
+	}
+	if visited["memory"] {
+		cfg.MemoryMiB = *memory
+	}
+	if visited["cpus"] {
+		cfg.CPUs = *cpus
+	}
+	if visited["disk"] {
+		cfg.DiskGiB = *disk
+	}
+	if err := cfg.Validate(); err != nil {
+		return o, err
 	}
 	o.config = cfg
 	return o, nil
@@ -162,7 +202,13 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
 		return sp, errors.New(strings.Join(problems, "; "))
 	}
-	base, err := assets.EnsureBase(s.Home, o.offline)
+	var base string
+	var err error
+	if o.config.Guest.OS == project.GuestWindows {
+		base, err = assets.VerifyLocalImage(s.Home, o.config.Guest.Image, o.config.Guest.SHA256)
+	} else {
+		base, err = assets.EnsureBase(s.Home, o.offline)
+	}
 	if err != nil {
 		return sp, err
 	}
@@ -170,12 +216,16 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	if err != nil {
 		return sp, err
 	}
+	bridgeName := "guestbridge"
+	if o.config.Guest.OS == project.GuestWindows {
+		bridgeName = "guestbridge.exe"
+	}
 	lock, err := s.Lock(name)
 	if err != nil {
 		return sp, err
 	}
 	defer lock.Close()
-	sp, err = s.Prepare(name, base, filepath.Join(filepath.Dir(exe), "guestbridge"), o.repo, o.config)
+	sp, err = s.Prepare(name, base, filepath.Join(filepath.Dir(exe), bridgeName), o.repo, o.config)
 	if err != nil {
 		return sp, err
 	}
@@ -183,10 +233,11 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 		return sp, err
 	}
 	var head string
+	guestOS := sp.EffectiveGuestOS()
 	if o.snapshot {
-		head, err = workspace.Snapshot(remote(ctx, s, sp), o.repo)
+		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS)
 	} else {
-		head, err = workspace.Import(remote(ctx, s, sp), o.repo, o.ref)
+		head, err = workspace.ImportFor(remote(ctx, s, sp), o.repo, o.ref, guestOS)
 	}
 	if err != nil {
 		return sp, fmt.Errorf("import into %s: %w (guest retained)", name, err)
@@ -194,7 +245,7 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	if err = s.SetWorkspace(sp, head); err != nil {
 		return sp, err
 	}
-	if err = workspace.InstallPackFiles(remote(ctx, s, sp), o.config.Files); err != nil {
+	if err = workspace.InstallPackFilesFor(remote(ctx, s, sp), o.config.Files, guestOS); err != nil {
 		return sp, fmt.Errorf("install pack files in %s: %w (guest retained)", name, err)
 	}
 	for i, argv := range o.config.Hooks {
@@ -298,12 +349,20 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		if op == "plan" {
-			return jsonOut(out, map[string]any{
-				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": "linux/amd64", "network": "none",
-				"repo": o.repo, "ref": o.ref, "snapshot": o.snapshot, "base_sha512": assets.BaseSHA512,
+			plan := map[string]any{
+				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": o.config.Guest.OS + "/amd64",
+				"firmware": o.config.Guest.Firmware, "network": "none",
+				"repo": o.repo, "ref": o.ref, "snapshot": o.snapshot,
 				"cpus": o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
 				"tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "pack_files": o.config.Files,
-			})
+			}
+			if o.config.Guest.OS == project.GuestWindows {
+				plan["base_image"] = o.config.Guest.Image
+				plan["base_sha256"] = o.config.Guest.SHA256
+			} else {
+				plan["base_sha512"] = assets.BaseSHA512
+			}
+			return jsonOut(out, plan)
 		}
 		fmt.Fprintln(errout, "sandbox", name)
 		sp, err := create(ctx, s, name, o)
@@ -481,7 +540,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err = boot(ctx, s, sp); err != nil {
 			return err
 		}
-		if err = workspace.ExportSelected(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts); err != nil {
+		if err = workspace.ExportSelectedFor(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS()); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, filepath.Join(s.Home, "exports", sp.Name))
@@ -498,7 +557,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if err = boot(ctx, s, sp); err != nil {
 				return err
 			}
-			dirty, err := workspace.Dirty(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD)
+			dirty, err := workspace.DirtyFor(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD, sp.EffectiveGuestOS())
 			if err != nil {
 				return err
 			}

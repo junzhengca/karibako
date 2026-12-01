@@ -37,12 +37,12 @@
 
 ## 支持的平台
 
-两种安装方式均运行 Alpine Linux 3.23.4 x86-64 客户机。
+两种宿主机默认开箱运行 Alpine Linux 3.23.4 x86-64 客户机。Windows x64 宿主机还支持运行隔离的 [Windows 客户机虚拟机](docs/windows-guests.md)（使用用户自备并经 SHA-256 校验的基础 `.qcow2` 镜像，例如基于微软官方 Windows Evaluation 评估版 ISO 制作）。
 
-| 宿主机环境 | 虚拟化方案 | 安装与离线指南（英文） |
-| --- | --- | --- |
-| Windows 11 Home x64 | QEMU + Windows Hypervisor Platform (WHPX) | [Windows setup](docs/setup.md) |
-| Windows 11 Home x64 上 WSL2 内的 Alpine 3.23.4 x86-64（已于 AMD Ryzen AI 9 HX 370 验证） | Linux QEMU + 嵌套 KVM | [WSL2 setup and lifecycle test](docs/wsl2.md) |
+| 宿主机环境 | 虚拟化方案 | 支持的客户机 | 安装与离线指南（英文） |
+| --- | --- | --- | --- |
+| Windows 11 Home x64 | QEMU + Windows Hypervisor Platform (WHPX) | Alpine Linux x86-64、[Windows x86-64](docs/windows-guests.md) | [Windows setup](docs/setup.md) |
+| Windows 11 Home x64 上 WSL2 内的 Alpine 3.23.4 x86-64（已于 AMD Ryzen AI 9 HX 370 验证） | Linux QEMU + 嵌套 KVM | Alpine Linux x86-64 | [WSL2 setup and lifecycle test](docs/wsl2.md) |
 
 裸机 Linux、其他 WSL2 配置、macOS 以及 Windows on Arm 尚未通过硬件验证。
 

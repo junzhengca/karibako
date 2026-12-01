@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -17,7 +18,25 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
+const (
+	GuestLinux   = "linux"
+	GuestWindows = "windows"
+
+	FirmwareBIOS = "bios"
+	FirmwareUEFI = "uefi"
+)
+
+var hostOS = runtime.GOOS
+
+type Guest struct {
+	OS       string `toml:"os" json:"os"`
+	Image    string `toml:"image" json:"image,omitempty"`
+	SHA256   string `toml:"sha256" json:"sha256,omitempty"`
+	Firmware string `toml:"firmware" json:"firmware,omitempty"`
+}
+
 type Config struct {
+	Guest     Guest               `json:"guest"`
 	CPUs      int                 `json:"vcpus"`
 	MemoryMiB int                 `json:"memory_mib"`
 	DiskGiB   int                 `json:"disk_gib"`
@@ -25,6 +44,70 @@ type Config struct {
 	Hooks     [][]string          `json:"hooks,omitempty"`
 	Files     []File              `json:"files,omitempty"`
 	Services  []Service           `json:"services,omitempty"`
+}
+
+func DefaultConfig(guestOS string) Config {
+	if guestOS == GuestWindows {
+		return Config{
+			Guest:     Guest{OS: GuestWindows, Firmware: FirmwareUEFI},
+			CPUs:      4,
+			MemoryMiB: 4096,
+			DiskGiB:   64,
+		}
+	}
+	return Config{
+		Guest:     Guest{OS: GuestLinux, Firmware: FirmwareBIOS},
+		CPUs:      2,
+		MemoryMiB: 1024,
+		DiskGiB:   12,
+	}
+}
+
+func (c *Config) Validate() error {
+	if c.Guest.OS == "" {
+		c.Guest.OS = GuestLinux
+	}
+	switch c.Guest.OS {
+	case GuestLinux:
+		if c.Guest.Image != "" || c.Guest.SHA256 != "" {
+			return errors.New("custom guest image and sha256 are only supported for Windows guests")
+		}
+		if c.Guest.Firmware == "" {
+			c.Guest.Firmware = FirmwareBIOS
+		}
+		if c.Guest.Firmware != FirmwareBIOS && c.Guest.Firmware != FirmwareUEFI {
+			return fmt.Errorf("unsupported guest firmware %q (use bios or uefi)", c.Guest.Firmware)
+		}
+		if c.CPUs < 1 || c.CPUs > 32 || c.MemoryMiB < 512 || c.MemoryMiB > 65536 || c.DiskGiB < 2 || c.DiskGiB > 128 {
+			return errors.New("resources require 1–32 vcpus, 512–65536 memory_mib, and 2–128 disk_gib")
+		}
+	case GuestWindows:
+		if hostOS != "windows" {
+			return errors.New("Windows guest VMs are only supported on Windows hosts")
+		}
+		if c.Guest.Image == "" || c.Guest.SHA256 == "" {
+			return errors.New("Windows guests require guest.image and guest.sha256")
+		}
+		if strings.Contains(c.Guest.Image, "/") || !portablePath(c.Guest.Image) || !strings.HasSuffix(strings.ToLower(c.Guest.Image), ".qcow2") {
+			return fmt.Errorf("invalid Windows base image filename %q (expected a .qcow2 filename in KARIBAKO_HOME/images)", c.Guest.Image)
+		}
+		if !sha256Hex.MatchString(c.Guest.SHA256) {
+			return errors.New("Windows guest sha256 must be a 64-character hex digest")
+		}
+		c.Guest.SHA256 = strings.ToLower(c.Guest.SHA256)
+		if c.Guest.Firmware == "" {
+			c.Guest.Firmware = FirmwareUEFI
+		}
+		if c.Guest.Firmware != FirmwareUEFI && c.Guest.Firmware != FirmwareBIOS {
+			return fmt.Errorf("unsupported guest firmware %q (use uefi or bios)", c.Guest.Firmware)
+		}
+		if c.CPUs < 2 || c.CPUs > 32 || c.MemoryMiB < 2048 || c.MemoryMiB > 65536 || c.DiskGiB < 20 || c.DiskGiB > 128 {
+			return errors.New("Windows guest resources require 2–32 vcpus, 2048–65536 memory_mib, and 20–128 disk_gib")
+		}
+	default:
+		return fmt.Errorf("unsupported guest os %q (use linux or windows)", c.Guest.OS)
+	}
+	return nil
 }
 
 type Service struct {
@@ -52,7 +135,7 @@ type pack struct {
 
 // Load reads manifests without running commands or contacting services.
 func Load(repo, home string) (Config, error) {
-	cfg := Config{CPUs: 2, MemoryMiB: 1024, DiskGiB: 12}
+	cfg := DefaultConfig(GuestLinux)
 	if repo == "" {
 		return cfg, nil
 	}
@@ -65,10 +148,11 @@ func Load(repo, home string) (Config, error) {
 		return Config{}, err
 	}
 	var project struct {
+		Guest     Guest `toml:"guest"`
 		Resources struct {
-			CPUs      int `toml:"vcpus"`
-			MemoryMiB int `toml:"memory_mib"`
-			DiskGiB   int `toml:"disk_gib"`
+			CPUs      *int `toml:"vcpus"`
+			MemoryMiB *int `toml:"memory_mib"`
+			DiskGiB   *int `toml:"disk_gib"`
 		} `toml:"resources"`
 		Tasks map[string][]string `toml:"tasks"`
 		Hooks struct {
@@ -77,7 +161,6 @@ func Load(repo, home string) (Config, error) {
 		Services []Service `toml:"services"`
 		Packs    []pack    `toml:"packs"`
 	}
-	project.Resources.CPUs, project.Resources.MemoryMiB, project.Resources.DiskGiB = cfg.CPUs, cfg.MemoryMiB, cfg.DiskGiB
 	err = readManifest(repo, "karibako.toml", "", &project)
 	if errors.Is(err, os.ErrNotExist) {
 		return cfg, nil
@@ -85,9 +168,26 @@ func Load(repo, home string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.CPUs, cfg.MemoryMiB, cfg.DiskGiB = project.Resources.CPUs, project.Resources.MemoryMiB, project.Resources.DiskGiB
-	if cfg.CPUs < 1 || cfg.CPUs > 32 || cfg.MemoryMiB < 512 || cfg.MemoryMiB > 65536 || cfg.DiskGiB < 2 || cfg.DiskGiB > 128 {
-		return Config{}, errors.New("resources require 1–32 vcpus, 512–65536 memory_mib, and 2–128 disk_gib")
+	guestOS := project.Guest.OS
+	if guestOS == "" {
+		guestOS = GuestLinux
+	}
+	cfg = DefaultConfig(guestOS)
+	cfg.Guest = project.Guest
+	if cfg.Guest.OS == "" {
+		cfg.Guest.OS = GuestLinux
+	}
+	if project.Resources.CPUs != nil {
+		cfg.CPUs = *project.Resources.CPUs
+	}
+	if project.Resources.MemoryMiB != nil {
+		cfg.MemoryMiB = *project.Resources.MemoryMiB
+	}
+	if project.Resources.DiskGiB != nil {
+		cfg.DiskGiB = *project.Resources.DiskGiB
+	}
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
 	}
 	cfg.Tasks = project.Tasks
 	if err := resolvePacks(home, project.Packs, &cfg); err != nil {

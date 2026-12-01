@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"crypto/sha256"
 	"crypto/sha512"
 	"fmt"
 	"net/http"
@@ -99,5 +100,35 @@ func TestFailedDownloadsLeaveNoImage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestVerifyLocalImageChecksDigestAndPathSafety(t *testing.T) {
+	home := t.TempDir()
+	images := filepath.Join(home, "images")
+	if err := os.Mkdir(images, 0700); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("fake windows qcow2 payload")
+	sum := fmt.Sprintf("%x", sha256.Sum256(payload))
+	imgPath := filepath.Join(images, "win11-eval.qcow2")
+	if err := os.WriteFile(imgPath, payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := VerifyLocalImage(home, "win11-eval.qcow2", strings.ToUpper(sum))
+	if err != nil || got != imgPath {
+		t.Fatalf("VerifyLocalImage = %q, %v; want %q", got, err, imgPath)
+	}
+	if _, err := VerifyLocalImage(home, "win11-eval.qcow2", strings.Repeat("0", 64)); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("expected SHA-256 mismatch, got %v", err)
+	}
+	if _, err := VerifyLocalImage(home, "missing.qcow2", sum); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("expected missing image error, got %v", err)
+	}
+	for _, bad := range []string{"../win11-eval.qcow2", `sub\win.qcow2`, "sub/win.qcow2", "win.iso", ""} {
+		if _, err := VerifyLocalImage(home, bad, sum); err == nil {
+			t.Fatalf("accepted unsafe filename %q", bad)
+		}
 	}
 }

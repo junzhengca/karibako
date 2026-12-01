@@ -174,13 +174,23 @@ exec tar -cf - .`
 // A missing output directory means hash only. Stage to a bounded seekable file
 // first so even a misbehaving guest cannot leave an unread pipe or exhaust RAM.
 func guestTree(run Remote, dest string) (tree, error) {
+	return guestTreeFor(run, dest, GuestLinux)
+}
+
+func guestTreeFor(run Remote, dest, guestOS string) (tree, error) {
 	f, err := os.CreateTemp("", "karibako-artifacts-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if err := execute(run, []string{"sh", "-c", artifactScript}, nil, &quota{f, maxTransfer}); err != nil {
+	var args []string
+	if guestOS == GuestWindows {
+		args = []string{windowsBridge, "tar-artifacts"}
+	} else {
+		args = []string{"sh", "-c", artifactScript}
+	}
+	if err := execute(run, args, nil, &quota{f, maxTransfer}); err != nil {
 		return nil, err
 	}
 	size, err := f.Seek(0, io.SeekEnd)

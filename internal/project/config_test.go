@@ -202,3 +202,56 @@ func TestFixedEndpointUsesRequestedMethodSubset(t *testing.T) {
 		t.Fatalf("unexpected fixed service: %+v", cfg.Services)
 	}
 }
+
+func TestWindowsGuestConfigDefaultsAndValidation(t *testing.T) {
+	origHost := hostOS
+	t.Cleanup(func() { hostOS = origHost })
+	hostOS = "windows"
+
+	repo, home := t.TempDir(), t.TempDir()
+	digest := strings.Repeat("a", 64)
+	file(t, repo, "karibako.toml", fmt.Sprintf(`[guest]
+os = "windows"
+image = "windows-11-eval.qcow2"
+sha256 = "%s"
+`, strings.ToUpper(digest)))
+	cfg, err := Load(repo, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Guest.OS != GuestWindows || cfg.Guest.Firmware != FirmwareUEFI || cfg.Guest.Image != "windows-11-eval.qcow2" || cfg.Guest.SHA256 != digest {
+		t.Fatalf("unexpected guest config: %+v", cfg.Guest)
+	}
+	if cfg.CPUs != 4 || cfg.MemoryMiB != 4096 || cfg.DiskGiB != 64 {
+		t.Fatalf("unexpected Windows default resources: %+v", cfg)
+	}
+
+	// Non-Windows host must reject Windows guest VMs.
+	hostOS = "linux"
+	if _, err := Load(repo, home); err == nil || !strings.Contains(err.Error(), "only supported on Windows hosts") {
+		t.Fatalf("expected Windows-host-only error on Linux, got %v", err)
+	}
+
+	hostOS = "windows"
+	for _, tc := range []struct{ name, toml string }{
+		{"missing image", "[guest]\nos = 'windows'\nsha256 = '" + digest + "'\n"},
+		{"missing sha256", "[guest]\nos = 'windows'\nimage = 'win.qcow2'\n"},
+		{"bad sha256", "[guest]\nos = 'windows'\nimage = 'win.qcow2'\nsha256 = 'abc'\n"},
+		{"path traversal", "[guest]\nos = 'windows'\nimage = '../win.qcow2'\nsha256 = '" + digest + "'\n"},
+		{"nested path", "[guest]\nos = 'windows'\nimage = 'sub/win.qcow2'\nsha256 = '" + digest + "'\n"},
+		{"non-qcow2", "[guest]\nos = 'windows'\nimage = 'win.iso'\nsha256 = '" + digest + "'\n"},
+		{"low memory", "[guest]\nos = 'windows'\nimage = 'win.qcow2'\nsha256 = '" + digest + "'\n[resources]\nmemory_mib = 1024\n"},
+		{"low disk", "[guest]\nos = 'windows'\nimage = 'win.qcow2'\nsha256 = '" + digest + "'\n[resources]\ndisk_gib = 10\n"},
+		{"low cpus", "[guest]\nos = 'windows'\nimage = 'win.qcow2'\nsha256 = '" + digest + "'\n[resources]\nvcpus = 1\n"},
+		{"bad firmware", "[guest]\nos = 'windows'\nimage = 'win.qcow2'\nsha256 = '" + digest + "'\nfirmware = 'coreboot'\n"},
+		{"bad os", "[guest]\nos = 'freebsd'\n"},
+		{"linux custom image", "[guest]\nos = 'linux'\nimage = 'custom.qcow2'\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file(t, repo, "karibako.toml", tc.toml)
+			if cfg, err := Load(repo, home); err == nil {
+				t.Fatalf("accepted invalid guest config: %+v", cfg)
+			}
+		})
+	}
+}

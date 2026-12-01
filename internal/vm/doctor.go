@@ -21,6 +21,7 @@ type Diagnostics struct {
 	Guest       string `json:"guest"`
 	QEMU        string `json:"qemu,omitempty"`
 	QEMUVersion string `json:"qemu_version,omitempty"`
+	UEFI        bool   `json:"uefi,omitempty"`
 	acceleratorStatus
 	Problems []string `json:"problems"`
 }
@@ -83,6 +84,9 @@ func Doctor() Diagnostics {
 		d.Problems = append(d.Problems, err.Error())
 	} else if err := exec.CommandContext(ctx, img, "--version").Run(); err != nil {
 		d.Problems = append(d.Problems, fmt.Sprintf("run %s --version: %v", img, err))
+	}
+	if _, _, err := uefiFirmwarePaths(); err == nil {
+		d.UEFI = true
 	}
 	if _, err := exec.LookPath("git"); err != nil {
 		d.Problems = append(d.Problems, gitProblem)

@@ -17,10 +17,22 @@ import (
 type Remote func(argv []string, stdin io.Reader, stdout, stderr io.Writer) error
 
 const (
+	GuestLinux   = "linux"
+	GuestWindows = "windows"
+
+	windowsBridge = `C:\ProgramData\Karibako\karibako-guestbridge.exe`
+
 	maxTransfer = 256 << 20
 	maxExpanded = 512 << 20
 	maxEntries  = 10000
 )
+
+func workspaceDir(guestOS string) string {
+	if guestOS == GuestWindows {
+		return `C:\workspace`
+	}
+	return "/workspace"
+}
 
 var oid = regexp.MustCompile("^[0-9a-f]{40}$")
 
@@ -95,7 +107,11 @@ git config user.email 'agent@karibako.local'
 `
 
 func head(run Remote) (string, error) {
-	h, err := query(run, "git", "--no-replace-objects", "-C", "/workspace", "rev-parse", "--verify", "HEAD^{commit}")
+	return headFor(run, GuestLinux)
+}
+
+func headFor(run Remote, guestOS string) (string, error) {
+	h, err := query(run, "git", "--no-replace-objects", "-C", workspaceDir(guestOS), "rev-parse", "--verify", "HEAD^{commit}")
 	if err == nil && !oid.MatchString(h) {
 		err = errors.New("expected a SHA-1 commit from the guest")
 	}
@@ -105,14 +121,24 @@ func head(run Remote) (string, error) {
 // Import copies the history reachable from ref into an empty /workspace.
 // An empty repo argument requests a new repository with an initial empty commit.
 func Import(run Remote, repo, ref string) (string, error) {
+	return ImportFor(run, repo, ref, GuestLinux)
+}
+
+func ImportFor(run Remote, repo, ref, guestOS string) (string, error) {
 	if repo == "" {
 		if ref != "" && ref != "HEAD" {
 			return "", errors.New("ref requires a source repository")
 		}
-		if err := execute(run, []string{"sh", "-c", prepare + "git commit -q --allow-empty -m 'Initialize workspace'"}, nil, io.Discard); err != nil {
+		var args []string
+		if guestOS == GuestWindows {
+			args = []string{windowsBridge, "init-empty"}
+		} else {
+			args = []string{"sh", "-c", prepare + "git commit -q --allow-empty -m 'Initialize workspace'"}
+		}
+		if err := execute(run, args, nil, io.Discard); err != nil {
 			return "", err
 		}
-		return head(run)
+		return headFor(run, guestOS)
 	}
 	if ref == "" {
 		ref = "HEAD"
@@ -162,12 +188,17 @@ func Import(run Remote, repo, ref string) (string, error) {
 	if _, err := pack.Seek(0, 0); err != nil {
 		return "", err
 	}
-	args := []string{"sh", "-c", prepare + `git index-pack --stdin --strict >/dev/null
+	var args []string
+	if guestOS == GuestWindows {
+		args = []string{windowsBridge, "import-git", h}
+	} else {
+		args = []string{"sh", "-c", prepare + `git index-pack --stdin --strict >/dev/null
 git -c core.hooksPath=/dev/null reset -q --hard "$1"`, "import", h}
+	}
 	if err := execute(run, args, pack, io.Discard); err != nil {
 		return "", err
 	}
-	got, err := head(run)
+	got, err := headFor(run, guestOS)
 	if err == nil && got != h {
 		err = errors.New("guest imported a different commit")
 	}
@@ -177,6 +208,10 @@ git -c core.hooksPath=/dev/null reset -q --hard "$1"`, "import", h}
 // Snapshot explicitly copies the current directory contents, including ignored
 // and untracked files. Nested Git metadata is omitted. Links are rejected.
 func Snapshot(run Remote, dir string) (string, error) {
+	return SnapshotFor(run, dir, GuestLinux)
+}
+
+func SnapshotFor(run Remote, dir, guestOS string) (string, error) {
 	f, err := os.CreateTemp("", "karibako-snapshot-")
 	if err != nil {
 		return "", err
@@ -189,11 +224,17 @@ func Snapshot(run Remote, dir string) (string, error) {
 	if _, err := f.Seek(0, 0); err != nil {
 		return "", err
 	}
-	script := prepare + `tar -xf -
+	var args []string
+	if guestOS == GuestWindows {
+		args = []string{windowsBridge, "untar-workspace"}
+	} else {
+		script := prepare + `tar -xf -
 git add -f -- .
 git commit -q --allow-empty -m 'Import workspace snapshot'`
-	if err := execute(run, []string{"sh", "-c", script}, f, io.Discard); err != nil {
+		args = []string{"sh", "-c", script}
+	}
+	if err := execute(run, args, f, io.Discard); err != nil {
 		return "", err
 	}
-	return head(run)
+	return headFor(run, guestOS)
 }

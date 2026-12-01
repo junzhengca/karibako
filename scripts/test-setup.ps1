@@ -24,7 +24,7 @@ try {
         $source = Get-Item -LiteralPath $env:KARIBAKO_TEST_APKS
     } else {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1'), (Join-Path $PSScriptRoot 'distribution.ps1') -Destination $package.FullName
-        foreach ($name in 'karibako.exe', 'guestbridge', 'setup.md', 'THIRD-PARTY.txt', 'install-qemu.ps1') {
+        foreach ($name in 'karibako.exe', 'guestbridge', 'guestbridge.exe', 'setup.md', 'THIRD-PARTY.txt', 'install-qemu.ps1') {
             Set-Content -LiteralPath (Join-Path $package.FullName $name) -Value "fixture $name"
         }
         $apk = Join-Path $source.FullName 'sample-1.0-r0.apk'
@@ -43,7 +43,7 @@ try {
     }
     $installed = @(Get-ChildItem -LiteralPath $installRoot -Directory)
     if ($installed.Count -ne 1) { throw 'Expected one complete installation after reopening the same release.' }
-    foreach ($file in 'karibako.exe', 'guestbridge', 'THIRD-PARTY.txt') {
+    foreach ($file in 'karibako.exe', 'guestbridge', 'guestbridge.exe', 'THIRD-PARTY.txt') {
         $before = Get-FileHash -LiteralPath (Join-Path $package.FullName $file)
         $after = Get-FileHash -LiteralPath (Join-Path $installed[0].FullName $file)
         if ($before.Hash -ne $after.Hash) { throw "Changed $file" }
