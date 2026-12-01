@@ -26,7 +26,17 @@ const (
 	FirmwareUEFI = "uefi"
 )
 
-var hostOS = runtime.GOOS
+var (
+	hostOS   = runtime.GOOS
+	hostArch = runtime.GOARCH
+)
+
+func defaultLinuxFirmware() string {
+	if hostArch == "arm64" {
+		return FirmwareUEFI
+	}
+	return FirmwareBIOS
+}
 
 type Guest struct {
 	OS       string `toml:"os" json:"os"`
@@ -56,7 +66,7 @@ func DefaultConfig(guestOS string) Config {
 		}
 	}
 	return Config{
-		Guest:     Guest{OS: GuestLinux, Firmware: FirmwareBIOS},
+		Guest:     Guest{OS: GuestLinux, Firmware: defaultLinuxFirmware()},
 		CPUs:      2,
 		MemoryMiB: 1024,
 		DiskGiB:   12,
@@ -73,7 +83,10 @@ func (c *Config) Validate() error {
 			return errors.New("custom guest image and sha256 are only supported for Windows guests")
 		}
 		if c.Guest.Firmware == "" {
-			c.Guest.Firmware = FirmwareBIOS
+			c.Guest.Firmware = defaultLinuxFirmware()
+		}
+		if hostArch == "arm64" && c.Guest.Firmware != FirmwareUEFI {
+			return errors.New("arm64 Linux guests require uefi firmware")
 		}
 		if c.Guest.Firmware != FirmwareBIOS && c.Guest.Firmware != FirmwareUEFI {
 			return fmt.Errorf("unsupported guest firmware %q (use bios or uefi)", c.Guest.Firmware)

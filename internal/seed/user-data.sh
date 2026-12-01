@@ -30,6 +30,7 @@ AllowStreamLocalForwarding no
 AllowAgentForwarding no
 X11Forwarding no
 PermitTunnel no
+MaxStartups 64:30:100
 Subsystem sftp internal-sftp
 EOF
 sshd -t

@@ -17,7 +17,7 @@ import threading
 
 def smoke(executable, image, go_archive=None):
     binary, image = Path(executable).resolve(strict=True), Path(image).resolve(strict=True)
-    fixture = Path(tempfile.mkdtemp(prefix="karibako-services-"))
+    fixture = Path(tempfile.mkdtemp(prefix="karibako-services-")).resolve()
     print(f"Test files: {fixture}", flush=True)
     home, repo = fixture / "state", fixture / "repo"
     env = dict(os.environ, KARIBAKO_HOME=str(home))
@@ -45,7 +45,7 @@ def smoke(executable, image, go_archive=None):
         home.mkdir(mode=0o700)
         images = home / "images"
         images.mkdir(parents=True)
-        shutil.copyfile(image, images / "nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2")
+        shutil.copyfile(image, images / image.name)
         pack = home / "packs" / "tools" / "1.0"
         pack.mkdir(parents=True)
         helper = b"#!/bin/sh\necho ready\n"

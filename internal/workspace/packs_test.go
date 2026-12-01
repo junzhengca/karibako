@@ -68,6 +68,11 @@ func TestInstallPackFilesUsesPrivateGuestDirectoryAndModes(t *testing.T) {
 		args := append([]string(nil), argv...)
 		for i, a := range args {
 			args[i] = strings.ReplaceAll(a, "/home/agent", filepath.ToSlash(home))
+			if runtime.GOOS == "darwin" {
+				// Production runs this snippet inside the Linux Alpine guest (which has mv -T);
+				// the host-side unit test runs under macOS BSD mv, which lacks -T.
+				args[i] = strings.ReplaceAll(args[i], "mv -T ", "mv ")
+			}
 		}
 		return run(args, bytes.NewReader(archive), out, stderr)
 	}

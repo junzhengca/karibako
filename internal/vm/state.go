@@ -1,4 +1,4 @@
-//go:build (windows || linux) && amd64
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
 
 package vm
 
@@ -91,7 +91,7 @@ func (sp Spec) EffectiveFirmware() string {
 	if sp.Firmware != "" {
 		return sp.Firmware
 	}
-	if sp.IsWindowsGuest() {
+	if sp.IsWindowsGuest() || GuestArch == "arm64" {
 		return project.FirmwareUEFI
 	}
 	return project.FirmwareBIOS

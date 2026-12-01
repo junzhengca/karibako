@@ -1,22 +1,58 @@
-//go:build (windows || linux) && amd64
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
 
 package vm
 
 import (
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/hashicorp/yamux"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
+func TestDetectIntelHVFTimerPanic(t *testing.T) {
+	console := filepath.Join(t.TempDir(), "console.log")
+	if hasIntelHVFTimerPanic(console) {
+		t.Fatal("missing log reported an Intel HVF panic")
+	}
+	for _, tc := range []struct {
+		line string
+		want bool
+	}{
+		{"[    0.016000] Kernel panic - not syncing: IO-APIC + timer doesn't work!  Boot with apic=debug", true},
+		{"[    0.016000] Kernel panic - not syncing: VFS: Unable to mount root fs", false},
+		{"[    0.011000] ..MP-BIOS bug: 8254 timer not connected to IO-APIC", false},
+	} {
+		if err := os.WriteFile(console, []byte(tc.line), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := hasIntelHVFTimerPanic(console); got != tc.want {
+			t.Errorf("hasIntelHVFTimerPanic(%q) = %v, want %v", tc.line, got, tc.want)
+		}
+	}
+}
+
 func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
-	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "", "")
+	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "/fw/code.fd", "")
 	for _, want := range []string{Accelerator, "none", "-nodefaults", "-no-user-config", "virtserialport,chardev=control,name=org.karibako.control"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("missing %q", want)
+		}
+	}
+	if GuestArch == "arm64" {
+		joined := strings.Join(args, " ")
+		for _, want := range []string{"-machine virt,highmem=on", "if=pflash,format=raw,readonly=on,file=/fw/code.fd", "if=pflash,format=raw,file=efivars.fd", "scsi-cd,bus=scsi0.0,drive=cd0"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("missing arm64 arg %q in %s", want, joined)
+			}
 		}
 	}
 	var offline bool
@@ -75,5 +111,91 @@ func TestControlRequiresSecretBeforeShutdown(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("stopped %d times", calls)
+	}
+}
+
+func TestSupervisorMuxSurvivesSlowGuestBoot(t *testing.T) {
+	cfg := supervisorMuxConfig()
+	if cfg.EnableKeepAlive {
+		t.Fatal("supervisor yamux keepalive must be disabled so slow guest boots do not close the control session")
+	}
+	if cfg.StreamOpenTimeout != 0 {
+		t.Fatalf("supervisor yamux StreamOpenTimeout = %v, want 0", cfg.StreamOpenTimeout)
+	}
+}
+
+func TestWaitBridgeReadyBlocksUntilGuestMuxStarts(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	serverConnCh := make(chan net.Conn, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			serverConnCh <- c
+		}
+	}()
+	clientConn, err := net.Dial("tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clientConn.Close()
+	serverConn := <-serverConnCh
+	defer serverConn.Close()
+
+	clientMux, err := yamux.Client(clientConn, supervisorMuxConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clientMux.Close()
+
+	ready := waitBridgeReady(clientMux)
+	select {
+	case <-ready:
+		t.Fatal("bridge reported ready before guest yamux server started")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	serverMux, err := yamux.Server(serverConn, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serverMux.Close()
+	go func() {
+		for {
+			s, err := serverMux.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer s.Close()
+				_, _ = io.Copy(s, s)
+			}()
+		}
+	}()
+
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for bridge readiness after guest yamux server started")
+	}
+	for _, msg := range []string{"first", "second"} {
+		s, err := clientMux.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(s, msg); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, len(msg))
+		if _, err := io.ReadFull(s, buf); err != nil {
+			t.Fatal(err)
+		}
+		if string(buf) != msg {
+			t.Fatalf("got %q, want %q", buf, msg)
+		}
+		s.Close()
 	}
 }

@@ -37,13 +37,13 @@ def check_forward(binary, env, fixture):
                 proc.wait(timeout=5)
 
 
-def smoke(binary, image):
-    if sys.platform != "linux" or os.geteuid() == 0:
-        raise SystemExit("Run the smoke test as a non-root Linux user with KVM access.")
+def smoke(binary, image, cpus=None, sequential=False):
+    if sys.platform not in ("linux", "darwin") or os.geteuid() == 0:
+        raise SystemExit("Run the smoke test as a non-root Linux or macOS user with hypervisor access.")
     if not __debug__:
         raise SystemExit("Run Python with assertions enabled.")
     binary, image = binary.resolve(strict=True), image.resolve(strict=True)
-    fixture = Path(tempfile.mkdtemp(prefix="karibako-kvm-"))
+    fixture = Path(tempfile.mkdtemp(prefix="karibako-kvm-")).resolve()
     print(f"Fixture: {fixture}", flush=True)
     home, repo = fixture / "state", fixture / "source checkout"
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -68,14 +68,14 @@ def smoke(binary, image):
         home.mkdir(mode=0o700)
         images = home / "images"
         images.mkdir(mode=0o700)
-        cached = images / "nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2"
+        cached = images / image.name
         shutil.copyfile(image, cached)
         assert Path(os.fsdecode(cli("image", "pull", "--offline"))) == cached
         doctor = json.loads(cli("doctor", "--json", "--boot-test"))
-        assert doctor["host"] == doctor["guest"] == "linux/amd64" and doctor["kvm"], doctor
-        assert doctor["boot_test"] == "passed" and not doctor["problems"], doctor
+        accel_ok = doctor.get("hvf") if sys.platform == "darwin" else doctor.get("kvm")
+        assert accel_ok and doctor["boot_test"] == "passed" and not doctor["problems"], doctor
         assert json.loads(cli("list", "--json")) == [], "doctor left its probe behind"
-        print("Passed non-root KVM diagnostics and guest boot", flush=True)
+        print("Passed non-root hypervisor diagnostics and guest boot", flush=True)
 
         repo.mkdir()
         git(repo, "init", "-q", "--template=")
@@ -86,8 +86,11 @@ def smoke(binary, image):
         private = repo / "private.txt"
         private.write_bytes(os.urandom(32))
         options = ("--offline", "--repo", repo, "--memory", "512", "--disk", "2")
+        if cpus is not None:
+            options = options + ("--cpus", str(cpus))
         plan = json.loads(cli("plan", *options))
-        assert (plan["provider"], plan["network"], plan["repo"]) == ("qemu-kvm", "none", str(repo)), plan
+        want_provider = "qemu-hvf" if sys.platform == "darwin" else "qemu-kvm"
+        assert (plan["provider"], plan["network"], plan["repo"]) == (want_provider, "none", str(repo)), plan
         nonce = b"\x00\xff" + os.urandom(128)
         result = run(binary, "run", *options, "--", "sh", "-c", "cat; exit 41", data=nonce, status=41)
         assert result.stdout == nonce, "run changed guest stdin/stdout"
@@ -97,7 +100,8 @@ def smoke(binary, image):
 
         boots = {}
         boot_id = "/proc/sys/kernel/random/boot_id"
-        for name in ("one", "two"):
+
+        def verify_fresh(name):
             cli("create", name, *options)
             boots[name] = uuid.UUID(guest(name, "cat", boot_id).decode())
             assert guest(name, "id", "-un") == b"agent"
@@ -107,24 +111,49 @@ def smoke(binary, image):
             assert guest(name, "git", "rev-parse", "HEAD") == git(repo, "rev-parse", "HEAD")
             blocks = int(guest(name, "df", "-kP", "/workspace").splitlines()[-1].split()[1])
             assert 1_800_000 <= blocks <= 2_097_152, f"unexpected 2 GiB guest disk capacity: {blocks} KiB"
-        assert boots["one"] != boots["two"], "guests share a boot ID"
-        rows = json.loads(cli("list", "--json"))
-        assert {r["name"] for r in rows if r["running"] and r["imported"]} == {"one", "two"}, rows
+
         disks = home / "instances"
-        assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
+        if sequential:
+            verify_fresh("one")
+            shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
+            assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
+            guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
+            guard = run(binary, "destroy", "one", status=125)
+            assert b"unexported work" in guard.stderr, guard.stderr
+            guest("one", "git", "commit", "-qam", "edited")
+            head = guest("one", "git", "rev-parse", "HEAD")
+            cli("stop", "one")
+            assert not json.loads(cli("inspect", "one"))["running"]
 
-        shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
-        assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
-        guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
-        assert guest("two", "cat", "tracked.txt") == b"baseline" and tracked.read_bytes() == b"baseline\n"
-        guard = run(binary, "destroy", "one", status=125)
-        assert b"unexported work" in guard.stderr, guard.stderr
-        guest("one", "git", "commit", "-qam", "edited")
-        head = guest("one", "git", "rev-parse", "HEAD")
-        print("Passed binary run, shell, two-VM isolation and guarded destroy", flush=True)
+            verify_fresh("two")
+            assert boots["one"] != boots["two"], "guests share a boot ID"
+            rows = json.loads(cli("list", "--json"))
+            assert {r["name"] for r in rows if r["imported"]} == {"one", "two"}, rows
+            assert {r["name"] for r in rows if r["running"]} == {"two"}, rows
+            assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
+            assert guest("two", "cat", "tracked.txt") == b"baseline" and tracked.read_bytes() == b"baseline\n"
+            cli("destroy", "two")
+            print("Passed binary run, shell, two-VM isolation and guarded destroy (sequential)", flush=True)
+        else:
+            for name in ("one", "two"):
+                verify_fresh(name)
+            assert boots["one"] != boots["two"], "guests share a boot ID"
+            rows = json.loads(cli("list", "--json"))
+            assert {r["name"] for r in rows if r["running"] and r["imported"]} == {"one", "two"}, rows
+            assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
 
-        cli("stop", "one")
-        assert not json.loads(cli("inspect", "one"))["running"]
+            shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
+            assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
+            guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
+            assert guest("two", "cat", "tracked.txt") == b"baseline" and tracked.read_bytes() == b"baseline\n"
+            guard = run(binary, "destroy", "one", status=125)
+            assert b"unexported work" in guard.stderr, guard.stderr
+            guest("one", "git", "commit", "-qam", "edited")
+            head = guest("one", "git", "rev-parse", "HEAD")
+            print("Passed binary run, shell, two-VM isolation and guarded destroy", flush=True)
+
+            cli("stop", "one")
+            assert not json.loads(cli("inspect", "one"))["running"]
         cli("start", "one")
         assert json.loads(cli("inspect", "one"))["running"]
         assert uuid.UUID(guest("one", "cat", boot_id).decode()) != boots["one"]
@@ -139,11 +168,21 @@ def smoke(binary, image):
         assert artifact.read_bytes() == b"recovered\n"
         assert git(home / "staging.git", "rev-parse", "refs/heads/one") == head
         cli("destroy", "one")
-        cli("destroy", "two")
+        if not sequential:
+            cli("destroy", "two")
         assert json.loads(cli("list", "--json")) == [] and not any(disks.iterdir())
     except BaseException:
         print(f"Retaining fixture for diagnosis: {fixture}", file=sys.stderr)
         for record in (home / "instances").glob("*/instance.json"):
+            for name in ("console.log", "supervisor.log"):
+                log = record.with_name(name)
+                try:
+                    with log.open("rb") as stream:
+                        stream.seek(max(0, log.stat().st_size - 8192))
+                        print(f"--- {record.parent.name}/{name} ---", file=sys.stderr)
+                        print(stream.read(8192).decode(errors="replace"), file=sys.stderr)
+                except FileNotFoundError:
+                    pass
             try:
                 run(binary, "stop", record.parent.name, "--force")
             except Exception as err:
@@ -157,4 +196,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="Linux karibako executable beside its guestbridge and APKs")
     parser.add_argument("image", type=Path, help="pinned Alpine base qcow2")
+    parser.add_argument("--cpus", type=int, default=None, help="override vCPUs per sandbox")
+    parser.add_argument("--sequential", action="store_true", help="run sandboxes sequentially (for nested CI VMs that cannot host concurrent VMs)")
     smoke(**vars(parser.parse_args()))

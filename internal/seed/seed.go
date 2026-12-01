@@ -17,9 +17,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-//go:embed apks.sha256
-var apkManifest string
-
 //go:embed user-data.sh
 var userData []byte
 

@@ -1,4 +1,4 @@
-//go:build (windows || linux) && amd64
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
 
 package vm
 
@@ -24,7 +24,11 @@ import (
 
 func machineArgs(sp Spec, address, uefiCode, windowsBase string) []string {
 	_, port, _ := net.SplitHostPort(address)
-	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", "q35", "-accel", Accelerator,
+	machine := "q35"
+	if GuestArch == "arm64" {
+		machine = "virt,highmem=on"
+	}
+	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", machine, "-accel", Accelerator,
 		"-smp", strconv.Itoa(sp.CPUs), "-m", strconv.Itoa(sp.MemoryMiB), "-display", "none", "-nic", "none", "-no-reboot",
 		"-serial", "file:console.log", "-qmp", "stdio"}
 	if sp.EffectiveFirmware() == project.FirmwareUEFI {
@@ -40,14 +44,55 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string) []string {
 		args = append(args, "-rtc", "base=localtime,driftfix=slew")
 		disk += ",backing.driver=qcow2,backing.file.driver=file,backing.file.filename=" + escapeQEMUValue(windowsBase)
 	}
+	args = append(args, "-drive", disk)
+	if GuestArch == "arm64" {
+		args = append(args,
+			"-device", "virtio-scsi-pci,id=scsi0",
+			"-drive", "file=seed.iso,if=none,id=cd0,media=cdrom,readonly=on",
+			"-device", "scsi-cd,bus=scsi0.0,drive=cd0",
+		)
+	} else {
+		args = append(args, "-cdrom", "seed.iso")
+	}
 	args = append(args,
-		"-drive", disk, "-cdrom", "seed.iso",
 		"-device", "virtio-serial-pci", "-chardev", "socket,id=control,host=127.0.0.1,port="+port,
 		"-device", "virtserialport,chardev=control,name=org.karibako.control")
-	if Accelerator == "kvm" {
+	if Accelerator == "kvm" || Accelerator == "hvf" {
 		args = append(args, "-cpu", "host")
 	}
 	return args
+}
+
+func supervisorMuxConfig() *yamux.Config {
+	cfg := yamux.DefaultConfig()
+	// QEMU connects the virtio-serial chardev before the guest boots guestbridge,
+	// so keepalive and pending-SYN timers would prematurely tear down the session
+	// during slow first boots; QEMU exit closes conn and ends Supervise directly.
+	cfg.EnableKeepAlive = false
+	cfg.StreamOpenTimeout = 0
+	cfg.LogOutput = os.Stderr
+	return cfg
+}
+
+// waitBridgeReady waits until the guest's yamux server answers a ping on the
+// virtio-serial channel so boot probes do not queue stale SSH streams in QEMU's
+// socket buffer before guestbridge opens the port.
+func waitBridgeReady(mux *yamux.Session) <-chan struct{} {
+	ready := make(chan struct{})
+	go func() {
+		for {
+			if _, err := mux.Ping(); err == nil {
+				close(ready)
+				return
+			}
+			select {
+			case <-mux.CloseChan():
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
+	}()
+	return ready
 }
 
 func controlHandler(token, id string, shutdown func(bool)) http.Handler {
@@ -104,7 +149,7 @@ func (s Store) Supervise(name string) error {
 		return err
 	}
 	defer management.Close()
-	q, err := tool("qemu-system-x86_64")
+	q, err := tool(qemuSystemBinary)
 	if err != nil {
 		return err
 	}
@@ -121,6 +166,12 @@ func (s Store) Supervise(name string) error {
 	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode, windowsBase)...)
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
+	if Accelerator == "hvf" && GuestArch == "amd64" {
+		// Publish readiness only after discarding any panic from a previous boot.
+		if err = os.Remove(filepath.Join(dir, "console.log")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -134,7 +185,7 @@ func (s Store) Supervise(name string) error {
 		return err
 	}
 	defer release()
-	defer cmd.Process.Kill()
+	defer killVMM(cmd)
 	var writer sync.Mutex
 	send := func(op string) {
 		writer.Lock()
@@ -157,7 +208,7 @@ func (s Store) Supervise(name string) error {
 	state := runtimeInfo{Control: management.Addr().String(), SSH: proxy.Addr().String(), Token: newID() + newID(), Instance: sp.ID}
 	server.Handler = controlHandler(state.Token, sp.ID, func(force bool) {
 		if force {
-			_ = cmd.Process.Kill()
+			killVMM(cmd)
 		} else {
 			send("system_powerdown")
 		}
@@ -177,20 +228,25 @@ func (s Store) Supervise(name string) error {
 			return
 		}
 		transport.Close()
-		cfg := yamux.DefaultConfig()
-		cfg.LogOutput = io.Discard
-		mux, err := yamux.Client(conn, cfg)
+		mux, err := yamux.Client(conn, supervisorMuxConfig())
 		if err != nil {
 			conn.Close()
 			bridgeErr <- err
 			return
 		}
 		defer mux.Close()
+		ready := waitBridgeReady(mux)
 		go s.serveServices(mux, sp, dir)
 		for {
 			local, err := proxy.Accept()
 			if err != nil {
 				return
+			}
+			select {
+			case <-ready:
+			default:
+				local.Close()
+				continue
 			}
 			go func() {
 				defer local.Close()
@@ -213,7 +269,7 @@ func (s Store) Supervise(name string) error {
 	case err := <-dead:
 		return err
 	case err := <-bridgeErr:
-		cmd.Process.Kill()
+		killVMM(cmd)
 		<-dead
 		return err
 	}

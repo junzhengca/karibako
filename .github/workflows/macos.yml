@@ -1,0 +1,141 @@
+name: macOS build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to embed in the release bundle (for example v0.1.0-preview.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macos-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            apk_manifest: internal/seed/apks_arm64.sha256
+            qemu_bin: qemu-system-aarch64
+          - arch: amd64
+            runner: macos-15-intel
+            apk_manifest: internal/seed/apks.sha256
+            qemu_bin: qemu-system-x86_64
+    env:
+      BUILD_VERSION: ${{ inputs.version || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - name: Test macOS packages
+        run: |
+          go test -mod=readonly -count=1 ./...
+          go vet ./...
+          go mod verify
+      - name: Install QEMU via Homebrew
+        run: |
+          brew install qemu
+          "${{ matrix.qemu_bin }}" --version
+          qemu-img --version
+      - name: Build and check macOS release bundle
+        run: |
+          sh scripts/build-macos.sh --arch "${{ matrix.arch }}" --version "$BUILD_VERSION"
+          cd "build/darwin-${{ matrix.arch }}"
+          archive="karibako-darwin-${{ matrix.arch }}.tar.gz"
+          shasum -a 256 -c "$archive.sha256"
+          diff -u <(printf '%s\n' THIRD-PARTY.txt apks.sha256 guestbridge karibako) <(tar -tzf "$archive")
+          unpacked=$(mktemp -d)
+          tar -xzf "$archive" -C "$unpacked"
+          test -s "$unpacked/THIRD-PARTY.txt"
+          test -x "$unpacked/guestbridge"
+          cmp "$unpacked/apks.sha256" "../../${{ matrix.apk_manifest }}"
+          test "$("$unpacked/karibako" version)" = "$BUILD_VERSION"
+      - name: Upload checked macOS release bundle
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: karibako-darwin-${{ matrix.arch }}
+          path: build/darwin-${{ matrix.arch }}/karibako-darwin-${{ matrix.arch }}.tar.gz*
+          if-no-files-found: error
+      - name: Run macOS installer isolation suite
+        run: sh scripts/test-install-macos.sh
+      - name: Probe HVF availability
+        id: probe
+        run: |
+          hv=$(sysctl -n kern.hv_support 2>/dev/null || echo 0)
+          echo "sysctl kern.hv_support = $hv"
+          echo "hw.ncpu = $(sysctl -n hw.ncpu || true)"
+          echo "hv=$hv" >> "$GITHUB_OUTPUT"
+      - name: Install via install.sh and verify HVF boot-test
+        if: steps.probe.outputs.hv == '1'
+        timeout-minutes: 8
+        run: |
+          release=$(sed -n 's/^release=//p' install.sh)
+          sh scripts/build-macos.sh --arch "${{ matrix.arch }}" --version "$release"
+          install_root=$(mktemp -d)
+          export KARIBAKO_INSTALL_ROOT="$install_root/releases"
+          export KARIBAKO_BIN_DIR="$install_root/bin"
+          sh install.sh --asset-directory "$PWD/build/darwin-${{ matrix.arch }}"
+          first=$(readlink "$KARIBAKO_BIN_DIR/karibako")
+          sh install.sh --asset-directory "$PWD/build/darwin-${{ matrix.arch }}"
+          test "$(readlink "$KARIBAKO_BIN_DIR/karibako")" = "$first"
+          base=$("$KARIBAKO_BIN_DIR/karibako" image pull --offline)
+          echo "INSTALLED_CLI=$KARIBAKO_BIN_DIR/karibako" >> "$GITHUB_ENV"
+          echo "BASE_IMAGE=$base" >> "$GITHUB_ENV"
+      - name: Run HVF services and packs test
+        if: steps.probe.outputs.hv == '1'
+        timeout-minutes: 8
+        run: python3 scripts/test-services.py "$INSTALLED_CLI" "$BASE_IMAGE"
+      - name: Run HVF live-supervisor upgrade test
+        if: steps.probe.outputs.hv == '1'
+        timeout-minutes: 8
+        run: python3 scripts/test-upgrade.py "$INSTALLED_CLI" "$PWD/build/darwin-${{ matrix.arch }}/karibako" "$BASE_IMAGE"
+      - name: Run HVF sandbox lifecycle test
+        if: steps.probe.outputs.hv == '1'
+        timeout-minutes: 12
+        run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --sequential
+      - name: Verify image pull and doctor diagnostics without nested HVF
+        if: steps.probe.outputs.hv != '1'
+        timeout-minutes: 5
+        run: |
+          echo "::notice::kern.hv_support=${{ steps.probe.outputs.hv }} on ${{ matrix.runner }}; verifying image pull and doctor diagnostics without nested HVF boot"
+          cli="$PWD/build/darwin-${{ matrix.arch }}/karibako"
+          base=$("$cli" image pull)
+          test -s "$base"
+          test "$("$cli" image pull --offline)" = "$base"
+          set +e
+          report=$("$cli" doctor --json)
+          status=$?
+          set -e
+          echo "$report"
+          test "$status" -ne 0
+          python3 -c '
+          import json, sys
+          d = json.loads(sys.argv[1])
+          arch = sys.argv[2]
+          assert d["host"] == f"darwin/{arch}", d
+          assert d["guest"] == f"linux/{arch}", d
+          assert d.get("qemu"), d
+          assert d.get("qemu_version"), d
+          assert d["hvf"] is False, d
+          if arch == "arm64":
+              assert d.get("uefi") is True, d
+          assert any("HVF unavailable" in p for p in d["problems"]), d
+          assert len(d["problems"]) == 1, d
+          ' "$report" "${{ matrix.arch }}"

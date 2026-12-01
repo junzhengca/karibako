@@ -2,7 +2,7 @@
 
 This document details how Karibako runs isolated Alpine Linux x86-64 (and optional [Windows x86-64](windows-guests.md)) sandboxes on **Windows 11 Home x64** (`windows/amd64`) using QEMU and the Windows Hypervisor Platform (WHPX).
 
-See also: [Architecture overview](../README.md#architecture) · [Windows guest VMs](windows-guests.md) · [Linux (WSL2 KVM) architecture](architecture-linux.md) · [Windows setup](setup.md)
+See also: [Architecture overview](../README.md#architecture) · [Windows guest VMs](windows-guests.md) · [Linux (Native KVM & WSL2) architecture](architecture-linux.md) · [macOS (HVF) architecture](architecture-macos.md) · [Windows setup](setup.md)
 
 ## Host-to-guest stack
 

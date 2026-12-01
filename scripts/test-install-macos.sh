@@ -1,0 +1,116 @@
+#!/bin/sh
+# Run on macOS as a regular user (no root or network required):
+#   sh scripts/test-install-macos.sh
+set -eu
+[ "$(uname -s)" = Darwin ] || { echo 'Run scripts/test-install-macos.sh on macOS.' >&2; exit 1; }
+case "$(uname -m)" in
+    arm64) arch=arm64; qemu_bin=qemu-system-aarch64 ;;
+    x86_64) arch=amd64; qemu_bin=qemu-system-x86_64 ;;
+    *) echo "unsupported macOS arch: $(uname -m)" >&2; exit 1 ;;
+esac
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+
+mkdir -p assets/apks files stubs "$tmp/bin" "$tmp/releases dir"
+for tool in "$qemu_bin" qemu-img git ssh; do
+    printf '#!/bin/sh\nexit 0\n' > "stubs/$tool"
+    chmod 0755 "stubs/$tool"
+done
+export PATH="$tmp/stubs:$PATH"
+export KARIBAKO_INSTALL_ROOT="$tmp/releases dir"
+export KARIBAKO_BIN_DIR="$tmp/bin"
+export KARIBAKO_HOME="$tmp/custom state"
+mkdir -p "$KARIBAKO_HOME"
+echo retained > "$KARIBAKO_HOME/existing"
+
+archive=karibako-darwin-$arch.tar.gz
+cli=$KARIBAKO_BIN_DIR/karibako
+printf 'package\n' > assets/apks/example-1.apk
+chmod 0600 assets/apks/example-1.apk
+(cd assets/apks && shasum -a 256 example-1.apk) > files/apks.sha256
+echo bridge > files/guestbridge
+echo notice > files/THIRD-PARTY.txt
+
+bundle() {
+    cat > files/karibako <<EOF
+#!/bin/sh
+set -eu
+case "\$*" in
+    version) echo "$3" ;;
+    'image pull') [ "\$KARIBAKO_HOME" = "$tmp/custom state" ] && test -r "\$(dirname "\$0")/apks/example-1.apk" ;;
+    'doctor --json --boot-test') exit $2 ;;
+    *) echo "$1" ;;
+esac
+EOF
+    chmod 0755 files/karibako
+    (cd files && tar -czf "../assets/$archive" karibako guestbridge apks.sha256 THIRD-PARTY.txt)
+    (cd assets && shasum -a 256 "$archive" > "$archive.sha256")
+}
+setup() { sh "$1" --asset-directory "$tmp/assets"; }
+reject() {
+    if setup "$1"; then echo "expected installation to fail" >&2; exit 1; fi
+}
+
+bundle old 0 v0.0.1-fixture
+sed 's/v0\.1\.0-preview\.1/v0.0.1-fixture/g' "$repo/install.sh" > old.sh
+setup "$tmp/old.sh"
+[ "$("$cli")" = old ]
+old=$(readlink "$cli")
+setup "$tmp/old.sh"
+[ "$(readlink "$cli")" = "$old" ]
+
+(
+    exec 9>"$KARIBAKO_INSTALL_ROOT/install.lock"
+    /usr/bin/perl -MFcntl=:flock -e 'open my $lock, "<&=9" or die $!; flock($lock, LOCK_EX | LOCK_NB) or die $!;'
+    reject "$tmp/old.sh"
+)
+setup "$tmp/old.sh"
+[ "$(readlink "$cli")" = "$old" ]
+
+bundle failed 1 v0.1.0-preview.1
+reject "$repo/install.sh"
+[ "$("$cli")" = old ]
+bundle mislabeled 0 different-version
+reject "$repo/install.sh"
+[ "$("$cli")" = old ]
+bundle new 0 v0.1.0-preview.1
+echo tamper >> "assets/$archive"
+reject "$repo/install.sh"
+[ "$(readlink "$cli")" = "$old" ]
+bundle new 0 v0.1.0-preview.1
+echo tamper >> assets/apks/example-1.apk
+reject "$repo/install.sh"
+[ "$(readlink "$cli")" = "$old" ]
+printf 'package\n' > assets/apks/example-1.apk
+
+setup "$repo/install.sh"
+[ "$("$cli")" = new ]
+[ -x "$old" ]
+
+new=$(readlink "$cli")
+echo broken > "$(dirname "$new")/guestbridge"
+setup "$repo/install.sh"
+[ "$(cat "$(dirname "$(readlink "$cli")")/guestbridge")" = bridge ]
+
+bundle replacement 0 v0.1.0-preview.1
+reject "$repo/install.sh"
+[ "$("$cli")" = new ]
+
+rm "$cli"
+ln -s /example "$cli"
+reject "$repo/install.sh"
+[ "$(readlink "$cli")" = /example ]
+
+rm "$cli"
+echo existing > "$cli"
+reject "$repo/install.sh"
+[ "$(cat "$cli")" = existing ]
+
+rm "$cli"
+setup "$repo/install.sh"
+[ "$("$cli")" = replacement ]
+[ "$(cat "$KARIBAKO_HOME/existing")" = retained ]
+echo 'macOS setup install, upgrade, recovery and rejection checks passed'

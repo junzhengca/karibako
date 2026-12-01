@@ -41,6 +41,7 @@ func gitMissingProblem() string {
 type acceleratorStatus struct {
 	WHPX bool `json:"-"`
 	KVM  bool `json:"kvm"`
+	HVF  bool `json:"-"`
 }
 
 func probeHypervisor() error {

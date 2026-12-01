@@ -17,15 +17,9 @@ import (
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-const (
-	BaseFilename = "nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2"
-	BaseURL      = "https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/cloud/" + BaseFilename
-	BaseSHA512   = "d893833178d583b557a98d8097df235290172447f13a18b5060b67705bd77b2e23105c9689a505948589aea9f3a70cb18461b9df03a00103b91567a4ed869c28"
-)
-
 // EnsureBase returns the base disk only after verifying its pinned SHA-512.
 func EnsureBase(home string, offline bool) (string, error) {
-	return ensureBase(home, offline, BaseURL, BaseSHA512, 128<<20)
+	return ensureBase(home, offline, BaseURL, BaseSHA512, baseLimit)
 }
 
 func ensureBase(home string, offline bool, url, sum string, limit int64) (string, error) {
