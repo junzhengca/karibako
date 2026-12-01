@@ -231,4 +231,4 @@ Both hosts share the same guest image, `yamux` protocol, and export model while 
 
 ## Disclaimer
 
-This is a personal project developed independently by its author in their own time. It is not an officially supported Google product, is not affiliated with or endorsed by Google, and the views and code here are solely the author's own.
+This is a personal project by the author. It is not an officially supported Google product, is not affiliated with or endorsed by Google, and the views and code here are solely the author's own.
