@@ -37,7 +37,7 @@ def check_forward(binary, env, fixture):
                 proc.wait(timeout=5)
 
 
-def smoke(binary, image):
+def smoke(binary, image, cpus=None):
     if sys.platform not in ("linux", "darwin") or os.geteuid() == 0:
         raise SystemExit("Run the smoke test as a non-root Linux or macOS user with hypervisor access.")
     if not __debug__:
@@ -86,6 +86,8 @@ def smoke(binary, image):
         private = repo / "private.txt"
         private.write_bytes(os.urandom(32))
         options = ("--offline", "--repo", repo, "--memory", "512", "--disk", "2")
+        if cpus is not None:
+            options = options + ("--cpus", str(cpus))
         plan = json.loads(cli("plan", *options))
         want_provider = "qemu-hvf" if sys.platform == "darwin" else "qemu-kvm"
         assert (plan["provider"], plan["network"], plan["repo"]) == (want_provider, "none", str(repo)), plan
@@ -158,4 +160,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="Linux karibako executable beside its guestbridge and APKs")
     parser.add_argument("image", type=Path, help="pinned Alpine base qcow2")
+    parser.add_argument("--cpus", type=int, default=None, help="override vCPUs per sandbox")
     smoke(**vars(parser.parse_args()))

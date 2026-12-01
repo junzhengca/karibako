@@ -75,37 +75,57 @@ jobs:
           if-no-files-found: error
       - name: Run macOS installer isolation suite
         run: sh scripts/test-install-macos.sh
-      - name: Verify image pull, doctor diagnostics, and live HVF lifecycle
+      - name: Probe HVF availability
+        id: probe
         run: |
-          hv=$(sysctl -n kern.hv_support || echo 0)
+          hv=$(sysctl -n kern.hv_support 2>/dev/null || echo 0)
           echo "sysctl kern.hv_support = $hv"
-          if [ "$hv" = "1" ]; then
-            release=$(sed -n 's/^release=//p' install.sh)
-            sh scripts/build-macos.sh --arch "${{ matrix.arch }}" --version "$release"
-            install_root=$(mktemp -d)
-            export KARIBAKO_INSTALL_ROOT="$install_root/releases"
-            export KARIBAKO_BIN_DIR="$install_root/bin"
-            sh install.sh --asset-directory "$PWD/build/darwin-${{ matrix.arch }}"
-            first=$(readlink "$KARIBAKO_BIN_DIR/karibako")
-            sh install.sh --asset-directory "$PWD/build/darwin-${{ matrix.arch }}"
-            test "$(readlink "$KARIBAKO_BIN_DIR/karibako")" = "$first"
-            base=$("$KARIBAKO_BIN_DIR/karibako" image pull --offline)
-            python3 scripts/test-sandbox-linux.py "$KARIBAKO_BIN_DIR/karibako" "$base"
-            python3 scripts/test-services.py "$KARIBAKO_BIN_DIR/karibako" "$base"
-            python3 scripts/test-upgrade.py "$KARIBAKO_BIN_DIR/karibako" "$PWD/build/darwin-${{ matrix.arch }}/karibako" "$base"
-          else
-            echo "::notice::kern.hv_support=$hv on ${{ matrix.runner }}; verifying image pull and doctor diagnostics without nested HVF boot"
-            cli="$PWD/build/darwin-${{ matrix.arch }}/karibako"
-            base=$("$cli" image pull)
-            test -s "$base"
-            test "$("$cli" image pull --offline)" = "$base"
-            set +e
-            report=$("$cli" doctor --json)
-            status=$?
-            set -e
-            echo "$report"
-            test "$status" -ne 0
-            python3 -c '
+          echo "hw.ncpu = $(sysctl -n hw.ncpu || true)"
+          echo "hv=$hv" >> "$GITHUB_OUTPUT"
+      - name: Install via install.sh and verify HVF boot-test
+        if: steps.probe.outputs.hv == '1'
+        timeout-minutes: 8
+        run: |
+          release=$(sed -n 's/^release=//p' install.sh)
+          sh scripts/build-macos.sh --arch "${{ matrix.arch }}" --version "$release"
+          install_root=$(mktemp -d)
+          export KARIBAKO_INSTALL_ROOT="$install_root/releases"
+          export KARIBAKO_BIN_DIR="$install_root/bin"
+          sh install.sh --asset-directory "$PWD/build/darwin-${{ matrix.arch }}"
+          first=$(readlink "$KARIBAKO_BIN_DIR/karibako")
+          sh install.sh --asset-directory "$PWD/build/darwin-${{ matrix.arch }}"
+          test "$(readlink "$KARIBAKO_BIN_DIR/karibako")" = "$first"
+          base=$("$KARIBAKO_BIN_DIR/karibako" image pull --offline)
+          echo "INSTALLED_CLI=$KARIBAKO_BIN_DIR/karibako" >> "$GITHUB_ENV"
+          echo "BASE_IMAGE=$base" >> "$GITHUB_ENV"
+      - name: Run HVF sandbox lifecycle test
+        if: steps.probe.outputs.hv == '1'
+        timeout-minutes: 10
+        run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --cpus 1
+      - name: Run HVF services and packs test
+        if: steps.probe.outputs.hv == '1'
+        timeout-minutes: 8
+        run: python3 scripts/test-services.py "$INSTALLED_CLI" "$BASE_IMAGE"
+      - name: Run HVF live-supervisor upgrade test
+        if: steps.probe.outputs.hv == '1'
+        timeout-minutes: 8
+        run: python3 scripts/test-upgrade.py "$INSTALLED_CLI" "$PWD/build/darwin-${{ matrix.arch }}/karibako" "$BASE_IMAGE"
+      - name: Verify image pull and doctor diagnostics without nested HVF
+        if: steps.probe.outputs.hv != '1'
+        timeout-minutes: 5
+        run: |
+          echo "::notice::kern.hv_support=${{ steps.probe.outputs.hv }} on ${{ matrix.runner }}; verifying image pull and doctor diagnostics without nested HVF boot"
+          cli="$PWD/build/darwin-${{ matrix.arch }}/karibako"
+          base=$("$cli" image pull)
+          test -s "$base"
+          test "$("$cli" image pull --offline)" = "$base"
+          set +e
+          report=$("$cli" doctor --json)
+          status=$?
+          set -e
+          echo "$report"
+          test "$status" -ne 0
+          python3 -c '
           import json, sys
           d = json.loads(sys.argv[1])
           arch = sys.argv[2]
@@ -119,4 +139,3 @@ jobs:
           assert any("HVF unavailable" in p for p in d["problems"]), d
           assert len(d["problems"]) == 1, d
           ' "$report" "${{ matrix.arch }}"
-          fi

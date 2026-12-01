@@ -585,6 +585,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 }
 
 func probeBoot(ctx context.Context, s vm.Store, out io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
 	name := tempName()
 	cfg := project.DefaultConfig(project.GuestLinux)
 	cfg.DiskGiB = 4
