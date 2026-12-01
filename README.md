@@ -64,18 +64,17 @@ karibako export fix-a --commits --artifacts
 | Local speed & $0 cloud usage cost | ✓ | ✓ | ✗ | **✓ Runs on your laptop** |
 | Built-in `git diff` export & destroy guard | ✓ | ✗ | Varies | **✓ `karibako export`** |
 
-<details>
-<summary><strong>Sound familiar?</strong> Common local agent failure modes Karibako is built to eliminate</summary>
-<br>
+### Sound familiar?
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/social-frustrations-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/social-frustrations-light.png">
-    <img alt="Illustrative composite of common local coding-agent sandboxing frustrations" src="docs/assets/social-frustrations-dark.png" width="100%">
+    <img alt="Illustrative composite of common local coding-agent sandboxing frustrations" src="docs/assets/social-frustrations-light.png" width="100%">
   </picture>
 </p>
-<p align="center"><sub><em>Illustrative composite of common local coding-agent failure modes.</em></sub></p>
-</details>
+
+<p align="center"><sub><em>Illustrative composite of common local coding-agent failure modes Karibako is built to eliminate.</em></sub></p>
 
 ## Why use Karibako?
 

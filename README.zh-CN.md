@@ -64,18 +64,17 @@ karibako export fix-a --commits --artifacts
 | 本地零延迟、零云端按量费用 | ✓ | ✓ | ✗ | **✓ 运行在本地笔记本** |
 | 内置 `git diff` 导出与防误删保护 | ✓ | ✗ | 视平台而定 | **✓ `karibako export`** |
 
-<details>
-<summary><strong>似曾相识？</strong>Karibako 专门解决的本地多 Agent 常见痛点</summary>
-<br>
+### 似曾相识？
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/social-frustrations-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/social-frustrations-light.png">
-    <img alt="本地编程 Agent 沙箱常见痛点示意图" src="docs/assets/social-frustrations-dark.png" width="100%">
+    <img alt="本地编程 Agent 沙箱常见痛点示意图" src="docs/assets/social-frustrations-light.png" width="100%">
   </picture>
 </p>
+
 <p align="center"><sub><em>常见本地编程 Agent 故障场景综合示意。</em></sub></p>
-</details>
 
 ## 为什么选择 Karibako？
 
