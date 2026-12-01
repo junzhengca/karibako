@@ -34,6 +34,16 @@ func androidListener() (*net.TCPListener, error) {
 	return net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 }
 
+func wrapAndroidProcess(cmd *exec.Cmd) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd.Args = append([]string{exe, "_guard", strconv.Itoa(os.Getpid()), "--", cmd.Path}, cmd.Args[1:]...)
+	cmd.Path = exe
+	return nil
+}
+
 func prepareAndroidKey(dir string) ([]byte, error) {
 	sdk := os.Getenv("ANDROID_HOME")
 	adb := filepath.Join(sdk, "platform-tools", "adb"+executableSuffix)

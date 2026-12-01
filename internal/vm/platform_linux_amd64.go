@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -58,12 +57,9 @@ func killVMM(cmd *exec.Cmd) {
 }
 
 func startAndroidProcess(cmd *exec.Cmd) (func(), error) {
-	exe, err := os.Executable()
-	if err != nil {
+	if err := wrapAndroidProcess(cmd); err != nil {
 		return nil, err
 	}
-	cmd.Args = append([]string{exe, "_guard", strconv.Itoa(os.Getpid()), "--", cmd.Path}, cmd.Args[1:]...)
-	cmd.Path = exe
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, err

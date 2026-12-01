@@ -2,9 +2,11 @@ package vm
 
 import (
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -43,8 +45,7 @@ func detachedProcess() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | 0x00000008}
 }
 
-// All children inherit this job. Windows destroys the VMM if its supervisor exits.
-func containSupervisor() (windows.Handle, error) {
+func killOnCloseJob() (windows.Handle, error) {
 	h, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return 0, err
@@ -52,10 +53,20 @@ func containSupervisor() (windows.Handle, error) {
 	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	_, err = windows.SetInformationJobObject(h, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
-	if err == nil {
-		err = windows.AssignProcessToJobObject(h, windows.CurrentProcess())
-	}
 	if err != nil {
+		windows.CloseHandle(h)
+		return 0, err
+	}
+	return h, nil
+}
+
+// All children inherit this job. Windows destroys the VMM if its supervisor exits.
+func containSupervisor() (windows.Handle, error) {
+	h, err := killOnCloseJob()
+	if err != nil {
+		return 0, err
+	}
+	if err := windows.AssignProcessToJobObject(h, windows.CurrentProcess()); err != nil {
 		windows.CloseHandle(h)
 		return 0, err
 	}
@@ -76,15 +87,72 @@ func killVMM(cmd *exec.Cmd) {
 	}
 }
 
-func GuardVMM(int, []string) error {
-	return errors.New("_guard is only used on macOS")
+func GuardVMM(parent int, argv []string) error {
+	if parent <= 1 || len(argv) == 0 || os.Getppid() != parent {
+		return errors.New("invalid Android emulator guard")
+	}
+	// Wait until the supervisor has added this process to the Android job.
+	var signal [1]byte
+	if _, err := io.ReadFull(os.Stdin, signal[:]); err != nil {
+		return err
+	}
+	child := exec.Command(argv[0], argv[1:]...)
+	child.Stdout, child.Stderr = os.Stdout, os.Stderr
+	child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return child.Run()
 }
 
 func startAndroidProcess(cmd *exec.Cmd) (func(), error) {
-	// The supervisor is already in its kill-on-close job after startVMM.
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	if err := cmd.Start(); err != nil {
+	if err := wrapAndroidProcess(cmd); err != nil {
 		return nil, err
 	}
-	return func() { killVMM(cmd) }, nil
+	gate, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	defer gate.Close()
+	job, err := killOnCloseJob()
+	if err != nil {
+		return nil, err
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := cmd.Start(); err != nil {
+		windows.CloseHandle(job)
+		return nil, err
+	}
+	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid))
+	if err == nil {
+		err = windows.AssignProcessToJobObject(job, process)
+		windows.CloseHandle(process)
+	}
+	if err == nil {
+		_, err = gate.Write([]byte{1})
+	}
+	if err != nil {
+		windows.CloseHandle(job)
+		killVMM(cmd)
+		_ = cmd.Wait()
+		return nil, err
+	}
+	return func() {
+		defer windows.CloseHandle(job)
+		_ = windows.TerminateJobObject(job, 1)
+		// Windows releases the AVD's file handles asynchronously on job termination.
+		// Keep the sandbox's supervisor lock until the Android job has drained.
+		var accounting struct {
+			times           [4]int64
+			pageFaults      uint32
+			totalProcesses  uint32
+			activeProcesses uint32
+			terminatedProcs uint32
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil)
+			if err != nil || accounting.activeProcesses == 0 {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}, nil
 }

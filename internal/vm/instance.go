@@ -12,7 +12,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
@@ -368,8 +370,23 @@ func (s Store) Remove(sp Spec) error {
 	}
 	lock.Close()
 	tomb := filepath.Join(filepath.Dir(dir), ".deleting-"+sp.ID)
-	if err = os.Rename(dir, tomb); err != nil {
+	if err = renameStoppedSandbox(dir, tomb); err != nil {
 		return err
 	}
 	return os.RemoveAll(tomb)
+}
+
+func renameStoppedSandbox(dir, tomb string) error {
+	deadline := time.Now().Add(5 * time.Second)
+	const sharingViolation = syscall.Errno(32) // Windows ERROR_SHARING_VIOLATION.
+	for {
+		err := os.Rename(dir, tomb)
+		if err == nil || runtime.GOOS != "windows" ||
+			(!errors.Is(err, os.ErrPermission) && !errors.Is(err, sharingViolation)) ||
+			time.Now().After(deadline) {
+			return err
+		}
+		// The Windows filesystem can briefly retain handles after VM teardown.
+		time.Sleep(50 * time.Millisecond)
+	}
 }
