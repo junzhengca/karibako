@@ -45,11 +45,13 @@ def smoke(cli, evidence, ssh_host):
         result = json.loads(run("xcrun", "simctl", "list", "devices", "--json"))
         return {device["udid"]: device for entries in result["devices"].values() for device in entries}
 
-    request = '''name = "ios"
+    runtime = os.environ.get("IOS_RUNTIME", "com.apple.CoreSimulator.SimRuntime.iOS-18-5")
+    device_type = os.environ.get("IOS_DEVICE_TYPE", "com.apple.CoreSimulator.SimDeviceType.iPhone-16")
+    request = f'''name = "ios"
 kind = "ios-simulator"
 port = 9580
-runtime = "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
-device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
+runtime = {json.dumps(runtime)}
+device_type = {json.dumps(device_type)}
 '''
     grants = f'[[grants]]\nrepo = {json.dumps(str(repo))}\n' + request
     (repo / "karibako.toml").write_text(

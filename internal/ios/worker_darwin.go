@@ -204,7 +204,7 @@ func runJob(ctx context.Context, w http.ResponseWriter, r *http.Request, id, act
 	if err := extractWorkspace(src, source); err != nil {
 		return fmt.Errorf("unpack iOS workspace: %w", err)
 	}
-	args := []string{"-scheme", scheme, "-destination", "platform=iOS Simulator,id=" + id,
+	args := []string{"-scheme", scheme, "-destination", "platform=iOS Simulator,id=" + id, "-destination-timeout", "120",
 		"-derivedDataPath", filepath.Join(dir, "derived"), "-resultBundlePath", filepath.Join(artifacts, "tests.xcresult"),
 		"-parallel-testing-enabled", "NO", "-jobs", "2", "-disableAutomaticPackageResolution",
 		"CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO"}

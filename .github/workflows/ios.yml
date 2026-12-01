@@ -45,10 +45,12 @@ concurrency:
 
 jobs:
   ios-hvf:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+      IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
+      IOS_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,8 +63,8 @@ jobs:
           test "$(sysctl -n kern.hv_support)" = 1
           xcodebuild -version
           xcrun simctl list runtimes --json | python3 -c '
-          import json, sys
-          assert any(r["isAvailable"] and r["identifier"] == "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
+          import json, os, sys
+          assert any(r["isAvailable"] and r["identifier"] == os.environ["IOS_RUNTIME"]
                      for r in json.load(sys.stdin)["runtimes"])
           '
       - name: Build Karibako and install QEMU
