@@ -143,3 +143,42 @@ func TestPlanWindowsGuestHonorsHostPolicyAndDefaults(t *testing.T) {
 		t.Fatalf("unexpected Windows default resources in plan: %+v", plan)
 	}
 }
+
+func TestPlanLinuxGuestImages(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KARIBAKO_HOME", filepath.Join(dir, "state"))
+	sum := strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		name, config, init, digestField string
+	}{
+		{"alpine", "", "openrc", "base_sha512"},
+		{"ubuntu", "[guest]\ndistro = 'ubuntu'", "systemd", "base_sha256"},
+		{"debian", "[guest]\ndistro = 'debian'", "systemd", "base_sha512"},
+		{"custom", "[guest]\nimage = 'mine.qcow2'\nsha256 = '" + sum + "'\ninit = 'openrc'\nbootstrap = 'echo ready'", "openrc", "base_sha256"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"plan"}
+			if tc.config != "" {
+				cfg := filepath.Join(dir, tc.name+".toml")
+				if err := os.WriteFile(cfg, []byte(tc.config), 0600); err != nil {
+					t.Fatal(err)
+				}
+				args = append(args, "--config", cfg)
+			}
+			var out bytes.Buffer
+			if err := cli(context.Background(), args, strings.NewReader(""), &out, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			var plan map[string]any
+			if err := json.Unmarshal(out.Bytes(), &plan); err != nil {
+				t.Fatal(err)
+			}
+			if plan["distro"] != tc.name || plan["init"] != tc.init || plan["network"] != "none" || plan["base_image"] == "" || plan[tc.digestField] == nil {
+				t.Fatalf("unexpected plan: %v", plan)
+			}
+			if tc.name == "custom" && (plan["base_source"] != "mine.qcow2" || plan[tc.digestField] != sum || plan["bootstrap"] != "echo ready") {
+				t.Fatalf("unexpected custom image settings: %v", plan)
+			}
+		})
+	}
+}

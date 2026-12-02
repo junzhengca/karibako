@@ -37,7 +37,7 @@ def check_forward(binary, env, fixture):
                 proc.wait(timeout=5)
 
 
-def smoke(binary, image, cpus=None, sequential=False):
+def smoke(binary, image, cpus=None, sequential=False, distro="alpine"):
     if sys.platform not in ("linux", "darwin") or os.geteuid() == 0:
         raise SystemExit("Run the smoke test as a non-root Linux or macOS user with hypervisor access.")
     if not __debug__:
@@ -50,7 +50,7 @@ def smoke(binary, image, cpus=None, sequential=False):
     env.update(KARIBAKO_HOME=str(home), GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
     def run(*args, data=b"", status=0):
-        p = subprocess.run(args, input=data, capture_output=True, cwd=fixture, env=env, timeout=200)
+        p = subprocess.run(args, input=data, capture_output=True, cwd=fixture, env=env, timeout=330)
         if p.returncode != status:
             raise RuntimeError(f"{args} exited {p.returncode}, expected {status}\n{p.stdout!r}\n{p.stderr!r}")
         return p
@@ -70,12 +70,16 @@ def smoke(binary, image, cpus=None, sequential=False):
         images.mkdir(mode=0o700)
         cached = images / image.name
         shutil.copyfile(image, cached)
-        assert Path(os.fsdecode(cli("image", "pull", "--offline"))) == cached
-        doctor = json.loads(cli("doctor", "--json", "--boot-test"))
-        accel_ok = doctor.get("hvf") if sys.platform == "darwin" else doctor.get("kvm")
-        assert accel_ok and doctor["boot_test"] == "passed" and not doctor["problems"], doctor
-        assert json.loads(cli("list", "--json")) == [], "doctor left its probe behind"
-        print("Passed non-root hypervisor diagnostics and guest boot", flush=True)
+        if distro == "debian":
+            for package in image.parent.glob("*.deb"):
+                shutil.copyfile(package, images / package.name)
+        if distro == "alpine":
+            assert Path(os.fsdecode(cli("image", "pull", "--offline"))) == cached
+            doctor = json.loads(cli("doctor", "--json", "--boot-test"))
+            accel_ok = doctor.get("hvf") if sys.platform == "darwin" else doctor.get("kvm")
+            assert accel_ok and doctor["boot_test"] == "passed" and not doctor["problems"], doctor
+            assert json.loads(cli("list", "--json")) == [], "doctor left its probe behind"
+            print("Passed non-root hypervisor diagnostics and guest boot", flush=True)
 
         repo.mkdir()
         git(repo, "init", "-q", "--template=")
@@ -86,18 +90,23 @@ def smoke(binary, image, cpus=None, sequential=False):
         private = repo / "private.txt"
         private.write_bytes(os.urandom(32))
         profile = fixture / "ci profile.toml"
-        profile.write_text('''[resources]
-memory_mib = 512
-disk_gib = 2
+        memory, disk = (512, 2) if distro == "alpine" else (1024, 8)
+        profile.write_text(f'''[guest]
+distro = "{distro}"
+[resources]
+memory_mib = {memory}
+disk_gib = {disk}
 [hooks]
 setup = [["touch", "/tmp/custom-config-loaded"]]
 ''', encoding="utf-8")
-        options = ("--offline", "--repo", repo, "--memory", "512", "--disk", "2")
+        options = ("--offline", "--repo", repo, "--config", profile)
+        assert Path(os.fsdecode(cli("image", "pull", "--offline", "--config", profile))) == cached
         if cpus is not None:
             options = options + ("--cpus", str(cpus))
         plan = json.loads(cli("plan", *options))
         want_provider = "qemu-hvf" if sys.platform == "darwin" else "qemu-kvm"
         assert (plan["provider"], plan["network"], plan["repo"]) == (want_provider, "none", str(repo)), plan
+        assert (plan["distro"], plan["base_image"]) == (distro, image.name), plan
         nonce = b"\x00\xff" + os.urandom(128)
         run_options = ("--cpus", str(cpus)) if cpus is not None else ()
         result = run(binary, "run", "--offline", "--config", profile.name, *run_options,
@@ -112,7 +121,7 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
         boot_id = "/proc/sys/kernel/random/boot_id"
 
         def verify_fresh(name):
-            cli("create", name, *options, "--config", profile)
+            cli("create", name, *options)
             guest(name, "test", "-f", "/tmp/custom-config-loaded")
             boots[name] = uuid.UUID(guest(name, "cat", boot_id).decode())
             assert guest(name, "id", "-un") == b"agent"
@@ -121,7 +130,7 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
                   "guest", private)
             assert guest(name, "git", "rev-parse", "HEAD") == git(repo, "rev-parse", "HEAD")
             blocks = int(guest(name, "df", "-kP", "/workspace").splitlines()[-1].split()[1])
-            assert 1_800_000 <= blocks <= 2_097_152, f"unexpected 2 GiB guest disk capacity: {blocks} KiB"
+            assert disk * 900_000 <= blocks <= disk * 1024**2, f"unexpected {disk} GiB guest disk capacity: {blocks} KiB"
 
         disks = home / "instances"
         if sequential:
@@ -170,7 +179,22 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
         assert uuid.UUID(guest("one", "cat", boot_id).decode()) != boots["one"]
         assert guest("one", "git", "rev-parse", "HEAD") == head
         assert cli("logs", "one"), "missing guest logs"
-        guest("one", "sh", "-ec", "busybox nc -l -p 8090 -s 127.0.0.1 -e /bin/cat </dev/null >/dev/null 2>&1 &")
+        if distro == "alpine":
+            guest("one", "sh", "-ec", "busybox nc -l -p 8090 -s 127.0.0.1 -e /bin/cat </dev/null >/dev/null 2>&1 &")
+        else:
+            echo = """import socket
+with socket.create_server(("127.0.0.1", 8090)) as listener:
+    print("ready", flush=True)
+    with listener.accept()[0] as conn:
+        while data := conn.recv(4096):
+            conn.sendall(data)
+"""
+            guest("one", "sh", "-ec", """python3 -c "$1" </dev/null >/tmp/echo-ready 2>&1 &
+for _ in 1 2 3 4 5; do
+    grep -qx ready /tmp/echo-ready && exit 0
+    sleep 1
+done
+exit 1""", "echo", echo)
         check_forward(binary, env, fixture)
 
         export = Path(os.fsdecode(cli("export", "one", "--commits", "--artifacts")))
@@ -206,7 +230,8 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="Linux karibako executable beside its guestbridge and APKs")
-    parser.add_argument("image", type=Path, help="pinned Alpine base qcow2")
+    parser.add_argument("image", type=Path, help="pinned base qcow2")
     parser.add_argument("--cpus", type=int, default=None, help="override vCPUs per sandbox")
     parser.add_argument("--sequential", action="store_true", help="run sandboxes sequentially (for nested CI VMs that cannot host concurrent VMs)")
+    parser.add_argument("--distro", choices=("alpine", "ubuntu", "debian"), default="alpine")
     smoke(**vars(parser.parse_args()))

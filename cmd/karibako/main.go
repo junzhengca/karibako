@@ -32,7 +32,7 @@ var version = "dev"
 const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test]
-  karibako image pull [--offline]
+  karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--offline] -- COMMAND [ARG...]
@@ -77,9 +77,9 @@ func jsonOut(w io.Writer, value any) error {
 	e.SetIndent("", "  ")
 	return e.Encode(value)
 }
-func boot(ctx context.Context, s vm.Store, sp vm.Spec) error {
+func boot(ctx context.Context, s vm.Store, sp vm.Spec, firstCustomBoot bool) error {
 	timeout := 150 * time.Second
-	if sp.IsWindowsGuest() {
+	if sp.IsWindowsGuest() || firstCustomBoot {
 		timeout = 300 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -136,8 +136,8 @@ func parseOptions(args []string, home string) (options, error) {
 	cpus := fs.Int("cpus", 2, "guest cores")
 	disk := fs.Int("disk", 12, "guest disk GiB")
 	guestOS := fs.String("guest", "", "guest OS (linux or windows)")
-	image := fs.String("image", "", "base qcow2 filename in KARIBAKO_HOME/images (Windows guests)")
-	imageSHA256 := fs.String("image-sha256", "", "SHA-256 digest of --image (Windows guests)")
+	image := fs.String("image", "", "base qcow2 filename in KARIBAKO_HOME/images")
+	imageSHA256 := fs.String("image-sha256", "", "SHA-256 digest of --image")
 	firmware := fs.String("firmware", "", "guest firmware (bios or uefi)")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -182,11 +182,11 @@ func parseOptions(args []string, home string) (options, error) {
 			if cfg.DiskGiB == 12 && !visited["disk"] {
 				cfg.DiskGiB = defaults.DiskGiB
 			}
-			if !visited["firmware"] {
-				cfg.Guest.Firmware = defaults.Guest.Firmware
-			}
 		}
-		cfg.Guest.OS = *guestOS
+		cfg.Guest = defaults.Guest
+	}
+	if (visited["image"] || visited["image-sha256"]) && cfg.Guest.OS == project.GuestLinux && cfg.Guest.Distro == "alpine" {
+		cfg.Guest.Distro, cfg.Guest.Init = "", ""
 	}
 	if visited["image"] {
 		cfg.Guest.Image = *image
@@ -212,6 +212,23 @@ func parseOptions(args []string, home string) (options, error) {
 	o.config = cfg
 	return o, nil
 }
+func pullLinux(home string, guest project.Guest, offline bool) (string, error) {
+	image, err := guest.LinuxImage()
+	if err != nil {
+		return "", err
+	}
+	base, err := image.Ensure(home, offline)
+	if err != nil {
+		return "", err
+	}
+	if guest.Distro == "debian" {
+		if _, err = assets.EnsureDebianPackages(home, offline); err != nil {
+			return "", err
+		}
+	}
+	return base, nil
+}
+
 func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, error) {
 	var sp vm.Spec
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
@@ -220,7 +237,11 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	var base string
 	var err error
 	if o.config.Guest.OS != project.GuestWindows {
-		base, err = assets.EnsureBase(s.Home, o.offline)
+		// A checkout cannot cause host requests to an arbitrary custom URL on create.
+		base, err = pullLinux(s.Home, o.config.Guest, o.offline || o.config.Guest.URL != "")
+		if err != nil && o.config.Guest.URL != "" {
+			return sp, fmt.Errorf("%w; cache the custom URL with karibako image pull using the same configuration", err)
+		}
 	}
 	if err != nil {
 		return sp, err
@@ -242,7 +263,7 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	if err != nil {
 		return sp, err
 	}
-	if err = boot(ctx, s, sp); err != nil {
+	if err = boot(ctx, s, sp, o.config.Guest.Init != "openrc"); err != nil {
 		return sp, err
 	}
 	var head string
@@ -344,10 +365,23 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		return nil
 	case "image":
-		if len(a) < 1 || a[0] != "pull" || len(a) > 2 || (len(a) == 2 && a[1] != "--offline") {
-			return errors.New("usage: image pull [--offline]")
+		if len(a) < 1 || a[0] != "pull" {
+			return errors.New("usage: image pull [--repo CHECKOUT] [--config FILE] [--offline]")
 		}
-		path, err := assets.EnsureBase(s.Home, len(a) == 2)
+		o, err := parseOptions(a[1:], s.Home)
+		if err != nil {
+			return err
+		}
+		if o.config.Guest.OS == project.GuestWindows {
+			pin, err := assets.OpenLocalImage(s.Home, o.config.Guest.Image, o.config.Guest.SHA256)
+			if err != nil {
+				return err
+			}
+			defer pin.Close()
+			fmt.Fprintln(out, pin.Name())
+			return nil
+		}
+		path, err := pullLinux(s.Home, o.config.Guest, o.offline)
 		if err == nil {
 			fmt.Fprintln(out, path)
 		}
@@ -388,7 +422,27 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				plan["base_image"] = o.config.Guest.Image
 				plan["base_sha256"] = o.config.Guest.SHA256
 			} else {
-				plan["base_sha512"] = assets.BaseSHA512
+				image, err := o.config.Guest.LinuxImage()
+				if err != nil {
+					return err
+				}
+				plan["distro"] = o.config.Guest.Distro
+				plan["init"] = o.config.Guest.Init
+				plan["bootstrap"] = o.config.Guest.Bootstrap
+				if o.config.Guest.ServiceSetup != "" {
+					plan["service_setup"] = o.config.Guest.ServiceSetup
+				}
+				plan["base_image"] = image.Filename
+				if image.URL != "" {
+					plan["base_url"] = image.URL
+				} else {
+					plan["base_source"] = image.Local
+				}
+				if len(image.Digest) == 64 {
+					plan["base_sha256"] = image.Digest
+				} else {
+					plan["base_sha512"] = image.Digest
+				}
 			}
 			return jsonOut(out, plan)
 		}
@@ -551,7 +605,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		} else if len(a) != 0 {
 			return errors.New("usage: start NAME [--image-sha256 ORIGINAL_SHA256]")
 		}
-		return boot(ctx, s, sp)
+		return boot(ctx, s, sp, false)
 	case "stop":
 		if len(a) > 1 || (len(a) == 1 && a[0] != "--force") {
 			return errors.New("usage: stop NAME [--force]")
@@ -569,7 +623,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return fmt.Errorf("unknown export option %s", v)
 			}
 		}
-		if err = boot(ctx, s, sp); err != nil {
+		if err = boot(ctx, s, sp, false); err != nil {
 			return err
 		}
 		if err = workspace.ExportSelectedFor(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS()); err != nil {
@@ -586,7 +640,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if !sp.Imported {
 				return errors.New("workspace state unknown; inspect the VM or explicitly discard")
 			}
-			if err = boot(ctx, s, sp); err != nil {
+			if err = boot(ctx, s, sp, false); err != nil {
 				return err
 			}
 			dirty, err := workspace.DirtyFor(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD, sp.EffectiveGuestOS())

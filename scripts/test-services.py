@@ -15,7 +15,7 @@ import tempfile
 import threading
 
 
-def smoke(executable, image, go_archive=None):
+def smoke(executable, image, go_archive=None, distro="alpine"):
     binary, image = Path(executable).resolve(strict=True), Path(image).resolve(strict=True)
     fixture = Path(tempfile.mkdtemp(prefix="karibako-services-")).resolve()
     print(f"Test files: {fixture}", flush=True)
@@ -35,7 +35,7 @@ def smoke(executable, image, go_archive=None):
             self.wfile.write(payload)
 
     def cli(*args, success=True):
-        result = subprocess.run([binary, *args], env=env, capture_output=True, text=True, timeout=200)
+        result = subprocess.run([binary, *args], env=env, capture_output=True, text=True, timeout=330)
         if (result.returncode == 0) != success:
             raise RuntimeError(f"{args}: {result.returncode}\n{result.stdout}\n{result.stderr}")
         return result.stdout.strip()
@@ -46,6 +46,9 @@ def smoke(executable, image, go_archive=None):
         images = home / "images"
         images.mkdir(parents=True)
         shutil.copyfile(image, images / image.name)
+        if distro == "debian":
+            for package in image.parent.glob("*.deb"):
+                shutil.copyfile(package, images / package.name)
         pack = home / "packs" / "tools" / "1.0"
         pack.mkdir(parents=True)
         helper = b"#!/bin/sh\necho ready\n"
@@ -71,7 +74,9 @@ executable = true
         (pack / "pack.toml").write_bytes(recipe)
         profile = fixture / "services profile.toml"
         profile.write_text(
-            f'''[[packs]]
+            f'''[guest]
+distro = "{distro}"
+[[packs]]
 name = "tools"
 version = "1.0"
 sha256 = "{hashlib.sha256(recipe).hexdigest()}"
@@ -85,7 +90,8 @@ kind = "bazel-http"
 port = 9092
 methods = ["GET", "HEAD"]
 ''', encoding="utf-8")
-        options = ("--repo", repo, "--snapshot", "--config", profile, "--memory", "768")
+        memory = 768 if distro == "alpine" else 1024
+        options = ("--repo", repo, "--snapshot", "--config", profile, "--memory", str(memory))
         cli("plan", *options, success=False)
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Cache) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -101,7 +107,7 @@ endpoint = "http://127.0.0.1:{server.server_port}"
 ''', encoding="utf-8")
             try:
                 plan = json.loads(cli("plan", *options))
-                assert plan["memory_mib"] == 768 and plan["services"][0]["port"] == 9092
+                assert plan["memory_mib"] == memory and plan["services"][0]["port"] == 9092
                 assert Path(plan["config_source"]) == profile
                 cli("create", "services", "--offline", *options)
                 assert cli("task", "services", "status") == "ready"
@@ -111,18 +117,20 @@ endpoint = "http://127.0.0.1:{server.server_port}"
                                "/home/agent/go/bin/go", "run", "hello.go") == "guest-go-ok"
                     print("PASS: compiled and ran Go code inside the offline VM", flush=True)
                 url = "http://127.0.0.1:9092"
-                assert cli("exec", "services", "--", "wget", "-qO-", url + resource) == payload.decode()
-                cli("exec", "services", "--", "wget", "-qO-", url + "/private", success=False)
-                cli("exec", "services", "--", "wget", "-qO-", "--post-data=x", url + resource, success=False)
+                fetch = ("wget", "-qO-") if distro == "alpine" else ("curl", "-fsS")
+                post = ("--post-data=x",) if distro == "alpine" else ("--data=x",)
+                assert cli("exec", "services", "--", *fetch, url + resource) == payload.decode()
+                cli("exec", "services", "--", *fetch, url + "/private", success=False)
+                cli("exec", "services", "--", *fetch, *post, url + resource, success=False)
                 assert seen == [resource], seen
                 cli("stop", "services")
                 cli("start", "services")
-                assert cli("exec", "services", "--", "wget", "-qO-", url + resource) == payload.decode()
+                assert cli("exec", "services", "--", *fetch, url + resource) == payload.decode()
                 cli("stop", "services")
                 config.unlink()
                 cli("start", "services")
                 assert cli("task", "services", "status") == "ready"
-                cli("exec", "services", "--", "wget", "-qO-", url + resource, success=False)
+                cli("exec", "services", "--", *fetch, url + resource, success=False)
                 assert seen == [resource, resource], seen
                 cli("destroy", "services")
             finally:
@@ -143,4 +151,5 @@ if __name__ == "__main__":
     parser.add_argument("executable")
     parser.add_argument("image")
     parser.add_argument("--go-archive", help="also verify a full offline Go 1.27.4 toolchain")
+    parser.add_argument("--distro", choices=("alpine", "ubuntu", "debian"), default="alpine")
     smoke(**vars(parser.parse_args()))
