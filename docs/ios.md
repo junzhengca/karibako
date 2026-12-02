@@ -52,6 +52,8 @@ ssh_host = "karibako-build-mac"
 
 On Windows use a single-quoted literal for the checkout path, for example `repo = 'C:\src\app'`. The worker connection and SSH credentials stay on the host. Run `karibako plan --repo .` to check the grant and `karibako create ios-test --repo .` to provision a device.
 
+To skip initial device setup on each sandbox, create a clean simulator on the worker, boot it once, and shut it down. Set `simulator_template` in the host grant to its UUID. The template must match the runtime and device type. Karibako creates and deletes a separate clone for each sandbox. Keep the template free of app data and credentials because its contents become the clone's starting state.
+
 ## Build, test and export
 
 Inside a Linux guest, obtain the assigned device ID and send the Swift package or Xcode project to the worker.

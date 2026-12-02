@@ -138,6 +138,7 @@ type Service struct {
 	Image    string   `toml:"image" json:"image,omitempty"`
 	Runtime  string   `toml:"runtime" json:"runtime,omitempty"`
 	Device   string   `toml:"device_type" json:"device_type,omitempty"`
+	Template string   `toml:"-" json:"simulator_template,omitempty"`
 }
 
 const AndroidEmulator = "android-emulator"
@@ -146,6 +147,7 @@ const IOSSimulator = "ios-simulator"
 var androidImage = regexp.MustCompile(`^system-images;android-[0-9]+(\.[0-9]+)?;[a-z][a-z0-9_]*;x86_64$`)
 var iosRuntime = regexp.MustCompile(`^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9]+(-[0-9]+){0,2}$`)
 var iosDevice = regexp.MustCompile(`^com\.apple\.CoreSimulator\.SimDeviceType\.[a-zA-Z0-9][a-zA-Z0-9-]{0,95}$`)
+var iosTemplate = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 var sshAlias = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 
 type grant struct {
@@ -153,6 +155,7 @@ type grant struct {
 	Repo         string `toml:"repo"`
 	HostEndpoint string `toml:"endpoint"`
 	SSHHost      string `toml:"ssh_host"`
+	TemplateID   string `toml:"simulator_template"`
 }
 
 var validName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
@@ -390,11 +393,15 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 				return nil, errors.New("iOS Simulator requires a macOS host or a valid host-granted ssh_host alias")
 			}
 			s.Endpoint = g.SSHHost
+			if g.TemplateID != "" && !iosTemplate.MatchString(g.TemplateID) {
+				return nil, errors.New("simulator_template must be a simulator UUID")
+			}
+			s.Template = g.TemplateID
 			hasIOS = true
 			continue
 		}
-		if s.Runtime != "" || s.Device != "" || g.SSHHost != "" {
-			return nil, errors.New("runtime, device_type and ssh_host are only supported for iOS simulators")
+		if s.Runtime != "" || s.Device != "" || g.SSHHost != "" || g.TemplateID != "" {
+			return nil, errors.New("runtime, device_type, ssh_host and simulator_template are only supported for iOS simulators")
 		}
 		if s.Kind == AndroidEmulator {
 			if hostArch != "amd64" || (hostOS != "windows" && hostOS != "linux") {

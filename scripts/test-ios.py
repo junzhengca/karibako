@@ -47,13 +47,15 @@ def smoke(cli, evidence, ssh_host):
 
     runtime = os.environ.get("IOS_RUNTIME", "com.apple.CoreSimulator.SimRuntime.iOS-18-5")
     device_type = os.environ.get("IOS_DEVICE_TYPE", "com.apple.CoreSimulator.SimDeviceType.iPhone-16")
+    template = os.environ.get("IOS_TEMPLATE")
     request = f'''name = "ios"
 kind = "ios-simulator"
 port = 9580
 runtime = {json.dumps(runtime)}
 device_type = {json.dumps(device_type)}
 '''
-    grants = f'[[grants]]\nrepo = {json.dumps(str(repo))}\n' + request
+    template_grant = f"simulator_template = {json.dumps(template)}\n" if template else ""
+    grants = f'[[grants]]\nrepo = {json.dumps(str(repo))}\n' + request + template_grant
     (repo / "karibako.toml").write_text(
         "[resources]\nmemory_mib = 768\nvcpus = 1\ndisk_gib = 4\n[[services]]\n" + request)
     run("git", "init", "-q")
@@ -63,7 +65,7 @@ device_type = {json.dumps(device_type)}
     if ssh_host:
         remote_repo = fixture / "ssh-checkout"
         run("git", "clone", "-q", repo, remote_repo)
-        grants += f'\n[[grants]]\nrepo = {json.dumps(str(remote_repo))}\n' + request
+        grants += f'\n[[grants]]\nrepo = {json.dumps(str(remote_repo))}\n' + request + template_grant
         grants += f"ssh_host = {json.dumps(ssh_host)}\n"
         checkouts[names[1]] = remote_repo
     (home / "config.toml").write_text(grants)
@@ -132,6 +134,8 @@ device_type = {json.dumps(device_type)}
         print(f"{names[0]}: destroy removed only its assigned simulator", flush=True)
         kb("destroy", names[1])
         assert not set(ids) & set(devices()) and json.loads(kb("list", "--json")) == [], ids
+        if template:
+            assert devices()[template]["state"] == "Shutdown", "destroy changed the template"
     finally:
         for name in names:
             instance = home / "instances" / name

@@ -45,12 +45,12 @@ concurrency:
 
 jobs:
   ios-hvf:
-    runs-on: macos-26-intel
-    timeout-minutes: 45
+    runs-on: macos-15-intel
+    timeout-minutes: 50
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
-      IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
-      IOS_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17e
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-18-5
+      IOS_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,6 +71,13 @@ jobs:
         run: |
           brew install qemu
           sh scripts/build-macos.sh --arch amd64
+      - name: Initialize a clean simulator template before starting the guests
+        timeout-minutes: 12
+        run: |
+          template=$(xcrun simctl create Karibako-CI-Template "$IOS_DEVICE_TYPE" "$IOS_RUNTIME")
+          xcrun simctl bootstatus "$template" -b
+          xcrun simctl shutdown "$template"
+          echo "IOS_TEMPLATE=$template" >> "$GITHUB_ENV"
       - name: Start the pinned SSH worker
         id: ssh-worker
         timeout-minutes: 2

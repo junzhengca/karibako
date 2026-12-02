@@ -61,24 +61,34 @@ func bootDevice(ctx context.Context, id string, log io.Writer) ([]byte, error) {
 	return simctl(ctx, "bootstatus", id, "-b")
 }
 
+type simulator struct {
+	Name                 string
+	UDID                 string
+	State                string
+	DeviceTypeIdentifier string
+	IsAvailable          bool
+}
+
+func listDevices(ctx context.Context) (map[string][]simulator, error) {
+	var list struct {
+		Devices map[string][]simulator
+	}
+	out, err := simctl(ctx, "list", "devices", "--json")
+	if err != nil {
+		return nil, err
+	}
+	err = json.Unmarshal(out, &list)
+	return list.Devices, err
+}
+
 func removeDevices(name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), CleanupTimeout)
 	defer cancel()
-	out, err := simctl(ctx, "list", "devices", "--json")
+	list, err := listDevices(ctx)
 	if err != nil {
 		return err
 	}
-	var list struct {
-		Devices map[string][]struct {
-			Name  string
-			UDID  string
-			State string
-		}
-	}
-	if err = json.Unmarshal(out, &list); err != nil {
-		return err
-	}
-	for _, devices := range list.Devices {
+	for _, devices := range list {
 		for _, dev := range devices {
 			if dev.Name != name {
 				continue
@@ -94,8 +104,26 @@ func removeDevices(name string) error {
 	return nil
 }
 
+func provisionDevice(ctx context.Context, name, runtime, device, template string) ([]byte, error) {
+	if template == "" {
+		return simctl(ctx, "create", name, device, runtime)
+	}
+	list, err := listDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, candidate := range list[runtime] {
+		if strings.EqualFold(candidate.UDID, template) && candidate.DeviceTypeIdentifier == device &&
+			candidate.State == "Shutdown" && candidate.IsAvailable {
+			return simctl(ctx, "clone", candidate.UDID, name)
+		}
+	}
+	return nil, fmt.Errorf("simulator template %s must be available, shut down, and match the requested runtime and device type", template)
+}
+
 func Worker(ctx context.Context, args []string, pipes Pipes, log io.Writer) (err error) {
-	if len(args) != 4 || !instanceID.MatchString(args[1]) || (args[0] != "serve" && args[0] != "clean") {
+	if len(args) < 4 || len(args) > 5 || !instanceID.MatchString(args[1]) ||
+		(args[0] != "serve" && args[0] != "clean") || (len(args) == 5 && (args[0] != "serve" || !deviceID.MatchString(args[4]))) {
 		return errors.New("invalid iOS worker arguments")
 	}
 	name := "karibako-" + args[1]
@@ -104,7 +132,11 @@ func Worker(ctx context.Context, args []string, pipes Pipes, log io.Writer) (err
 	}
 	defer func() { err = errors.Join(err, removeDevices(name)) }()
 	setup, cancel := context.WithTimeout(ctx, 45*time.Second)
-	out, err := simctl(setup, "create", name, args[3], args[2])
+	var template string
+	if len(args) == 5 {
+		template = args[4]
+	}
+	out, err := provisionDevice(setup, name, args[2], args[3], template)
 	cancel()
 	if err != nil {
 		return err

@@ -18,6 +18,9 @@ import (
 
 func iosCommand(ctx context.Context, service project.Service, mode, id string) (*exec.Cmd, error) {
 	args := []string{"_ios-worker", mode, id, service.Runtime, service.Device}
+	if mode == "serve" && service.Template != "" {
+		args = append(args, service.Template)
+	}
 	if service.Endpoint != "" {
 		options := []string{"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
 			"-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",

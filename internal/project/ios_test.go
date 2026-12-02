@@ -33,4 +33,19 @@ device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
 	if _, err := Load(repo, home); err == nil {
 		t.Fatal("accepted a guest-chosen worker")
 	}
+	const template = "7CBB7395-E3FD-4CEC-93FE-A850758531E7"
+	file(t, repo, "karibako.toml", request)
+	file(t, home, "config.toml", grant+"ssh_host = \"mac-worker\"\nsimulator_template = \"not-an-id\"\n")
+	if _, err := Load(repo, home); err == nil {
+		t.Fatal("accepted an invalid template UUID")
+	}
+	file(t, home, "config.toml", grant+"ssh_host = \"mac-worker\"\nsimulator_template = \""+template+"\"\n")
+	cfg, err = Load(repo, home)
+	if err != nil || len(cfg.Services) != 1 || cfg.Services[0].Template != template {
+		t.Fatalf("approved template: %v, %v", cfg.Services, err)
+	}
+	file(t, repo, "karibako.toml", request+"simulator_template = \""+template+"\"\n")
+	if _, err := Load(repo, home); err == nil {
+		t.Fatal("accepted a guest-chosen template")
+	}
 }
