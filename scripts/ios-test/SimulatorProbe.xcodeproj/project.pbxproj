@@ -1,0 +1,106 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		000000000000000000000001 = {
+			isa = PBXProject;
+			buildConfigurationList = 000000000000000000000002;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = 000000000000000000000004;
+			productRefGroup = 000000000000000000000005;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (000000000000000000000006);
+		};
+		000000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (000000000000000000000003);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		000000000000000000000003 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		000000000000000000000004 = {
+			isa = PBXGroup;
+			children = (00000000000000000000000A, 000000000000000000000005);
+			sourceTree = "<group>";
+		};
+		000000000000000000000005 = {
+			isa = PBXGroup;
+			children = (000000000000000000000007);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		000000000000000000000006 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000000C;
+			buildPhases = (000000000000000000000008, 000000000000000000000009);
+			buildRules = ();
+			dependencies = ();
+			name = SimulatorProbe;
+			productName = SimulatorProbe;
+			productReference = 000000000000000000000007;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		000000000000000000000007 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = SimulatorProbe.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000008 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (00000000000000000000000B);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000009 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000000A = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ProbeTests.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000000B = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000000A;
+		};
+		00000000000000000000000C = {
+			isa = XCConfigurationList;
+			buildConfigurations = (00000000000000000000000D);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		00000000000000000000000D = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks");
+				PRODUCT_BUNDLE_IDENTIFIER = dev.karibako.SimulatorProbe;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+	};
+	rootObject = 000000000000000000000001;
+}

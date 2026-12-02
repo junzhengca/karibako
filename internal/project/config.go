@@ -136,16 +136,26 @@ type Service struct {
 	Methods  []string `toml:"methods" json:"methods"`
 	Endpoint string   `toml:"-" json:"endpoint"`
 	Image    string   `toml:"image" json:"image,omitempty"`
+	Runtime  string   `toml:"runtime" json:"runtime,omitempty"`
+	Device   string   `toml:"device_type" json:"device_type,omitempty"`
+	Template string   `toml:"-" json:"simulator_template,omitempty"`
 }
 
 const AndroidEmulator = "android-emulator"
+const IOSSimulator = "ios-simulator"
 
 var androidImage = regexp.MustCompile(`^system-images;android-[0-9]+(\.[0-9]+)?;[a-z][a-z0-9_]*;x86_64$`)
+var iosRuntime = regexp.MustCompile(`^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9]+(-[0-9]+){0,2}$`)
+var iosDevice = regexp.MustCompile(`^com\.apple\.CoreSimulator\.SimDeviceType\.[a-zA-Z0-9][a-zA-Z0-9-]{0,95}$`)
+var iosTemplate = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var sshAlias = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 
 type grant struct {
 	Service
 	Repo         string `toml:"repo"`
 	HostEndpoint string `toml:"endpoint"`
+	SSHHost      string `toml:"ssh_host"`
+	TemplateID   string `toml:"simulator_template"`
 }
 
 var validName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
@@ -363,7 +373,7 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 	}
 	names := make(map[string]bool)
 	ports := make(map[int]bool)
-	hasAndroid := false
+	hasAndroid, hasIOS := false, false
 	for i := range requests {
 		s := &requests[i]
 		if !serviceName.MatchString(s.Name) || s.Port < 1024 || s.Port > 65535 || names[s.Name] || ports[s.Port] {
@@ -371,8 +381,27 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 		}
 		names[s.Name], ports[s.Port] = true, true
 		g, ok := allowed[s.Name]
-		if !ok || g.Kind != s.Kind || g.Port != s.Port || g.Image != s.Image {
+		if !ok || g.Kind != s.Kind || g.Port != s.Port || g.Image != s.Image || g.Runtime != s.Runtime || g.Device != s.Device {
 			return nil, fmt.Errorf("no matching host grant for service %q on port %d", s.Name, s.Port)
+		}
+		if s.Kind == IOSSimulator {
+			if hasIOS || !iosRuntime.MatchString(s.Runtime) || !iosDevice.MatchString(s.Device) ||
+				s.Image != "" || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
+				return nil, errors.New("declare one iOS simulator with an iOS runtime and device type and omit image, endpoint and methods")
+			}
+			if (g.SSHHost == "" && hostOS != "darwin") || (g.SSHHost != "" && !sshAlias.MatchString(g.SSHHost)) {
+				return nil, errors.New("iOS Simulator requires a macOS host or a valid host-granted ssh_host alias")
+			}
+			s.Endpoint = g.SSHHost
+			if g.TemplateID != "" && !iosTemplate.MatchString(g.TemplateID) {
+				return nil, errors.New("simulator_template must be a simulator UUID")
+			}
+			s.Template = g.TemplateID
+			hasIOS = true
+			continue
+		}
+		if s.Runtime != "" || s.Device != "" || g.SSHHost != "" || g.TemplateID != "" {
+			return nil, errors.New("runtime, device_type, ssh_host and simulator_template are only supported for iOS simulators")
 		}
 		if s.Kind == AndroidEmulator {
 			if hostArch != "amd64" || (hostOS != "windows" && hostOS != "linux") {

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/ios"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/vm"
 	"github.com/junzhengca/karibako/internal/workspace"
@@ -89,6 +90,12 @@ func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
 	timeout := 30 * time.Second
 	if sp.IsWindowsGuest() {
 		timeout = 90 * time.Second
+	}
+	for _, service := range sp.Services {
+		if service.Kind == project.IOSSimulator {
+			timeout = 2 * time.Minute
+			break
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -282,6 +289,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		return vm.GuardVMM(pid, argv)
+	}
+	if op == "_ios-worker" {
+		return ios.Worker(ctx, a, ios.Pipes{Reader: in, Writer: out}, errout)
 	}
 	s, err := vm.Open()
 	if err != nil {

@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+func TestIOSBindingsKeepIdleBridgeAliveDuringSimulatorBoot(t *testing.T) {
+	if guestMuxConfig(serviceBindings{IOS: "simulator"}).EnableKeepAlive {
+		t.Fatal("an iOS bridge can be dropped while the host is busy booting a device")
+	}
+	if !guestMuxConfig(serviceBindings{}).EnableKeepAlive {
+		t.Fatal("ordinary bridges should keep their default liveness policy")
+	}
+}
+
 func TestServiceStreamCarriesGuestTokenAndNamedRequest(t *testing.T) {
 	host, guest := net.Pipe()
 	client, bridge := net.Pipe()
@@ -20,7 +29,7 @@ func TestServiceStreamCarriesGuestTokenAndNamedRequest(t *testing.T) {
 			return
 		}
 		defer session.Close()
-		sendService(bridge, session, "unique-token", "cache", false)
+		sendService(bridge, session, "unique-token", "cache", 40*time.Second)
 	}()
 	mux, err := yamux.Client(host, nil)
 	if err != nil {

@@ -1,0 +1,100 @@
+name: iOS Simulator lifecycle
+on:
+  push:
+    branches: [main]
+    paths: &ios-paths
+      - '.github/workflows/ios.yml'
+      - 'cmd/guestbridge/main.go'
+      - 'cmd/guestbridge/port_linux.go'
+      - 'cmd/karibako/main.go'
+      - 'internal/assets/base.go'
+      - 'internal/assets/base_amd64.go'
+      - 'internal/broker/broker.go'
+      - 'internal/ios/**'
+      - '!internal/ios/**/*_test.go'
+      - '!internal/ios/worker_other.go'
+      - 'internal/project/config.go'
+      - 'internal/seed/apks.sha256'
+      - 'internal/seed/manifest_amd64.go'
+      - 'internal/seed/seed.go'
+      - 'internal/seed/user-data.sh'
+      - 'internal/vm/arch_amd64.go'
+      - 'internal/vm/doctor_darwin.go'
+      - 'internal/vm/instance.go'
+      - 'internal/vm/ios.go'
+      - 'internal/vm/platform_darwin.go'
+      - 'internal/vm/services.go'
+      - 'internal/vm/state.go'
+      - 'internal/vm/supervisor.go'
+      - 'internal/workspace/**'
+      - '!internal/workspace/**/*_test.go'
+      - 'scripts/ios-test/**'
+      - 'scripts/test-ios.py'
+      - 'scripts/build-macos.sh'
+      - 'go.*'
+  pull_request:
+    paths: *ios-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ios-hvf:
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-18-5
+      IOS_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - name: Check HVF, Xcode and iOS runtime
+        run: |
+          test "$(sysctl -n kern.hv_support)" = 1
+          xcodebuild -version
+          xcrun simctl list runtimes --json | python3 -c '
+          import json, os, sys
+          assert any(r["isAvailable"] and r["identifier"] == os.environ["IOS_RUNTIME"]
+                     for r in json.load(sys.stdin)["runtimes"])
+          '
+      - name: Build Karibako and install QEMU
+        run: |
+          brew install qemu
+          sh scripts/build-macos.sh --arch amd64
+      - name: Initialize a clean simulator template before starting the guests
+        timeout-minutes: 12
+        run: |
+          template=$(xcrun simctl create Karibako-CI-Template "$IOS_DEVICE_TYPE" "$IOS_RUNTIME")
+          xcrun simctl bootstatus "$template" -b
+          xcrun simctl shutdown "$template"
+          echo "IOS_TEMPLATE=$template" >> "$GITHUB_ENV"
+      - name: Start the pinned SSH worker
+        id: ssh-worker
+        timeout-minutes: 2
+        run: sh scripts/ios-test/start-ssh-worker.sh build/darwin-amd64/karibako
+      - name: Run two real sandbox builds on iOS Simulator
+        if: "!cancelled() && steps.ssh-worker.outcome != 'skipped'"
+        timeout-minutes: 35
+        env:
+          SSH_WORKER: ${{ steps.ssh-worker.outcome == 'success' && 'karibako-ios-ci' || '' }}
+        run: |
+          set --
+          if test -n "$SSH_WORKER"; then set -- --ssh-host "$SSH_WORKER"; fi
+          python3 scripts/test-ios.py build/darwin-amd64/karibako "$RUNNER_TEMP/ios-results" "$@"
+      - name: Upload exported XCTest results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: karibako-ios-results
+          path: ${{ runner.temp }}/ios-results
+          if-no-files-found: error
