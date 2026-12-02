@@ -2,7 +2,28 @@ name: macOS build
 on:
   push:
     branches: [main]
+    paths: &macos-paths
+      - '.github/workflows/macos.yml'
+      - 'cmd/**'
+      - 'internal/**'
+      - '!cmd/**/*_windows*'
+      - '!internal/**/*_windows*'
+      - '!internal/**/*_linux_amd64*'
+      - '!internal/seed/user-data.ps1'
+      - '!internal/seed/windows.go'
+      - 'go.*'
+      - 'LICENSE'
+      - 'install.sh'
+      - 'scripts/build-macos.sh'
+      - 'scripts/package-macos.py'
+      - 'scripts/macos-checks.py'
+      - 'scripts/test-ci-paths.py'
+      - 'scripts/test-install-macos.sh'
+      - 'scripts/test-sandbox-linux.py'
+      - 'scripts/test-services.py'
+      - 'scripts/test-upgrade.py'
   pull_request:
+    paths: *macos-paths
   workflow_dispatch:
     inputs:
       version:
@@ -15,45 +36,86 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    outputs:
+      macos: ${{ steps.paths.outputs.macos }}
+      arches: ${{ steps.paths.outputs.arches }}
+      packages: ${{ steps.paths.outputs.packages }}
+      bundle: ${{ steps.paths.outputs.bundle }}
+      installer: ${{ steps.paths.outputs.installer }}
+      vm: ${{ steps.paths.outputs.vm }}
+      services: ${{ steps.paths.outputs.services }}
+      upgrade: ${{ steps.paths.outputs.upgrade }}
+      lifecycle: ${{ steps.paths.outputs.lifecycle }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select checks for the changed paths
+        id: paths
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 scripts/test-ci-paths.py
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            python3 scripts/macos-checks.py --full </dev/null >> "$GITHUB_OUTPUT"
+          elif git diff --name-only --no-renames -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/changed-paths"; then
+            python3 scripts/macos-checks.py < "$RUNNER_TEMP/changed-paths" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Unable to compare the base commit. Running the full macOS checks."
+            python3 scripts/macos-checks.py --full </dev/null >> "$GITHUB_OUTPUT"
+          fi
+
   macos:
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
     name: macos-${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: arm64
-            runner: macos-15
-            apk_manifest: internal/seed/apks_arm64.sha256
-            qemu_bin: qemu-system-aarch64
-          - arch: amd64
-            runner: macos-15-intel
-            apk_manifest: internal/seed/apks.sha256
-            qemu_bin: qemu-system-x86_64
+        arch: ${{ fromJSON(needs.changes.outputs.arches) }}
     env:
       BUILD_VERSION: ${{ inputs.version || github.sha }}
+      APK_MANIFEST: ${{ matrix.arch == 'arm64' && 'internal/seed/apks_arm64.sha256' || 'internal/seed/apks.sha256' }}
+      QEMU_BIN: ${{ matrix.arch == 'arm64' && 'qemu-system-aarch64' || 'qemu-system-x86_64' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.bundle == 'true' || needs.changes.outputs.vm == 'true'
         with:
           go-version: '1.27.4'
       - name: Test macOS packages
+        if: needs.changes.outputs.packages == 'true'
         run: |
           go test -mod=readonly -count=1 ./...
           go vet ./...
           go mod verify
+      - name: Cross-build the Apple Silicon CLI
+        if: needs.changes.outputs.packages == 'true' && matrix.arch == 'amd64'
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: '0'
+        run: go build -mod=readonly ./...
       - name: Install QEMU via Homebrew
+        if: needs.changes.outputs.vm == 'true'
         run: |
           brew install qemu
-          "${{ matrix.qemu_bin }}" --version
+          "$QEMU_BIN" --version
           qemu-img --version
       - name: Build and check macOS release bundle
+        if: needs.changes.outputs.bundle == 'true'
         run: |
           sh scripts/build-macos.sh --arch "${{ matrix.arch }}" --version "$BUILD_VERSION"
           cd "build/darwin-${{ matrix.arch }}"
@@ -64,7 +126,7 @@ jobs:
           tar -xzf "$archive" -C "$unpacked"
           test -s "$unpacked/THIRD-PARTY.txt"
           test -x "$unpacked/guestbridge"
-          cmp "$unpacked/apks.sha256" "../../${{ matrix.apk_manifest }}"
+          cmp "$unpacked/apks.sha256" "../../$APK_MANIFEST"
           test "$("$unpacked/karibako" version)" = "$BUILD_VERSION"
       - name: Upload checked macOS release bundle
         if: github.event_name == 'workflow_dispatch'
@@ -74,8 +136,10 @@ jobs:
           path: build/darwin-${{ matrix.arch }}/karibako-darwin-${{ matrix.arch }}.tar.gz*
           if-no-files-found: error
       - name: Run macOS installer isolation suite
+        if: needs.changes.outputs.installer == 'true'
         run: sh scripts/test-install-macos.sh
       - name: Probe HVF availability
+        if: needs.changes.outputs.vm == 'true'
         id: probe
         run: |
           hv=$(sysctl -n kern.hv_support 2>/dev/null || echo 0)
@@ -99,22 +163,23 @@ jobs:
           echo "INSTALLED_CLI=$KARIBAKO_BIN_DIR/karibako" >> "$GITHUB_ENV"
           echo "BASE_IMAGE=$base" >> "$GITHUB_ENV"
       - name: Run HVF services and packs test
-        if: steps.probe.outputs.hv == '1'
+        if: steps.probe.outputs.hv == '1' && needs.changes.outputs.services == 'true'
         timeout-minutes: 8
         run: python3 scripts/test-services.py "$INSTALLED_CLI" "$BASE_IMAGE"
       - name: Run HVF live-supervisor upgrade test
-        if: steps.probe.outputs.hv == '1'
+        if: steps.probe.outputs.hv == '1' && needs.changes.outputs.upgrade == 'true'
         timeout-minutes: 8
         run: python3 scripts/test-upgrade.py "$INSTALLED_CLI" "$PWD/build/darwin-${{ matrix.arch }}/karibako" "$BASE_IMAGE"
       - name: Run HVF sandbox lifecycle test
-        if: steps.probe.outputs.hv == '1'
+        if: steps.probe.outputs.hv == '1' && needs.changes.outputs.lifecycle == 'true'
         timeout-minutes: 12
         run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --sequential
       - name: Verify image pull and doctor diagnostics without nested HVF
-        if: steps.probe.outputs.hv != '1'
+        if: needs.changes.outputs.vm == 'true' && steps.probe.outputs.hv != '1'
         timeout-minutes: 5
         run: |
-          echo "::notice::kern.hv_support=${{ steps.probe.outputs.hv }} on ${{ matrix.runner }}; verifying image pull and doctor diagnostics without nested HVF boot"
+          echo "::notice::kern.hv_support=${{ steps.probe.outputs.hv }} on darwin/${{ matrix.arch }}; verifying image pull and doctor diagnostics without nested HVF boot"
+          sh scripts/build-macos.sh --arch "${{ matrix.arch }}"
           cli="$PWD/build/darwin-${{ matrix.arch }}/karibako"
           base=$("$cli" image pull)
           test -s "$base"
