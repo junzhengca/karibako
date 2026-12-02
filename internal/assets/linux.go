@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// LinuxImage describes the host-native base and any cached offline packages.
+// LinuxImage describes a host-native Linux base image.
 type LinuxImage struct {
 	Filename string
 	URL      string
@@ -47,9 +47,6 @@ func LinuxPreset(distro string) (LinuxImage, error) {
 }
 
 func CustomLinuxImage(filename, url, sum string) LinuxImage {
-	if url != "" {
-		filename = ""
-	}
 	return LinuxImage{Filename: "linux-" + sum + ".qcow2", URL: url, Digest: sum, Local: filename}
 }
 

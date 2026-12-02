@@ -99,6 +99,7 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 EOF
+    chmod 644 /etc/systemd/system/karibako-ssh.service /etc/systemd/system/karibako-bridge.service
     mkdir -p /run/sshd
     sshd -t
     systemctl enable --now karibako-ssh.service karibako-bridge.service

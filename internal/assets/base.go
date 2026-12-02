@@ -70,15 +70,12 @@ func cache(home, filename, url, sum string, limit int64, offline bool, local str
 	}
 	var source io.ReadCloser
 	if local != "" {
-		file, err := OpenLocalImage(home, local, sum)
+		file, err := openImageFile(home, local)
 		if err != nil {
 			return "", err
 		}
 		defer file.Close()
 		source = file
-		if _, err := file.Seek(0, io.SeekStart); err != nil {
-			return "", err
-		}
 	} else {
 		client := http.Client{Timeout: timeout, CheckRedirect: func(req *http.Request, previous []*http.Request) error {
 			if len(previous) >= 10 {
@@ -159,15 +156,35 @@ func verifyStream(r io.Reader, dest io.Writer, sum string, limit int64) error {
 // OpenLocalImage verifies a user-supplied base image inside KARIBAKO_HOME/images
 // against its pinned SHA-256. On Windows the returned handle excludes writers and replacement.
 func OpenLocalImage(home, filename, sum string) (*os.File, error) {
+	sum = strings.ToLower(sum)
+	if !sha256Hex.MatchString(sum) {
+		return nil, errors.New("invalid base image SHA-256 digest")
+	}
+	f, err := openImageFile(home, filename)
+	if err != nil {
+		return nil, err
+	}
+	full := f.Name()
+	h := sha256.New()
+	buf := make([]byte, 1<<20)
+	if _, err := io.CopyBuffer(h, f, buf); err != nil {
+		f.Close()
+		return nil, err
+	}
+	got := fmt.Sprintf("%x", h.Sum(nil))
+	if got != sum {
+		f.Close()
+		return nil, fmt.Errorf("%w: SHA-256 mismatch for %s (got %s, expected %s)", errInvalidImage, full, got, sum)
+	}
+	return f, nil
+}
+
+func openImageFile(home, filename string) (*os.File, error) {
 	if home == "" {
 		return nil, errors.New("empty Karibako home")
 	}
 	if !filepath.IsLocal(filename) || strings.ContainsAny(filename, `/\`) || !strings.HasSuffix(strings.ToLower(filename), ".qcow2") {
 		return nil, fmt.Errorf("invalid base image filename %q", filename)
-	}
-	sum = strings.ToLower(sum)
-	if !sha256Hex.MatchString(sum) {
-		return nil, errors.New("invalid base image SHA-256 digest")
 	}
 	dir := filepath.Join(home, "images")
 	full := filepath.Join(dir, filename)
@@ -206,17 +223,6 @@ func OpenLocalImage(home, filename, sum string) (*os.File, error) {
 	if err != nil || !os.SameFile(info, opened) {
 		f.Close()
 		return nil, fmt.Errorf("base image changed while opening %s", full)
-	}
-	h := sha256.New()
-	buf := make([]byte, 1<<20)
-	if _, err := io.CopyBuffer(h, f, buf); err != nil {
-		f.Close()
-		return nil, err
-	}
-	got := fmt.Sprintf("%x", h.Sum(nil))
-	if got != sum {
-		f.Close()
-		return nil, fmt.Errorf("%w: SHA-256 mismatch for %s (got %s, expected %s)", errInvalidImage, full, got, sum)
 	}
 	return f, nil
 }

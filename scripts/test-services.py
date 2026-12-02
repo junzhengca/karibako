@@ -54,7 +54,7 @@ def smoke(executable, image, go_archive=None, distro="alpine"):
         helper = b"#!/bin/sh\necho ready\n"
         (pack / "status.sh").write_bytes(helper)
         guest_pack = "/home/agent/.local/share/karibako/packs/tools/1.0"
-        recipe_text = f'''setup = [["sh", "-ec", "{guest_pack}/status.sh > /tmp/pack-ready"]]
+        recipe_text = f'''setup = [["sh", "-ec", "{guest_pack}/status.sh > /home/agent/pack-ready"]]
 [[files]]
 path = "status.sh"
 sha256 = "{hashlib.sha256(helper).hexdigest()}"
@@ -81,9 +81,9 @@ name = "tools"
 version = "1.0"
 sha256 = "{hashlib.sha256(recipe).hexdigest()}"
 [hooks]
-setup = [["sh", "-c", "cat /tmp/pack-ready > /tmp/setup-ready"]]
+setup = [["sh", "-c", "cat /home/agent/pack-ready > /home/agent/setup-ready"]]
 [tasks]
-status = ["cat", "/tmp/setup-ready"]
+status = ["cat", "/home/agent/setup-ready"]
 [[services]]
 name = "cache"
 kind = "bazel-http"
