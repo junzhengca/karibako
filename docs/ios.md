@@ -94,3 +94,5 @@ To run the same harness on an Intel Mac with HVF, QEMU, Xcode 16.4 and iOS 18.5 
 sh scripts/build-macos.sh --arch amd64
 python3 scripts/test-ios.py build/darwin-amd64/karibako /tmp/karibako-ios-results
 ```
+
+The workflow runs automatically on pull requests that change the iOS worker, VM integration, or simulator test harness. Shared Karibako changes use the regular platform checks. Dispatch the iOS workflow manually to qualify a shared change, a workflow edit, or a release candidate.
