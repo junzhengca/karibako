@@ -132,6 +132,9 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	} else if config.Guest.Firmware == project.FirmwareUEFI {
 		sp.Firmware = project.FirmwareUEFI
 	}
+	if config.Guest.Init != "openrc" {
+		sp.GuestInit = config.Guest.Init
+	}
 	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err
 	}

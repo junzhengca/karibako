@@ -77,9 +77,9 @@ func jsonOut(w io.Writer, value any) error {
 	e.SetIndent("", "  ")
 	return e.Encode(value)
 }
-func boot(ctx context.Context, s vm.Store, sp vm.Spec, firstCustomBoot bool) error {
+func boot(ctx context.Context, s vm.Store, sp vm.Spec) error {
 	timeout := 150 * time.Second
-	if sp.IsWindowsGuest() || firstCustomBoot {
+	if sp.IsWindowsGuest() || sp.GuestInit != "" {
 		timeout = 300 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -90,6 +90,10 @@ func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
 	timeout := 30 * time.Second
 	if sp.IsWindowsGuest() {
 		timeout = 90 * time.Second
+	}
+	if sp.GuestInit != "" {
+		// Stock systemd services can take up to 90 seconds to stop.
+		timeout = 2 * time.Minute
 	}
 	for _, service := range sp.Services {
 		if service.Kind == project.IOSSimulator {
@@ -263,7 +267,7 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	if err != nil {
 		return sp, err
 	}
-	if err = boot(ctx, s, sp, o.config.Guest.Init != "openrc"); err != nil {
+	if err = boot(ctx, s, sp); err != nil {
 		return sp, err
 	}
 	var head string
@@ -605,7 +609,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		} else if len(a) != 0 {
 			return errors.New("usage: start NAME [--image-sha256 ORIGINAL_SHA256]")
 		}
-		return boot(ctx, s, sp, false)
+		return boot(ctx, s, sp)
 	case "stop":
 		if len(a) > 1 || (len(a) == 1 && a[0] != "--force") {
 			return errors.New("usage: stop NAME [--force]")
@@ -623,7 +627,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return fmt.Errorf("unknown export option %s", v)
 			}
 		}
-		if err = boot(ctx, s, sp, false); err != nil {
+		if err = boot(ctx, s, sp); err != nil {
 			return err
 		}
 		if err = workspace.ExportSelectedFor(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS()); err != nil {
@@ -640,7 +644,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if !sp.Imported {
 				return errors.New("workspace state unknown; inspect the VM or explicitly discard")
 			}
-			if err = boot(ctx, s, sp, false); err != nil {
+			if err = boot(ctx, s, sp); err != nil {
 				return err
 			}
 			dirty, err := workspace.DirtyFor(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD, sp.EffectiveGuestOS())
