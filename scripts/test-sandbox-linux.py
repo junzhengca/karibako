@@ -129,8 +129,12 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
             guest(name, "sh", "-ec", 'test ! -e private.txt; test ! -e "$1"; test -w /artifacts; test ! -r /dev/sr0',
                   "guest", private)
             assert guest(name, "git", "rev-parse", "HEAD") == git(repo, "rev-parse", "HEAD")
+            sectors = int(guest(name, "cat", "/sys/class/block/vda/size"))
+            assert sectors * 512 == disk * 1024**3, f"unexpected virtual disk size: {sectors} sectors"
             blocks = int(guest(name, "df", "-kP", "/workspace").splitlines()[-1].split()[1])
-            assert disk * 900_000 <= blocks <= disk * 1024**2, f"unexpected {disk} GiB guest disk capacity: {blocks} KiB"
+            # Cloud images can reserve space for EFI and a separate boot partition.
+            minimum = 900_000 if distro == "alpine" else 800_000
+            assert disk * minimum <= blocks <= disk * 1024**2, f"unexpected root filesystem capacity: {blocks} KiB"
 
         disks = home / "instances"
         if sequential:
