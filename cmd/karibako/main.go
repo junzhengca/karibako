@@ -70,6 +70,7 @@ Snapshot explicitly imports a directory including uncommitted files.
 Repeat --exclude PATH with --snapshot to omit literal paths from preview and import.
 Repeat --submodule PATH with --repo to materialize locally available pinned submodules.
 Repeat --include PATH with --tracked-worktree to approve particular untracked files.
+Use --lfs with a committed --repo import to materialize verified local LFS objects.
 Export copies both commits and artifacts by default. Each flag selects its own output.
 Run retains the VM for export and recovery. Use destroy to remove it. Use --receipt FILE to save a JSON receipt.
 Review a saved commit with karibako review-worktree NAME GENERATION DEST. Remove it with karibako review-worktree remove DEST.
@@ -163,6 +164,7 @@ type options struct {
 	trackedWorktree, index bool
 	submodulePaths         []string
 	approvedPaths          []string
+	lfs                    bool
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -206,6 +208,7 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 		o.approvedPaths = append(o.approvedPaths, path)
 		return nil
 	})
+	fs.BoolVar(&o.lfs, "lfs", false, "import cached Git LFS objects for the selected commit")
 	memory := fs.Int("memory", 1024, "guest RAM in MiB")
 	cpus := fs.Int("cpus", 2, "guest cores")
 	disk := fs.Int("disk", 12, "guest disk GiB")
@@ -245,6 +248,9 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	}
 	if len(o.approvedPaths) > 0 && !o.trackedWorktree {
 		return o, errors.New("--include requires --tracked-worktree")
+	}
+	if o.lfs && (o.repo == "" || o.snapshot || o.trackedWorktree || o.index || len(o.submodulePaths) > 0) {
+		return o, errors.New("--lfs requires a committed --repo import without --snapshot, --tracked-worktree, --index, or --submodule")
 	}
 	if o.repo != "" {
 		abs, err := filepath.Abs(o.repo)
@@ -365,6 +371,15 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		return sp, err
 	}
 	defer approved.Close()
+	var lfsSource *workspace.LFSSource
+	if o.lfs {
+		lfsSource, err = workspace.PrepareLFS(o.repo, o.ref)
+		if err != nil {
+			return sp, err
+		}
+		defer lfsSource.Close()
+		report("LFS verification")
+	}
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
 		return sp, errors.New(strings.Join(problems, "; "))
 	}
@@ -409,6 +424,8 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	guestOS := sp.EffectiveGuestOS()
 	if submodules != nil {
 		head, err = submodules.Import(remote(ctx, s, sp), guestOS)
+	} else if lfsSource != nil {
+		head, err = lfsSource.Import(remote(ctx, s, sp), guestOS)
 	} else if o.snapshot {
 		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS, o.snapshotExclusions...)
 	} else if o.trackedWorktree {
@@ -732,6 +749,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				}
 				approved.Close()
 				plan["included_untracked_paths"] = o.approvedPaths
+			}
+			if o.lfs {
+				plan["lfs"] = true
 			}
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image

@@ -166,6 +166,7 @@ For automation, `karibako run --receipt result.json -- COMMAND` writes the sandb
   - `--repo PATH --snapshot`: copies a directory including uncommitted, untracked, and ignored files (skipping `.git`), so pick the directory deliberately. Repeat `--exclude PATH` to omit literal, case-sensitive paths relative to the snapshot root, for example `--exclude build/ --exclude .env`. A trailing slash selects a directory and its contents. Pass the same flags to `karibako plan` to preview the selection.
   - Omit `--repo` for a clean, empty `/workspace`.
 - For a committed checkout import, repeat `--submodule PATH` to populate selected submodules from their local checkouts at the revisions pinned by the selected superproject commit. Karibako checks that each revision is available before boot and does not fetch submodules.
+- Use `--lfs` with a committed checkout import to materialize the selected ref’s standard Git LFS pointers from the host’s local LFS cache. Karibako verifies the cached sizes and SHA-256 digests before boot and keeps the pointers in Git. The mode imports existing assets. Staging modified LFS assets requires Git LFS tooling.
 - Commit code changes inside `/workspace` and write build outputs, logs, or test reports you want back to `/artifacts`.
 
 Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.

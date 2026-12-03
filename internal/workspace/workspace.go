@@ -150,6 +150,7 @@ const (
 	importRef importMode = iota
 	importWorktree
 	importIndex
+	importDeferredCheckout
 )
 
 func importFor(run Remote, repo, ref, guestOS string, mode importMode, approved ApprovedFiles) (string, error) {
@@ -207,14 +208,24 @@ func importFor(run Remote, repo, ref, guestOS string, mode importMode, approved 
 		return "", err
 	}
 	var args []string
-	if guestOS == GuestWindows {
+	switch {
+	case mode == importDeferredCheckout:
+		bridge := "/usr/local/bin/karibako-guestbridge"
+		if guestOS == GuestWindows {
+			bridge = windowsBridge
+		}
+		args = []string{bridge, "import-git", h, "--defer-checkout"}
+	case guestOS == GuestWindows:
 		args = []string{windowsBridge, "import-git", h}
-	} else {
+	default:
 		args = []string{"sh", "-c", prepare + `git index-pack --stdin --strict >/dev/null
 git -c core.hooksPath=/dev/null reset -q --hard "$1"`, "import", h}
 	}
 	if err := execute(run, args, pack, io.Discard); err != nil {
 		return "", err
+	}
+	if mode == importDeferredCheckout {
+		return h, nil
 	}
 	got, err := headFor(run, guestOS)
 	if err == nil && got != h {

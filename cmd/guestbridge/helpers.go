@@ -26,7 +26,7 @@ var helperOID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 func isHelperCommand(name string) bool {
 	switch name {
-	case "exec", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs":
+	case "exec", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs", "install-lfs", "lfs-clean", "lfs-smudge":
 		return true
 	default:
 		return false
@@ -46,8 +46,11 @@ func runHelper(args []string, paths guestPaths, stdin io.Reader, stdout, stderr 
 		}
 		return 0, helperInitEmpty(paths.workspace, stderr)
 	case "import-git":
+		if len(args) == 3 && helperOID.MatchString(args[1]) && args[2] == "--defer-checkout" {
+			return 0, helperStageGit(paths.workspace, stdin, stderr)
+		}
 		if len(args) != 2 || !helperOID.MatchString(args[1]) {
-			return 1, errors.New("usage: guestbridge import-git <40-hex-oid>")
+			return 1, errors.New("usage: guestbridge import-git <40-hex-oid> [--defer-checkout]")
 		}
 		return 0, helperImportGit(paths.workspace, args[1], stdin, stderr)
 	case "untar-workspace":
@@ -65,6 +68,16 @@ func runHelper(args []string, paths guestPaths, stdin io.Reader, stdout, stderr 
 			return 1, errors.New("usage: guestbridge install-packs")
 		}
 		return 0, helperInstallPacks(paths.home, stdin)
+	case "install-lfs":
+		if len(args) != 2 || !helperOID.MatchString(args[1]) {
+			return 1, errors.New("usage: guestbridge install-lfs <40-hex-oid>")
+		}
+		return 0, helperInstallLFS(paths.workspace, args[1], stdin, stderr)
+	case "lfs-clean", "lfs-smudge":
+		if len(args) != 1 {
+			return 1, fmt.Errorf("usage: guestbridge %s", args[0])
+		}
+		return 0, helperFilterLFS(paths.workspace, args[0] == "lfs-clean", stdin, stdout)
 	default:
 		return 1, fmt.Errorf("unknown helper command %q", args[0])
 	}
@@ -108,6 +121,7 @@ func helperExec(args []string, workspace string, stdin io.Reader, stdout, stderr
 func runGit(dir string, stdin io.Reader, stdout, stderr io.Writer, args ...string) error {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_LFS_SKIP_SMUDGE=1")
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
@@ -141,11 +155,15 @@ func helperInitEmpty(workspace string, stderr io.Writer) error {
 	return runGit(workspace, nil, io.Discard, stderr, "commit", "-q", "--allow-empty", "-m", "Initialize workspace")
 }
 
-func helperImportGit(workspace, commit string, stdin io.Reader, stderr io.Writer) error {
+func helperStageGit(workspace string, stdin io.Reader, stderr io.Writer) error {
 	if err := prepareWorkspace(workspace, stderr); err != nil {
 		return err
 	}
-	if err := runGit(workspace, stdin, io.Discard, stderr, "index-pack", "--stdin", "--strict"); err != nil {
+	return runGit(workspace, stdin, io.Discard, stderr, "index-pack", "--stdin", "--strict")
+}
+
+func helperImportGit(workspace, commit string, stdin io.Reader, stderr io.Writer) error {
+	if err := helperStageGit(workspace, stdin, stderr); err != nil {
 		return err
 	}
 	return runGit(workspace, nil, io.Discard, stderr, "-c", "core.hooksPath="+os.DevNull, "reset", "-q", "--hard", commit)
