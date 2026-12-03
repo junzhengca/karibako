@@ -78,7 +78,7 @@ jobs:
     if: needs.changes.outputs.macos == 'true'
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
-    timeout-minutes: 35
+    timeout-minutes: ${{ matrix.arch == 'amd64' && needs.changes.outputs.lifecycle == 'true' && 42 || 35 }}
     strategy:
       fail-fast: false
       matrix:
@@ -172,8 +172,8 @@ jobs:
         run: python3 scripts/test-upgrade.py "$INSTALLED_CLI" "$PWD/build/darwin-${{ matrix.arch }}/karibako" "$BASE_IMAGE"
       - name: Run HVF sandbox lifecycle test
         if: steps.probe.outputs.hv == '1' && needs.changes.outputs.lifecycle == 'true'
-        # Intel also exercises two slow software-acceleration recovery boots.
-        timeout-minutes: ${{ matrix.arch == 'amd64' && 18 || 12 }}
+        # Intel exercises two software recovery boots before forwarding, export and teardown.
+        timeout-minutes: ${{ matrix.arch == 'amd64' && 23 || 12 }}
         run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --sequential
       - name: Verify image pull and doctor diagnostics without nested HVF
         if: needs.changes.outputs.vm == 'true' && steps.probe.outputs.hv != '1'
