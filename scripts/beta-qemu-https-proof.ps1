@@ -7,7 +7,7 @@ function Checked ($Command, [string[]]$Arguments) {
     if ($LASTEXITCODE) { throw "$Command exited $LASTEXITCODE" }
 }
 
-$version = 'v0.1.0-preview.1'
+$version = 'v0.1-alpha'
 .\scripts\build.ps1 -Version $version
 $assets = (Resolve-Path .\build).Path
 $install = (Resolve-Path .\install.ps1).Path
