@@ -219,6 +219,8 @@ Run `karibako review-worktree NAME GENERATION DEST` to open a verified commit ex
 
 The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
 
+Karibako supports SHA-1 and SHA-256 Git repositories. For a SHA-256 repository, use the `staging-sha256.git` directory under your Karibako data home when fetching a commit export. The fetch destination must use the same Git object format.
+
 For scripts, `karibako export NAME --json` returns the immutable generation ID and directory published by that invocation, plus its pinned commit ref when commits were exported. Later exports leave the earlier directory and commit ref available.
 
 To verify a saved generation after destroying its sandbox, run `karibako verify-export NAME GENERATION`. Use the receipt SHA-256 from the generation directory under `exports/NAME/`. The command checks the receipt, any saved artifacts, and any Git objects and refs that the export pins.
