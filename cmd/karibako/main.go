@@ -57,6 +57,7 @@ const usage = `Karibako · local coding sandboxes
   karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
   karibako review NAME
   karibako exports NAME [--instance-id ID]
+  karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
@@ -633,6 +634,13 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		return jsonOut(out, rows)
+	case "compare-exports":
+		if len(a) != 4 {
+			return errors.New("usage: compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION")
+		}
+		return workspace.CompareExports(s.Home,
+			workspace.ExportRef{Name: a[0], Generation: a[1]},
+			workspace.ExportRef{Name: a[2], Generation: a[3]}, out)
 	case "_supervise":
 		switch len(a) {
 		case 1:
