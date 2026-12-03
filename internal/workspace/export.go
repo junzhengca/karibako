@@ -102,24 +102,28 @@ func bareDir(root string) (string, error) {
 			}
 		}
 	}
-	info, err := os.Lstat(p)
-	if err != nil {
-		return "", err
-	}
-	if info.Mode().Type() != os.ModeDir {
-		return "", errors.New("unsafe staging repository")
-	}
-	bare, err := hostQuery(p, "rev-parse", "--is-bare-repository")
-	if err != nil {
-		return "", err
-	}
-	if bare != "true" {
-		return "", errors.New("staging repository must be bare")
-	}
-	return p, nil
+	return p, checkStaging(p)
 }
 
-func stageCommitsFor(run Remote, stage string, r receipt, guestOS string) error {
+func checkStaging(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Type() != os.ModeDir {
+		return errors.New("unsafe staging repository")
+	}
+	bare, err := hostQuery(path, "rev-parse", "--is-bare-repository")
+	if err != nil {
+		return err
+	}
+	if bare != "true" {
+		return errors.New("staging repository must be bare")
+	}
+	return nil
+}
+
+func stageCommitsFor(run Remote, stage string, r receipt, guestOS, initialHEAD string) error {
 	f, err := os.CreateTemp("", "karibako-pack-")
 	if err != nil {
 		return err
@@ -127,6 +131,9 @@ func stageCommitsFor(run Remote, stage string, r receipt, guestOS string) error 
 	defer os.Remove(f.Name())
 	defer f.Close()
 	lines := strings.Join(r.tips(), "\n") + "\n"
+	if initialHEAD != "" {
+		lines += initialHEAD + "\n"
+	}
 	if err := execute(run, []string{"git", "--no-replace-objects", "-C", workspaceDir(guestOS), "pack-objects", "--revs", "--stdout"}, strings.NewReader(lines), &quota{f, maxTransfer}); err != nil {
 		return err
 	}
@@ -141,10 +148,13 @@ func stageCommitsFor(run Remote, stage string, r receipt, guestOS string) error 
 	}
 	return hostGit(stage, []string{"index-pack", "--strict", "--threads=1", "--max-input-size=268435456", "--stdin"}, f, io.Discard)
 }
-func pinRefs(stage, name, id string, r receipt) error {
+func pinRefs(stage, name, id string, r receipt, initialHEAD string) error {
 	var tx strings.Builder
 	for _, o := range r.tips() {
 		fmt.Fprintf(&tx, "update refs/karibako/exports/%s/%s/%s %s\n", name, id, o, o)
+	}
+	if initialHEAD != "" {
+		fmt.Fprintf(&tx, "update %s %s\n", reviewRef(name, r.Head), initialHEAD)
 	}
 	fmt.Fprintf(&tx, "update refs/heads/%s %s\n", name, r.Head)
 	return hostGit(stage, []string{"update-ref", "--stdin"}, strings.NewReader(tx.String()), io.Discard)
@@ -218,10 +228,10 @@ func Export(run Remote, stateDir, name string) error {
 
 // ExportSelected skips the other resource entirely when only one is selected.
 func ExportSelected(run Remote, stateDir, name string, commits, artifacts bool) error {
-	return ExportSelectedFor(run, stateDir, name, commits, artifacts, GuestLinux)
+	return ExportSelectedFor(run, stateDir, name, commits, artifacts, GuestLinux, "")
 }
 
-func ExportSelectedFor(run Remote, stateDir, name string, commits, artifacts bool, guestOS string) error {
+func ExportSelectedFor(run Remote, stateDir, name string, commits, artifacts bool, guestOS, initialHEAD string) error {
 	if !commits && !artifacts {
 		return errors.New("select commits or artifacts to export")
 	}
@@ -279,7 +289,13 @@ func ExportSelectedFor(run Remote, stateDir, name string, commits, artifacts boo
 		if err != nil {
 			return err
 		}
-		if err := stageCommitsFor(run, stage, r, guestOS); err != nil {
+		if !oid.MatchString(initialHEAD) {
+			initialHEAD = ""
+		} else if _, err := query(run, "git", "--no-replace-objects", "-C", workspaceDir(guestOS), "cat-file", "-e", initialHEAD+"^{commit}"); err != nil {
+			// A rewritten history can lose its original import. Preserve the export.
+			initialHEAD = ""
+		}
+		if err := stageCommitsFor(run, stage, r, guestOS, initialHEAD); err != nil {
 			return err
 		}
 	}
@@ -295,7 +311,7 @@ func ExportSelectedFor(run Remote, stateDir, name string, commits, artifacts boo
 		}
 	}
 	if commits {
-		return pinRefs(stage, name, id, r)
+		return pinRefs(stage, name, id, r, initialHEAD)
 	}
 	return nil
 }
