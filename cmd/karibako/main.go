@@ -34,6 +34,7 @@ const usage = `Karibako · local coding sandboxes
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
+  karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
@@ -550,11 +551,18 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "recreate":
 		return recreate(ctx, s, a, out, errout)
 	case "image":
-		if len(a) < 1 || a[0] != "pull" {
-			return errors.New("usage: image pull [--repo CHECKOUT] [--config FILE] [--offline]")
+		if len(a) < 1 || (a[0] != "pull" && a[0] != "prepare") {
+			return errors.New("usage: image pull|prepare [--repo CHECKOUT] [--config FILE] [--offline]")
 		}
 		o, err := parseOptions(a[1:], s.Home)
 		if err != nil {
+			return err
+		}
+		if a[0] == "prepare" {
+			path, err := s.PrepareSystemdBase(ctx, o.config.Guest)
+			if err == nil {
+				fmt.Fprintln(out, path)
+			}
 			return err
 		}
 		if o.config.Guest.OS == project.GuestWindows {
