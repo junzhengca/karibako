@@ -12,6 +12,9 @@ For Git imports, `karibako plan --repo CHECKOUT --ref REF` also shows `manifest_
 
 ## Install a reusable guest recipe
 
+To start a manifest from selected payloads, run `karibako pack init --dir /path/to/payloads tool LICENSE > pack.toml`. Pass relative paths under the chosen directory. The command writes TOML with sorted paths, SHA-256 digests, and the executable bits reported by the host filesystem. Put the manifest and the selected files in the installed pack directory, preserving their relative paths.
+
+
 Place a `pack.toml` and its payloads in `$KARIBAKO_HOME/packs/<name>/<version>/` on the host. The default home is `%LOCALAPPDATA%\Karibako`. For example, put the official Linux amd64 Go 1.27.4 archive alongside this manifest under `packs/go/1.27.4/`, named `go.tar.gz`. The host verifies the bytes copied into the guest against the declared digest. The guest can compile offline. [Go downloads and checksums](https://go.dev/dl/)
 
 ```toml

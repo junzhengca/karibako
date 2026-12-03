@@ -25,12 +25,14 @@ type File struct {
 }
 
 type packRecipe struct {
-	Setup [][]string `toml:"setup"`
-	Files []struct {
-		Path       string `toml:"path"`
-		SHA256     string `toml:"sha256"`
-		Executable bool   `toml:"executable"`
-	} `toml:"files"`
+	Setup [][]string `toml:"setup,omitempty"`
+	Files []packFile `toml:"files"`
+}
+
+type packFile struct {
+	Path       string `toml:"path"`
+	SHA256     string `toml:"sha256"`
+	Executable bool   `toml:"executable"`
 }
 
 func resolvePacks(home string, requested []pack, cfg *Config, report func(error)) error {

@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 func packFilesFixture(t *testing.T, declarations string) (repo, home, dir string) {
@@ -141,5 +143,36 @@ func TestPackFileLimitsApplyAcrossThePlan(t *testing.T) {
 	}
 	if _, err := Load(repo, home); err == nil || !strings.Contains(err.Error(), "128") {
 		t.Fatalf("byte limit: %v", err)
+	}
+}
+
+func TestGeneratePackRecipeIsDeterministic(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "LICENSE"), []byte("terms"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tool"), []byte("payload"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	first, err := GeneratePackRecipe(dir, []string{"tool", "LICENSE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := GeneratePackRecipe(dir, []string{"LICENSE", "tool"})
+	if err != nil || string(first) != string(second) {
+		t.Fatalf("unstable recipe: %s vs %s (%v)", first, second, err)
+	}
+	var recipe packRecipe
+	if err := toml.Unmarshal(first, &recipe); err != nil {
+		t.Fatal(err)
+	}
+	files := recipe.Files
+	if len(files) != 2 || files[0].Path != "LICENSE" || files[0].Executable ||
+		files[0].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("terms"))) ||
+		files[1].Path != "tool" || files[1].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("payload"))) {
+		t.Fatalf("unexpected recipe: %+v", files)
+	}
+	if runtime.GOOS != "windows" && !files[1].Executable {
+		t.Fatal("recipe lost the executable bit")
 	}
 }
