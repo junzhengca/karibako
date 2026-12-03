@@ -27,6 +27,11 @@ func (s Store) Restore(ctx context.Context, checkpoint, name string) (Spec, erro
 	if !ValidName(checkpoint) {
 		return sp, fmt.Errorf("invalid checkpoint name %q", checkpoint)
 	}
+	images, err := s.LockImages(ctx)
+	if err != nil {
+		return sp, err
+	}
+	defer images.Close()
 	destination, lock, err := s.restoreDestination(name)
 	if err != nil {
 		return sp, err
