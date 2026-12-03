@@ -19,7 +19,7 @@ karibako create dev --repo . --offline
 
 On Linux x86-64 with KVM, `karibako image prepare --repo .` can build a local base for the Ubuntu or Debian preset with the network-online wait disabled. Cache the Alpine preset and the target preset with `image pull` first. Preparation uses these cached images offline, reserves 512 MiB for a temporary helper VM, and writes a separate image to disk. A repeat invocation reuses the verified result. `create` and `run` use it when available and can still boot from the stock image when it is absent. Keep prepared images as long as any sandbox uses them.
 
-Use `karibako image refs SHA256` to see which sandbox disks, checkpoints, and active supervisors reference a cached image. An unknown consumer keeps the image out of the reclaimable set until its reference can be identified.
+Use `karibako image refs SHA256` to see which sandbox disks, checkpoints, and active supervisors reference a cached image. An unknown consumer keeps the image out of the reclaimable set until its reference can be identified. Save `karibako image reclaim preview` to a JSON file, review its digests, and run `karibako image reclaim apply SELECTION.json`. Apply checks references again and removes only the selected, still-unused digests.
 
 ## Custom images
 
