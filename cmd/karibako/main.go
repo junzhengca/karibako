@@ -33,6 +33,7 @@ const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
+  karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako plan [--repo PATH] [--snapshot] [--config PATH] [--ref REF] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--offline] -- COMMAND [ARG...]
@@ -352,6 +353,23 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	if op == "_ios-worker" {
 		return ios.Worker(ctx, a, ios.Pipes{Reader: in, Writer: out}, errout)
+	}
+	if op == "pack" {
+		if len(a) == 0 || a[0] != "init" {
+			return errors.New("usage: pack init [--dir DIRECTORY] FILE [FILE...]")
+		}
+		fs := flag.NewFlagSet("pack init", flag.ContinueOnError)
+		fs.SetOutput(errout)
+		dir := fs.String("dir", ".", "directory containing selected relative paths")
+		if err := fs.Parse(a[1:]); err != nil {
+			return err
+		}
+		recipe, err := project.GeneratePackRecipe(*dir, fs.Args())
+		if err != nil {
+			return err
+		}
+		_, err = out.Write(recipe)
+		return err
 	}
 	s, err := vm.Open()
 	if err != nil {
