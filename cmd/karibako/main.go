@@ -37,9 +37,9 @@ const usage = `Karibako · local coding sandboxes
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
-  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree] [--guest linux|windows] [--image FILE --image-sha256 HEX]
-  karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
-  karibako run [--repo PATH] [--config PATH] [--tracked-worktree] [--offline] -- COMMAND [ARG...]
+  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
@@ -153,13 +153,13 @@ func afterDash(a []string) ([]string, []string) {
 }
 
 type options struct {
-	repo, ref          string
-	configPath         string
-	offline, snapshot  bool
-	snapshotExclusions []workspace.SnapshotExclusion
-	config             project.Config
-	trackedWorktree    bool
-	submodulePaths     []string
+	repo, ref              string
+	configPath             string
+	offline, snapshot      bool
+	snapshotExclusions     []workspace.SnapshotExclusion
+	config                 project.Config
+	trackedWorktree, index bool
+	submodulePaths         []string
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -195,6 +195,7 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 		o.submodulePaths = append(o.submodulePaths, path)
 		return nil
 	})
+	fs.BoolVar(&o.index, "index", false, "import staged contents from the Git index")
 	memory := fs.Int("memory", 1024, "guest RAM in MiB")
 	cpus := fs.Int("cpus", 2, "guest cores")
 	disk := fs.Int("disk", 12, "guest disk GiB")
@@ -228,6 +229,9 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	}
 	if len(o.submodulePaths) > 0 && (o.repo == "" || o.snapshot || o.trackedWorktree) {
 		return o, errors.New("--submodule requires a committed --repo import without --snapshot or --tracked-worktree")
+	}
+	if o.index && (o.repo == "" || o.ref != "HEAD" || o.snapshot || o.trackedWorktree || len(o.submodulePaths) > 0) {
+		return o, errors.New("--index needs --repo and cannot be combined with --snapshot, --tracked-worktree, --submodule, or a non-HEAD ref")
 	}
 	if o.repo != "" {
 		abs, err := filepath.Abs(o.repo)
@@ -391,6 +395,8 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS, o.snapshotExclusions...)
 	} else if o.trackedWorktree {
 		head, err = workspace.ImportTrackedFor(remote(ctx, s, sp), o.repo, guestOS)
+	} else if o.index {
+		head, err = workspace.ImportIndexFor(remote(ctx, s, sp), o.repo, guestOS)
 	} else {
 		head, err = workspace.ImportFor(remote(ctx, s, sp), o.repo, o.ref, guestOS)
 	}
@@ -685,6 +691,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			if len(o.submodulePaths) > 0 {
 				plan["submodules"] = o.submodulePaths
+			}
+			if o.index {
+				plan["index"] = true
 			}
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image

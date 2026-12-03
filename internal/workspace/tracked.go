@@ -41,17 +41,5 @@ func trackedImportCommit(repo, stage, base string) (string, error) {
 	if err := hostGit(stage, []string{worktree, "add", "-u", "--", "."}, nil, io.Discard); err != nil {
 		return "", err
 	}
-	tree, err := hostQuery(stage, "write-tree")
-	if err != nil {
-		return "", err
-	}
-	original, err := hostQuery(stage, "rev-parse", base+"^{tree}")
-	if err != nil {
-		return "", err
-	}
-	if tree == original {
-		return base, nil
-	}
-	return hostQuery(stage, "-c", "user.name=Karibako Agent", "-c", "user.email=agent@karibako.local",
-		"commit-tree", tree, "-p", base, "-m", "Import tracked working tree")
+	return commitImportIndex(stage, base, "Import tracked working tree")
 }
