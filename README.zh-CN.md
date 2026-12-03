@@ -171,6 +171,8 @@ karibako shell fix-parser
 
 支持 OpenSSH 的编辑器可以使用 `karibako ssh-config NAME` 生成的连接配置。将输出保存为 SSH 配置文件，在编辑器中选择其中的 `Host` 别名，再打开 Linux 客户机的 `/workspace` 或 Windows 客户机的 `C:\workspace`。重新创建同名沙箱后，请生成新的配置。
 
+自动化脚本可以使用 `karibako --error-format=json COMMAND`。命令失败时，标准错误的最后一行是包含 `code`、`message` 和 `exit_code` 的 JSON，进程退出码与默认模式相同。根据 `code` 判断失败原因，使用 `message` 向用户显示详情。稳定错误码见[英文说明](README.md#1-create-a-vm-and-run-commands)。
+
 ### 2. 导出并在合并前审查
 
 ```sh
