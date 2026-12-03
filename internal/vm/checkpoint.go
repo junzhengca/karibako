@@ -80,7 +80,7 @@ func (s Store) Checkpoint(ctx context.Context, sp Spec, name string) (string, er
 	}
 	files := []string{"disk.qcow2"}
 	if sp.EffectiveFirmware() == project.FirmwareUEFI {
-		code, _, err := uefiFirmwarePaths()
+		code, err := sandboxUEFICode(dir)
 		if err != nil {
 			return "", err
 		}
