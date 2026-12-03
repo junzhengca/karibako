@@ -224,6 +224,8 @@ Run `karibako fetch-artifact NAME GENERATION RELATIVE_PATH DESTINATION` to retri
 
 Use `karibako export-files NAME GENERATION` to list verified artifact paths, sizes, and SHA-256 digests.
 
+Summarize selected exported JUnit reports with `karibako junit NAME GENERATION report.xml OTHER_NAME OTHER_GENERATION junit.xml`. It counts passes, skips, and failures per saved generation and records the original receipt and report path for each failed case. Each report must be verified and at most 8 MiB.
+
 Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION` to compare verified artifact inventories. The JSON output lists only added, removed, or changed files.
 
 To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
