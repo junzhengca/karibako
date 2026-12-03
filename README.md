@@ -259,6 +259,8 @@ Run `karibako exports NAME` to list saved receipt IDs and see which generations 
 
 Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox label. Repeat `--label` to set several. Combine `karibako list --repo PATH --label purpose=test --state running` to match all of the supplied filters.
 
+Use `karibako browse` to see local sandboxes and their boot stages. Enter a sandbox name to inspect its saved resource limits, current overlay allocation, and most recent verified export. You can inspect a stopped sandbox without starting it.
+
 
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
 - Watch guest startup with `karibako logs fix-parser --source console --tail 25 --follow`. Choose `supervisor` for host-side logs or `android` for an emulator log. Use `--tail 0` for new entries only and Ctrl-C to exit.
