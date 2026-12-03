@@ -13,6 +13,8 @@ Background task runs use a versioned status file in each sandbox's `runs` direct
 
 New background runs use task status version 3 to store the requested task and its arguments. Versions 1 and 2 remain readable. A version 1 worker can finish normally, and versions 2 and 3 accept cancellation. A timed task uses the guest bridge to stop and report cancellation of its process tree.
 
+Local disk checkpoints use a versioned `checkpoint.json` under `KARIBAKO_HOME/checkpoints`. Creation reads existing stopped sandbox state and publishes a separate copy. Existing instances need no migration.
+
 ## Build and test
 
 Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Shared changes run natively on Intel and cross-build for Apple Silicon. Apple Silicon-specific changes also run on a native Apple Silicon runner. Dispatch the macOS workflow manually for the full qualification and its release artifacts.
@@ -30,12 +32,23 @@ An upgrade can leave running Windows guests in place. For a stopped Windows sand
 
 Idle shutdown is off for existing sandboxes. The policy lives in a versioned `idle-stop.json` beside the instance record. A policy saved while a supervisor from an earlier release is running takes effect on the next start with the candidate. The supervisor uses the same graceful shutdown path as `karibako stop`.
 
-
 ### Select a retained installation
 
 Use the public installer with `--select VERSION` on Linux or macOS, or `-SelectVersion VERSION` on Windows. Specify the same `KARIBAKO_HOME` and Linux account you used for the active installation. On macOS, carry over any custom install root or bin directory. Add `--check` or `-Check` to inspect the target before switching the active CLI.
 
 The installer checks the retained files and runs the selected CLI's compatibility check against local state and live supervisors before switching. If the selected version cannot read local data or report compatibility, the current CLI stays active. The compatibility report identifies data that needs attention.
+
+### Record host qualification
+
+Run the report tool with the installed native CLI and a previously verified base image:
+
+```sh
+python3 scripts/qualify-host.py /path/to/karibako --image /path/to/base.qcow2 --output qualification.json
+```
+
+It uses the existing sandbox lifecycle fixture for the host and records the guest type, host architecture, available accelerators, observed boot accelerators, commands, and exit codes. On Linux or macOS, pass `--distro ubuntu` or `--distro debian` with the matching base. The Windows fixture uses Alpine. The report excludes raw command output and local directory paths. A failed run still writes its available evidence. Choose a new output file on retry.
+
+For a native package that only needs its CLI version checked, use `--build-only` in place of `--image`. That report records that a guest boot was not run. A lifecycle report can show both `hvf` and `tcg` if an Intel guest needs software recovery.
 
 ## Publish
 

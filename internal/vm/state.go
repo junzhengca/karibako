@@ -196,6 +196,16 @@ func (s Store) Lock(name string) (*os.File, error) {
 	}
 	return lock, err
 }
+
+// LockPackInstall serializes publication of pack versions and cleanup of interrupted staging.
+func (s Store) LockPackInstall() (*os.File, error) {
+	lock, err := acquire(filepath.Join(s.Home, "locks", ".pack-install.lock"))
+	if lockBusy(err) {
+		return nil, errors.New("a pack installation is already in progress")
+	}
+	return lock, err
+}
+
 func acquire(path string) (*os.File, error) {
 	return fileLock(path, true)
 }
