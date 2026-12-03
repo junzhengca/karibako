@@ -45,6 +45,7 @@ const usage = `Karibako · local coding sandboxes
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
+  karibako task NAME --receipt FILE TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
@@ -57,6 +58,7 @@ const usage = `Karibako · local coding sandboxes
   karibako export NAME --patch
   karibako export-files NAME GENERATION
   karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
+  karibako compare-timings --before FILE --after FILE [--before FILE] [--after FILE]
   karibako review NAME
   karibako exports NAME [--instance-id ID]
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
@@ -600,6 +602,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintf(out, "%s %s %s\n", *state, a[0], *id)
 		return nil
+	case "compare-timings":
+		return compareTaskTimings(a, out)
 	case "compare-artifacts":
 		if len(a) != 4 {
 			return errors.New("usage: compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION")
