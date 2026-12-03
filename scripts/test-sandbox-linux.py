@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 
@@ -91,6 +92,7 @@ def smoke(binary, image, cpus=None, sequential=False, distro="alpine"):
         private.write_bytes(os.urandom(32))
         profile = fixture / "ci profile.toml"
         memory, disk = (512, 2) if distro == "alpine" else (1024, 8)
+        task_argv = json.dumps(["sh", "-ec", 'echo "begin-$1"; sleep 2; yes x | head -c 262145; echo warn >&2; exit 23', "task"])
         profile.write_text(f'''[guest]
 distro = "{distro}"
 [resources]
@@ -98,6 +100,8 @@ memory_mib = {memory}
 disk_gib = {disk}
 [hooks]
 setup = [["touch", "/tmp/custom-config-loaded"]]
+[tasks]
+background-check = {task_argv}
 ''', encoding="utf-8")
         options = ("--offline", "--repo", repo, "--config", profile)
         assert Path(os.fsdecode(cli("image", "pull", "--offline", "--config", profile))) == cached
@@ -161,9 +165,26 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
             assert not (home / "exports").exists(), "check unexpectedly exported work"
             assert json.loads(cli("inspect", "one"))["running"]
 
+        def verify_background_task():
+            run_id = cli("task", "one", "--background", "background-check", "proof").decode()
+            assert re.fullmatch(r"[a-f0-9]{32}", run_id), run_id
+            deadline = time.monotonic() + 30
+            while True:
+                result = json.loads(cli("task", "one", "--result", run_id))
+                if result["state"] != "running":
+                    break
+                assert time.monotonic() < deadline, "background task did not finish"
+                time.sleep(0.1)
+            assert result["id"] == run_id and result["state"] == "completed", result["state"]
+            assert result["exit_code"] == 23, result["exit_code"]
+            assert result["stdout"].startswith("begin-proof\n") and len(result["stdout"]) == 256 * 1024
+            assert result["stdout_truncated"] and not result["stderr_truncated"] and result["stderr"] == "warn\n"
+            return run_id, result
+
         disks = home / "instances"
         if sequential:
             verify_fresh("one")
+            run_id, task_result = verify_background_task()
             shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
             assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
             guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
@@ -187,6 +208,7 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
         else:
             for name in ("one", "two"):
                 verify_fresh(name)
+            run_id, task_result = verify_background_task()
             assert boots["one"] != boots["two"], "guests share a boot ID"
             rows = json.loads(cli("list", "--json"))
             assert {r["name"] for r in rows if r["running"] and r["imported"]} == {"one", "two"}, rows
@@ -208,6 +230,8 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
         stopped = run(binary, "destroy", "one", "--check", status=125)
         assert b"start one" in stopped.stderr, stopped.stderr
         assert not json.loads(cli("inspect", "one"))["running"]
+
+        assert json.loads(cli("task", "one", "--result", run_id)) == task_result
         cli("start", "one")
         assert json.loads(cli("inspect", "one"))["running"]
         assert uuid.UUID(guest("one", "cat", boot_id).decode()) != boots["one"]
