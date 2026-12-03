@@ -33,6 +33,7 @@ var version = "dev"
 const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
+  karibako support-bundle NAME OUTPUT.tar.gz [--check]
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako upgrade-check [--active-version VERSION]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
@@ -675,6 +676,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		default:
 			return errors.New("invalid supervisor arguments")
 		}
+	case "support-bundle":
+		return supportBundle(s, a, out)
 	case "doctor":
 		fs := flag.NewFlagSet(op, flag.ContinueOnError)
 		fs.SetOutput(errout)
