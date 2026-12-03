@@ -152,40 +152,16 @@ func importFor(run Remote, repo, ref, guestOS string, trackedWorktree bool) (str
 		}
 		return headFor(run, guestOS)
 	}
-	if ref == "" {
-		ref = "HEAD"
-	}
-	prefix, err := hostQuery(repo, "rev-parse", "--show-prefix")
+	h, err := resolveImportCommit(repo, ref)
 	if err != nil {
 		return "", err
 	}
-	if prefix != "" {
-		return "", errors.New("import requires the root of the requested Git repository")
-	}
-	h, err := hostQuery(repo, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
-	if err != nil {
-		return "", err
-	}
-	if !oid.MatchString(h) {
-		return "", errors.New("only SHA-1 Git repositories are supported")
-	}
-	objects, err := hostQuery(repo, "rev-parse", "--path-format=absolute", "--git-path", "objects")
-	if err != nil {
-		return "", err
-	}
-	if strings.ContainsAny(objects, "\n\r") || !filepath.IsAbs(objects) {
-		return "", errors.New("invalid Git object directory")
-	}
-	// Use isolated Git configuration and index for transfer preparation.
 	tmp, err := os.MkdirTemp("", "karibako-import-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	if err := hostGit(tmp, []string{"init", "-q", "--bare", "--template="}, nil, io.Discard); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(filepath.Join(tmp, "objects", "info", "alternates"), []byte(filepath.ToSlash(objects)+"\n"), 0600); err != nil {
+	if err := prepareImportObjects(repo, tmp); err != nil {
 		return "", err
 	}
 	if trackedWorktree {
@@ -220,6 +196,42 @@ git -c core.hooksPath=/dev/null reset -q --hard "$1"`, "import", h}
 		err = errors.New("guest imported a different commit")
 	}
 	return got, err
+}
+
+func resolveImportCommit(repo, ref string) (string, error) {
+	if ref == "" {
+		ref = "HEAD"
+	}
+	prefix, err := hostQuery(repo, "rev-parse", "--show-prefix")
+	if err != nil {
+		return "", err
+	}
+	if prefix != "" {
+		return "", errors.New("import requires the root of the requested Git repository")
+	}
+	h, err := hostQuery(repo, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	if !oid.MatchString(h) {
+		return "", errors.New("only SHA-1 Git repositories are supported")
+	}
+	return h, nil
+}
+
+// Use a fresh repository to keep source config, hooks and filters out of packing.
+func prepareImportObjects(repo, dir string) error {
+	objects, err := hostQuery(repo, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+	if err != nil {
+		return err
+	}
+	if strings.ContainsAny(objects, "\n\r") || !filepath.IsAbs(objects) {
+		return errors.New("invalid Git object directory")
+	}
+	if err := hostGit(dir, []string{"init", "-q", "--bare", "--template="}, nil, io.Discard); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "objects", "info", "alternates"), []byte(filepath.ToSlash(objects)+"\n"), 0600)
 }
 
 // Snapshot explicitly copies the current directory contents, including ignored
