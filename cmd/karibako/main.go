@@ -63,7 +63,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
-  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
+  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N] [--fail-fast]
   karibako matrix retry MATRIX.json
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
@@ -197,7 +197,7 @@ type options struct {
 	lfs                    bool
 	workspacePaths         []string
 	bundle                 string
-	waitForMemory          bool
+	memoryQueue            context.Context
 	probeBoot              bool
 }
 
@@ -543,8 +543,8 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if o.config.Guest.OS == project.GuestWindows {
 		report("image verification")
 	}
-	if o.waitForMemory {
-		err = s.StartWaitingWithProgress(ctx, sp, func() {
+	if o.memoryQueue != nil {
+		err = s.StartWaitingWithProgress(ctx, o.memoryQueue, sp, func() {
 			fmt.Fprintf(progressOut, "sandbox %s: waiting for host memory\n", name)
 		}, report)
 	} else {

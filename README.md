@@ -376,6 +376,8 @@ Karibako stops each sandbox after its cell finishes and retains its disk. Use th
 
 Use `--workers N` to run up to N cells at a time. The default is one. The progress output identifies cells waiting for a worker or for shared host memory. Every worker uses the same memory queue as `start --wait`.
 
+Add `--fail-fast` to stop admitting cells after the first failure. Cells already booting or running finish normally. Cells waiting for a worker or host memory report `skipped` in the manifest.
+
 Run `karibako matrix retry matrix.json > retried.json` to run unsuccessful cells again in fresh sandboxes. Retry uses the recorded commits even if their refs have moved. It keeps each original outcome and appends new results to that cell's `retries` array. Restore the original project configuration and host grants if their resolved settings changed since the first run.
 
 ### Check offline inputs before starting a sandbox
