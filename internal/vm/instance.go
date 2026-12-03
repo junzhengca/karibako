@@ -220,6 +220,7 @@ func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo)
 }
 
 var errIntelHVFTimerPanic = errors.New("guest panicked while initializing the IO-APIC timer")
+var errIntelHVFRootMountStall = errors.New("Alpine initramfs stalled while mounting the root disk")
 
 type bootMode string
 
@@ -230,25 +231,44 @@ const (
 	bootSoftware    bootMode = "software"
 )
 
-func intelHVFBootPanic(path string) error {
+func intelHVFBootFailure(path string, rootMountQuiet time.Duration) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	const consoleLimit = 64 << 10
+	data, err := io.ReadAll(io.LimitReader(f, consoleLimit))
 	if err != nil {
 		return nil
 	}
+	mountingRoot := false
 	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
-		_, reason, ok := bytes.Cut(line, []byte("Kernel panic - not syncing: "))
-		if !ok {
+		if _, reason, ok := bytes.Cut(line, []byte("Kernel panic - not syncing: ")); ok {
+			if bytes.HasPrefix(reason, []byte("IO-APIC + timer doesn't work!")) {
+				return errIntelHVFTimerPanic
+			}
+			return fmt.Errorf("guest kernel panic during startup (%q)", bytes.TrimSpace(reason))
+		}
+		if rootMountQuiet <= 0 {
 			continue
 		}
-		if bytes.HasPrefix(reason, []byte("IO-APIC + timer doesn't work!")) {
-			return errIntelHVFTimerPanic
+		_, message, _ := bytes.Cut(line, []byte("] "))
+		message = bytes.TrimSpace(message)
+		switch {
+		case bytes.Equal(message, []byte("Mounting root...")):
+			mountingRoot = true
+		case bytes.HasPrefix(message, []byte("Mounting root:")),
+			bytes.HasPrefix(message, []byte("EXT4-fs")),
+			bytes.Contains(message, []byte("I/O error")):
+			mountingRoot = false
 		}
-		return fmt.Errorf("guest kernel panic during startup (%q)", bytes.TrimSpace(reason))
+	}
+	if mountingRoot && len(data) < consoleLimit {
+		info, err := f.Stat()
+		if err == nil && info.Size() == int64(len(data)) && time.Since(info.ModTime()) >= rootMountQuiet {
+			return errIntelHVFRootMountStall
+		}
 	}
 	return nil
 }
@@ -291,9 +311,7 @@ func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(strin
 			completed = count
 		}
 	}
-	modes := [...]bootMode{bootDefault, bootWithoutHPET, bootSoftware}
-	for attempt := 0; ; attempt++ {
-		mode := modes[attempt]
+	for mode := bootDefault; ; {
 		if mode == bootSoftware {
 			cancelBoot()
 			// TCG can take longer to set up a fresh guest. Keep the caller's deadline.
@@ -302,15 +320,21 @@ func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(strin
 			defer cancelSoftware()
 		}
 		err := s.startOnce(bootCtx, sp, progress, report != nil, mode, memoryTicket)
-		if !errors.Is(err, errIntelHVFTimerPanic) {
+		timerPanic := errors.Is(err, errIntelHVFTimerPanic)
+		if !timerPanic && !errors.Is(err, errIntelHVFRootMountStall) {
 			return err
 		}
-		// This panic occurs before Linux mounts the guest disk.
+		// Both failures occur before Linux finishes mounting the guest disk.
 		if stopErr := s.Stop(bootCtx, sp, true); stopErr != nil {
 			return errors.Join(err, stopErr)
 		}
-		if attempt+1 == len(modes) || bootCtx.Err() != nil {
+		if mode == bootSoftware || bootCtx.Err() != nil {
 			return err
+		}
+		if timerPanic && mode == bootDefault {
+			mode = bootWithoutHPET
+		} else {
+			mode = bootSoftware
 		}
 	}
 }
@@ -353,6 +377,10 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 		exited = done
 	}
 	var last error
+	var rootMountQuiet time.Duration
+	if mode != bootSoftware && !sp.IsWindowsGuest() && sp.GuestInit == "" {
+		rootMountQuiet = 45 * time.Second
+	}
 	for {
 		info, err := s.runtime(sp)
 		if err == nil {
@@ -372,9 +400,9 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 			}
 		}
 		if exited != nil && Accelerator == "hvf" && GuestArch == "amd64" && s.Running(sp) {
-			if panicErr := intelHVFBootPanic(console); panicErr != nil {
-				fmt.Fprintln(log, panicErr)
-				return fmt.Errorf("boot %s: %w (see %s)", sp.Name, panicErr, console)
+			if bootErr := intelHVFBootFailure(console, rootMountQuiet); bootErr != nil {
+				fmt.Fprintln(log, bootErr)
+				return fmt.Errorf("boot %s: %w (see %s)", sp.Name, bootErr, console)
 			}
 		}
 		last = err

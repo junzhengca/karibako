@@ -21,7 +21,7 @@ import (
 
 func TestIntelHVFBootPanicClassification(t *testing.T) {
 	console := filepath.Join(t.TempDir(), "console.log")
-	if err := intelHVFBootPanic(console); err != nil {
+	if err := intelHVFBootFailure(console, 0); err != nil {
 		t.Fatalf("missing log reported a panic: %v", err)
 	}
 	for _, tc := range []struct {
@@ -36,14 +36,49 @@ func TestIntelHVFBootPanicClassification(t *testing.T) {
 		if err := os.WriteFile(console, []byte(tc.line), 0600); err != nil {
 			t.Fatal(err)
 		}
-		err := intelHVFBootPanic(console)
+		err := intelHVFBootFailure(console, 0)
 		if tc.message == "" {
 			if err != nil {
 				t.Errorf("detected a panic in %q: %v", tc.line, err)
 			}
 		} else if err == nil || errors.Is(err, errIntelHVFTimerPanic) != tc.timer || !strings.Contains(err.Error(), tc.message) {
-			t.Errorf("intelHVFBootPanic(%q) = %v", tc.line, err)
+			t.Errorf("intelHVFBootFailure(%q) = %v", tc.line, err)
 		}
+	}
+}
+
+func TestIntelHVFAlpineRootMountStall(t *testing.T) {
+	const mounting = "[    5.040414] Mounting root...\r\n[    5.323136] virtio_blk virtio1: [vda] 4194304 512-byte logical blocks\r\n"
+	console := filepath.Join(t.TempDir(), "console.log")
+	for _, tc := range []struct {
+		name   string
+		output string
+		age    time.Duration
+		stalls bool
+	}{
+		{"waiting for root", mounting, time.Minute, true},
+		{"still making progress", mounting, time.Second, false},
+		{"before root mount", "[    5.030437] Loading boot drivers: ok.\n", time.Minute, false},
+		{"root mounted", mounting + "[    6.153821] Mounting root: ok.\r\n", time.Minute, false},
+		{"filesystem active", mounting + "[    6.110000] EXT4-fs (vda3): mounted filesystem\n", time.Minute, false},
+		{"other disk failure", mounting + "[    6.110000] I/O error, dev vda, sector 0\n", time.Minute, false},
+		{"explicit mount failure", mounting + "[    6.153821] Mounting root: failed.\r\n", time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(console, []byte(tc.output), 0600); err != nil {
+				t.Fatal(err)
+			}
+			stamp := time.Now().Add(-tc.age)
+			if err := os.Chtimes(console, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			if err := intelHVFBootFailure(console, 45*time.Second); errors.Is(err, errIntelHVFRootMountStall) != tc.stalls {
+				t.Errorf("boot failure = %v, want root mount stall %t", err, tc.stalls)
+			}
+			if err := intelHVFBootFailure(console, 0); err != nil {
+				t.Errorf("panic-only check returned %v", err)
+			}
+		})
 	}
 }
 
