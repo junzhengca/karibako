@@ -168,6 +168,9 @@ karibako shell fix-parser
   - 不传 `--repo`：初始化一个全新的空白 `/workspace`。
 - 在 `/workspace` 中提交代码改动，并将需要带回宿主机的构建产物、日志或测试报告写入 `/artifacts`。
 
+
+支持 OpenSSH 的编辑器可以使用 `karibako ssh-config NAME` 生成的连接配置。将输出保存为 SSH 配置文件，在编辑器中选择其中的 `Host` 别名，再打开 Linux 客户机的 `/workspace` 或 Windows 客户机的 `C:\workspace`。重新创建同名沙箱后，请生成新的配置。
+
 ### 2. 导出并在合并前审查
 
 ```sh

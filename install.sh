@@ -7,6 +7,36 @@ archive=karibako-linux-amd64.tar.gz
 lib=/usr/local/lib/karibako
 cli=/usr/local/bin/karibako
 boot=/usr/local/sbin/karibako-kvm
+install_history=
+install_verification=in_progress
+install_activation=in_progress
+
+write_install_history() {
+    [ -n "$install_history" ] || return 0
+    printf 'verification=%s\nactivation=%s\n' "$install_verification" "$install_activation" > "$install_history/.status" &&
+        mv -f "$install_history/.status" "$install_history/status"
+}
+
+start_install_history() (
+    umask 077
+    history_root=$lib/install-history
+    [ ! -L "$history_root" ] && mkdir -p "$history_root" || exit 1
+    attempt=$(mktemp -d "$history_root/attempt.XXXXXX") || exit 1
+    previous=
+    if [ -n "$active" ]; then previous=$(head -n 1 "$active/.karibako-release") || exit 1; fi
+    printf '%s\n' "$release" > "$attempt/candidate-version" &&
+        printf '%s\n' "$previous" > "$attempt/previous-version" &&
+        printf '%s\n' "$1" > "$attempt/data-home" &&
+        date -u +%Y-%m-%dT%H:%M:%SZ > "$attempt/started-at" &&
+        { install_history=$attempt; write_install_history; } &&
+        printf '%s\n' "$attempt"
+)
+
+finish_install_history() {
+    if [ "$install_verification" = in_progress ]; then install_verification=failed; fi
+    if [ "$install_activation" = in_progress ]; then install_activation=failed; fi
+    write_install_history || echo 'karibako setup: could not update installer history' >&2
+}
 
 die() { echo "karibako setup: $*" >&2; exit 1; }
 usage() { echo "Usage: sh install.sh [--check] [--user REGULAR_ACCOUNT] [--asset-directory DIR]"; }
@@ -156,6 +186,7 @@ install_macos() {
     candidate=
     link_dir=
     cleanup_macos() {
+        finish_install_history
         if [ -n "$work" ]; then rm -rf "$work"; fi
         if [ -n "$candidate" ] && [ "$(readlink "$cli" 2>/dev/null || :)" != "$candidate/karibako" ]; then
             rm -rf "$candidate"
@@ -166,6 +197,8 @@ install_macos() {
     trap 'exit 1' HUP INT TERM
 
     read_active_release
+    install_history=$(start_install_history "${state:-$HOME/Library/Caches/Karibako}") ||
+        echo 'karibako setup: could not start installer history' >&2
 
     have_qemu=false
     if [ -n "${KARIBAKO_QEMU_DIR:-}" ] && [ -x "$KARIBAKO_QEMU_DIR/$qemu_bin" ] && [ -x "$KARIBAKO_QEMU_DIR/qemu-img" ]; then
@@ -225,12 +258,15 @@ install_macos() {
     compatibility_check "$checked/karibako"
     "$checked/karibako" image pull
     "$checked/karibako" doctor --json --boot-test
+    install_verification=passed
+    write_install_history || echo 'karibako setup: could not update installer history' >&2
 
     if [ "$checked" = "$candidate" ]; then
         link_dir=$(mktemp -d "$bin_dir/.karibako.XXXXXX")
         ln -s "$candidate/karibako" "$link_dir/karibako"
         mv -f "$link_dir/karibako" "$cli"
     fi
+    install_activation=activated
     case ":$PATH:" in
         *":$bin_dir:"*)
             echo "Installed $release at $cli."
@@ -322,6 +358,30 @@ exec 9<"$lib"
 flock 9
 read_active_release
 
+work=
+candidate=
+config_tmp=
+link_dir=
+cleanup() {
+    finish_install_history
+    if [ -n "$work" ]; then rm -rf "$work"; fi
+    if [ -n "$candidate" ] && [ "$(readlink "$cli" || :)" != "$candidate/karibako" ]; then rm -rf "$candidate"; fi
+    if [ -n "$config_tmp" ]; then rm -f "$config_tmp"; fi
+    if [ -n "$link_dir" ]; then rm -rf "$link_dir"; fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+history_home=$state
+if [ -z "$history_home" ]; then
+    # Minimal Fedora images acquire su during dependency setup below.
+    if command -v getent >/dev/null 2>&1; then
+        history_home=$(getent passwd "$user" | awk -F: 'NR == 1 && $6 ~ /^\// {print $6 "/.cache/Karibako"}')
+    else
+        history_home=$(awk -F: -v user="$user" '$1 == user && $6 ~ /^\// {print $6 "/.cache/Karibako"; exit}' /etc/passwd)
+    fi
+fi
+install_history=$(start_install_history "$history_home") || echo 'karibako setup: could not start installer history' >&2
+
 case "$distro" in
     alpine)
         deps='qemu-system-x86_64 qemu-img git openssh-client-default kmod ca-certificates-bundle'
@@ -361,18 +421,14 @@ case "$distro" in
         ;;
 esac
 
+if [ -n "$install_history" ] && [ -z "$state" ]; then
+    login_home=$(su -s /bin/sh - "$user" -c 'printf "%s" "${XDG_CACHE_HOME:-$HOME/.cache}/Karibako"' 9<&- </dev/null) &&
+        printf '%s\n' "$login_home" > "$install_history/.data-home" &&
+        mv -f "$install_history/.data-home" "$install_history/data-home" ||
+        echo 'karibako setup: could not resolve the login data home for installer history' >&2
+fi
+
 work=$(mktemp -d)
-candidate=
-config_tmp=
-link_dir=
-cleanup() {
-    rm -rf "$work"
-    if [ -n "$candidate" ] && [ "$(readlink "$cli" || :)" != "$candidate/karibako" ]; then rm -rf "$candidate"; fi
-    if [ -n "$config_tmp" ]; then rm -f "$config_tmp"; fi
-    if [ -n "$link_dir" ]; then rm -rf "$link_dir"; fi
-}
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
 cd "$work"
 fetch_release_archive
 candidate=$(mktemp -d "$lib/$release.XXXXXX")
@@ -498,9 +554,12 @@ q_bin=$(shquote "$checked/karibako")
 q_state=$(shquote "$state")
 verify_cmd="set -eu; if [ -n $q_state ]; then export KARIBAKO_HOME=$q_state; fi; $q_bin image pull; $q_bin doctor --json --boot-test"
 su -s /bin/sh - "$user" -c "$verify_cmd" 9<&- </dev/null
+install_verification=passed
+write_install_history || echo 'karibako setup: could not update installer history' >&2
 if [ "$checked" = "$candidate" ]; then
     link_dir=$(mktemp -d /usr/local/bin/.karibako.XXXXXX)
     ln -s "$candidate/karibako" "$link_dir/karibako"
     mv -fT "$link_dir/karibako" "$cli"
 fi
+install_activation=activated
 echo "Installed $release at $cli for $user. Open a fresh Linux login to pick up the kvm group."

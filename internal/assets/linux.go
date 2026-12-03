@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -68,6 +69,16 @@ func (i LinuxImage) Verify(path string) error {
 	return verifyFile(path, i.Digest, i.limit())
 }
 
+// CopyVerified copies a cached preset while checking its exact upstream digest.
+func (i LinuxImage) CopyVerified(home string, dst io.Writer) error {
+	file, err := openImageFile(home, i.Filename)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return verifyStream(file, dst, i.Digest, i.limit())
+}
+
 // CheckOffline checks the verified cache or a named local source without
 // creating the cached copy that Ensure would make.
 func (i LinuxImage) CheckOffline(home string) error {
@@ -96,18 +107,45 @@ func (i LinuxImage) limit() int64 {
 //go:embed debian-debs.sha256
 var debianPackages string
 
-func EnsureDebianPackages(home string, offline bool) ([]string, error) {
-	var packages []string
-	var problems []error
+type DebianPackage struct {
+	Filename, URL, Digest string
+}
+
+func DebianPackages() []DebianPackage {
+	var packages []DebianPackage
 	for _, line := range strings.Split(strings.TrimSpace(debianPackages), "\n") {
 		sum, url, _ := strings.Cut(strings.TrimSpace(line), " ")
 		filename := path.Base(url)
-		if !strings.HasSuffix(filename, "_all.deb") && !strings.HasSuffix(filename, "_"+runtime.GOARCH+".deb") {
-			continue
+		if strings.HasSuffix(filename, "_all.deb") || strings.HasSuffix(filename, "_"+runtime.GOARCH+".deb") {
+			packages = append(packages, DebianPackage{filename, url, sum})
 		}
-		file, err := cache(home, filename, url, sum, 64<<20, offline, "")
+	}
+	return packages
+}
+
+func (p DebianPackage) Verify(file string) error {
+	return verifyFile(file, p.Digest, 64<<20)
+}
+
+func (p DebianPackage) CopyVerified(home string, dst io.Writer) error {
+	file, err := os.Open(filepath.Join(home, "images", p.Filename))
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return errors.New("expected a cached regular Debian package")
+	}
+	return verifyStream(file, dst, p.Digest, 64<<20)
+}
+
+func EnsureDebianPackages(home string, offline bool) ([]string, error) {
+	var packages []string
+	var problems []error
+	for _, pkg := range DebianPackages() {
+		file, err := cache(home, pkg.Filename, pkg.URL, pkg.Digest, 64<<20, offline, "")
 		if err != nil {
-			err = fmt.Errorf("Debian offline package %s: %w", filename, err)
+			err = fmt.Errorf("Debian offline package %s: %w", pkg.Filename, err)
 			if !offline {
 				return nil, err
 			}

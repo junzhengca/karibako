@@ -53,7 +53,7 @@ func InstalledPackPins(home string) ([]PackPin, error) {
 			if err != nil {
 				return nil, fmt.Errorf("inventory pack %s/%s: %w", name, version, err)
 			}
-			pins = append(pins, PackPin{name, version, fmt.Sprintf("%x", sha256.Sum256(recipe))})
+			pins = append(pins, PackPin{Name: name, Version: version, SHA256: fmt.Sprintf("%x", sha256.Sum256(recipe))})
 		}
 	}
 	return pins, nil
