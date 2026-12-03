@@ -214,6 +214,7 @@ Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox 
 - Run `karibako destroy fix-parser --check` to check for working tree changes, unexported Git commits or refs, and unexported artifacts. The check requires an already running sandbox and leaves it running.
 - Pass `karibako destroy fix-parser --discard` when you intentionally want to wipe the entire disk, including unexported work.
 - If a lifecycle command reports a busy sandbox, close the named Karibako session and retry. An unknown owner can occur when an older CLI or a starting or ending session holds the lock.
+- Run `karibako disk-usage` to see host filesystem allocation for sandbox overlays, export directories, and backing images. The JSON total counts each referenced backing file once, even across several sandboxes. The total covers those paths, excluding unrelated cached images and the staging Git repository. Allocation can change while a guest is running.
 
 ### Set a shared VM memory budget
 
