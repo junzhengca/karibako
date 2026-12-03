@@ -482,6 +482,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				"cpus":          o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
 				"tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "pack_files": o.config.Files,
 			}
+			if o.repo != "" && !o.snapshot {
+				plan["manifest_comparison"] = comparePlanManifest(o)
+			}
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image
 				plan["base_sha256"] = o.config.Guest.SHA256

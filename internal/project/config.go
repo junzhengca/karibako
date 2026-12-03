@@ -53,6 +53,7 @@ type Guest struct {
 }
 
 type Config struct {
+	manifest  manifest
 	Source    string              `json:"-"`
 	Guest     Guest               `json:"guest"`
 	CPUs      int                 `json:"vcpus"`
@@ -224,6 +225,21 @@ type pack struct {
 	SHA256  string `toml:"sha256"`
 }
 
+type manifest struct {
+	Guest     Guest `toml:"guest"`
+	Resources struct {
+		CPUs      *int `toml:"vcpus"`
+		MemoryMiB *int `toml:"memory_mib"`
+		DiskGiB   *int `toml:"disk_gib"`
+	} `toml:"resources"`
+	Tasks map[string][]string `toml:"tasks"`
+	Hooks struct {
+		Setup [][]string `toml:"setup"`
+	} `toml:"hooks"`
+	Services []Service `toml:"services"`
+	Packs    []pack    `toml:"packs"`
+}
+
 // Load reads manifests without running commands or contacting services.
 func Load(repo, home string) (Config, error) {
 	return LoadFrom(repo, home, "")
@@ -266,20 +282,7 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 		}
 		source = abs
 	}
-	var project struct {
-		Guest     Guest `toml:"guest"`
-		Resources struct {
-			CPUs      *int `toml:"vcpus"`
-			MemoryMiB *int `toml:"memory_mib"`
-			DiskGiB   *int `toml:"disk_gib"`
-		} `toml:"resources"`
-		Tasks map[string][]string `toml:"tasks"`
-		Hooks struct {
-			Setup [][]string `toml:"setup"`
-		} `toml:"hooks"`
-		Services []Service `toml:"services"`
-		Packs    []pack    `toml:"packs"`
-	}
+	var project manifest
 	err := readManifest(filepath.Dir(source), filepath.Base(source), "", &project)
 	if !explicit && errors.Is(err, os.ErrNotExist) {
 		return cfg, nil
@@ -296,6 +299,7 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 	}
 	cfg = DefaultConfig(guestOS)
 	cfg.Source = source
+	cfg.manifest = project
 	cfg.Guest = project.Guest
 	if cfg.Guest.OS == "" {
 		cfg.Guest.OS = GuestLinux
@@ -328,7 +332,7 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 		}
 	}
 	if len(project.Services) > 0 {
-		cfg.Services, err = resolveServices(repo, home, project.Services)
+		cfg.Services, err = resolveServices(repo, home, slices.Clone(project.Services))
 		if err != nil {
 			return Config{}, err
 		}
@@ -372,13 +376,18 @@ func readManifestAt(root *os.Root, name, digest string, v any) error {
 	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
 		return fmt.Errorf("%s must remain the same regular file while opening", name)
 	}
-	const limit = 256 << 10
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	data, err := io.ReadAll(io.LimitReader(f, MaxManifestBytes+1))
 	if err != nil {
 		return err
 	}
-	if len(data) > limit {
-		return fmt.Errorf("%s exceeds %d bytes", name, limit)
+	return decodeManifest(name, data, digest, v)
+}
+
+const MaxManifestBytes = 256 << 10
+
+func decodeManifest(name string, data []byte, digest string, v any) error {
+	if len(data) > MaxManifestBytes {
+		return fmt.Errorf("%s exceeds %d bytes", name, MaxManifestBytes)
 	}
 	if digest != "" && !strings.EqualFold(fmt.Sprintf("%x", sha256.Sum256(data)), digest) {
 		return fmt.Errorf("SHA-256 mismatch for installed %s", name)

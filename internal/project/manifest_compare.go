@@ -1,0 +1,38 @@
+package project
+
+import (
+	"maps"
+	"reflect"
+	"slices"
+)
+
+type declarationDifference struct {
+	Active any `json:"active"`
+	Ref    any `json:"ref"`
+}
+
+// CompareManifest compares declarations without resolving packs or granting
+// services from the historical manifest.
+func (c Config) CompareManifest(data []byte) (map[string]declarationDifference, error) {
+	var ref manifest
+	if data != nil {
+		if err := decodeManifest("karibako.toml in selected commit", data, "", &ref); err != nil {
+			return nil, err
+		}
+	}
+	active := c.manifest
+	diff := map[string]declarationDifference{}
+	if !slices.EqualFunc(active.Hooks.Setup, ref.Hooks.Setup, slices.Equal[[]string]) {
+		diff["setup"] = declarationDifference{active.Hooks.Setup, ref.Hooks.Setup}
+	}
+	if !maps.EqualFunc(active.Tasks, ref.Tasks, slices.Equal[[]string]) {
+		diff["tasks"] = declarationDifference{active.Tasks, ref.Tasks}
+	}
+	if !slices.Equal(active.Packs, ref.Packs) {
+		diff["packs"] = declarationDifference{active.Packs, ref.Packs}
+	}
+	if !slices.EqualFunc(active.Services, ref.Services, func(a, b Service) bool { return reflect.DeepEqual(a, b) }) {
+		diff["services"] = declarationDifference{active.Services, ref.Services}
+	}
+	return diff, nil
+}
