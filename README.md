@@ -159,7 +159,7 @@ karibako shell fix-parser
 - **Input modes:**
   - `--repo . --ref HEAD` (default): imports the selected Git commit and its history.
   - `--repo PATH --index`: imports staged contents from the Git index. Later working-tree edits stay on the host.
-  - `--repo PATH --tracked-worktree`: starts from HEAD and imports the current versions of tracked files, including staged additions and tracked deletions. Untracked and ignored files stay on the host. Karibako commits the imported edits on top of HEAD inside the guest.
+  - `--repo PATH --tracked-worktree`: starts from HEAD and imports the current versions of tracked files, including staged additions and tracked deletions. Untracked and ignored files stay on the host. Karibako commits the imported edits on top of HEAD inside the guest. To approve specific untracked files, repeat `--include PATH` with `--tracked-worktree`. For example, `--include fixtures/case.json` includes that fixture while leaving other untracked files on the host.
   - `--repo PATH --snapshot`: copies a directory including uncommitted, untracked, and ignored files (skipping `.git`), so pick the directory deliberately. Repeat `--exclude PATH` to omit literal, case-sensitive paths relative to the snapshot root, for example `--exclude build/ --exclude .env`. A trailing slash selects a directory and its contents. Pass the same flags to `karibako plan` to preview the selection.
   - Omit `--repo` for a clean, empty `/workspace`.
 - For a committed checkout import, repeat `--submodule PATH` to populate selected submodules from their local checkouts at the revisions pinned by the selected superproject commit. Karibako checks that each revision is available before boot and does not fetch submodules.
