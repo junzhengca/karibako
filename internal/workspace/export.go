@@ -359,17 +359,17 @@ func Dirty(run Remote, stateDir, name, initialHEAD string) (bool, error) {
 	return DirtyFor(run, stateDir, name, initialHEAD, GuestLinux)
 }
 
-func DirtyFor(run Remote, stateDir, name, initialHEAD, guestOS string) (bool, error) {
-	blockers, err := destroyBlockersFor(run, stateDir, name, initialHEAD, guestOS, true)
+func DirtyFor(run Remote, stateDir, name, initialHEAD, guestOS string, selection ...string) (bool, error) {
+	blockers, err := destroyBlockersFor(run, stateDir, name, initialHEAD, guestOS, true, selection)
 	return len(blockers) != 0 || err != nil, err
 }
 
 // DestroyBlockersFor reports each kind of unsaved work found by the destruction guard.
-func DestroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string) ([]string, error) {
-	return destroyBlockersFor(run, stateDir, name, initialHEAD, guestOS, false)
+func DestroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string, selection ...string) ([]string, error) {
+	return destroyBlockersFor(run, stateDir, name, initialHEAD, guestOS, false, selection)
 }
 
-func destroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string, stopAtWorkingTree bool) ([]string, error) {
+func destroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string, stopAtWorkingTree bool, selection []string) ([]string, error) {
 	var blockers []string
 	if err := storageOK(stateDir, name); err != nil {
 		return blockers, err
@@ -385,14 +385,8 @@ func destroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string,
 			return blockers, nil
 		}
 	}
-	list, err := query(run, "git", "-C", ws, "ls-files", "-v", "-z")
-	if err != nil {
+	if err := verifyWorkspaceFlags(run, guestOS, selection); err != nil {
 		return blockers, err
-	}
-	for entry := range strings.SplitSeq(list, "\x00") {
-		if len(entry) != 0 && (entry[0] == 'S' || (entry[0] >= 'a' && entry[0] <= 'z')) {
-			return blockers, errors.New("Git has skip-worktree or assume-unchanged entries; clear those flags before checking for edits")
-		}
 	}
 	r, err := observeFor(run, guestOS)
 	if err != nil {
