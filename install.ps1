@@ -85,8 +85,10 @@ function Invoke-KaribakoCompatibility([string]$Cli, [string]$ActiveVersion, [str
         }
         return
     }
-    & $Cli upgrade-check "--active-version=$ActiveVersion" | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw 'Candidate rejected this data home. Review the compatibility report.' }
+    $report = & $Cli upgrade-check "--active-version=$ActiveVersion"
+    $status = $LASTEXITCODE
+    $report | Out-Host
+    if ($status -ne 0) { throw 'Candidate rejected this data home. Review the compatibility report.' }
 }
 
 function Install-Karibako([string]$AssetDirectory, [switch]$Check) {
