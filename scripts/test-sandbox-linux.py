@@ -45,7 +45,7 @@ def check_forward(binary, env, fixture, check_active):
 
 
 def check_intel_hvf_timer_recovery(binary, env, fixture, instance):
-    tools_dir = fixture / "hvf retry tools"
+    tools_dir = fixture / "hvf recovery tools"
     tools_dir.mkdir()
     configured = env.get("KARIBAKO_QEMU_DIR")
     qemu = Path(configured) / "qemu-system-x86_64" if configured else shutil.which("qemu-system-x86_64")
@@ -64,35 +64,37 @@ import time
 
 argv = sys.argv[1:]
 machine = argv[argv.index("-machine") + 1]
-assert argv[argv.index("-accel") + 1] == "hvf", argv
-assert argv[argv.index("-cpu") + 1] == "host", argv
+accel = argv[argv.index("-accel") + 1]
+cpu = argv[argv.index("-cpu") + 1]
+assert argv[argv.index("-boot") + 1] == "order=c", argv
 assert "file=disk.qcow2,format=qcow2,if=virtio" in argv, argv
 disk = Path("disk.qcow2").resolve()
 stat = disk.stat()
-identity = json.loads(Path("instance.json").read_text())["id"]
+spec = json.loads(Path("instance.json").read_text())
+assert argv[argv.index("-smp") + 1] == str(spec["cpus"]), argv
 attempts = Path({str(attempts)!r})
-first = not attempts.exists()
+count = len(attempts.read_text().splitlines()) if attempts.exists() else 0
 with attempts.open("a") as stream:
-    print(json.dumps([machine, str(disk), stat.st_dev, stat.st_ino, identity]), file=stream)
-if first:
+    print(json.dumps([machine, accel, cpu, str(disk), stat.st_dev, stat.st_ino, spec["id"]]), file=stream)
+if count < 2 and accel == "hvf":
     Path("console.log").write_text(os.environ["KARIBAKO_TEST_HVF_PANIC"])
     time.sleep(90)
 else:
-    assert machine == "q35,hpet=off", argv
+    assert (machine, accel, cpu) == ("q35", "tcg", "max"), argv
     os.execv({qemu!r}, [{qemu!r}, *argv])
 """, encoding="utf-8")
     wrapper.chmod(0o700)
 
     disk = instance / "disk.qcow2"
     stat = disk.stat()
-    identity = json.loads((instance / "instance.json").read_text())["id"]
-    expected = [str(disk), stat.st_dev, stat.st_ino, identity]
+    spec = json.loads((instance / "instance.json").read_text())
+    expected = [str(disk), stat.st_dev, stat.st_ino, spec["id"]]
     boot_env = {**env, "KARIBAKO_QEMU_DIR": str(tools_dir)}
     panic = "[    0.016000] Kernel panic - not syncing: "
     other = subprocess.run([binary, "start", "one"], cwd=fixture, capture_output=True, timeout=35,
                            env={**boot_env, "KARIBAKO_TEST_HVF_PANIC": panic + "VFS: Unable to mount root fs\n"})
     assert other.returncode == 125 and b"Unable to mount root fs" in other.stderr, other
-    assert [json.loads(line) for line in attempts.read_text().splitlines()] == [["q35", *expected]]
+    assert [json.loads(line) for line in attempts.read_text().splitlines()] == [["q35", "hvf", "host", *expected]]
     subprocess.run([binary, "stop", "one", "--force"], cwd=fixture, env=boot_env, check=True, timeout=35)
     attempts.unlink()
 
@@ -100,9 +102,21 @@ else:
                                env={**boot_env, "KARIBAKO_TEST_HVF_PANIC": panic + "IO-APIC + timer doesn't work!\n"})
     assert recovered.returncode == 0, recovered.stderr
     launches = [json.loads(line) for line in attempts.read_text().splitlines()]
-    assert launches[0] == ["q35", *expected] and len(launches) >= 2, launches
-    assert all(row == ["q35,hpet=off", *expected] for row in launches[1:]), launches
-    print("Intel HVF recovered the same sandbox with HPET disabled and reported an unrelated panic", flush=True)
+    assert launches == [
+        ["q35", "hvf", "host", *expected],
+        ["q35,hpet=off", "hvf", "host", *expected],
+        ["q35", "tcg", "max", *expected],
+    ], launches
+    interrupts = subprocess.check_output(
+        [binary, "exec", "one", "--", "sh", "-ec", "cat /proc/interrupts; sleep 1; cat /proc/interrupts"],
+        cwd=fixture, env=env, timeout=15,
+    )
+    legacy_timer = re.search(rb"^ *0:([ 0-9]+)IO-APIC[^\n]+timer$", interrupts, re.MULTILINE)
+    assert legacy_timer and sum(map(int, legacy_timer[1].split())) > 0, interrupts
+    ticks = [list(map(int, row.split())) for row in re.findall(rb"^LOC:([ 0-9]+)", interrupts, re.MULTILINE)]
+    assert len(ticks) == 2 and all(len(row) == spec["cpus"] for row in ticks), interrupts
+    assert sum(ticks[1]) > sum(ticks[0]), ticks
+    print("Intel HVF timer recovery booted the same sandbox under TCG with working APIC timer interrupts", flush=True)
 
 
 def smoke(binary, image, cpus=None, sequential=False, distro="alpine"):
