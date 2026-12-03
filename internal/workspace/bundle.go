@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 // BundleSource contains the verified objects of a local Git bundle.
@@ -58,12 +60,6 @@ func PrepareBundle(path, ref string) (*BundleSource, error) {
 	if _, err := io.Copy(&quota{bundle, maxTransfer}, input); err != nil {
 		return nil, err
 	}
-	if err := hostGit(dir, []string{"init", "-q", "--bare", "--template="}, nil, io.Discard); err != nil {
-		return nil, err
-	}
-	if err := hostGit(dir, []string{"bundle", "verify", bundle.Name()}, nil, io.Discard); err != nil {
-		return nil, fmt.Errorf("verify Git bundle: %w", err)
-	}
 	heads, err := hostQuery(dir, "bundle", "list-heads", bundle.Name())
 	if err != nil {
 		return nil, err
@@ -71,13 +67,21 @@ func PrepareBundle(path, ref string) (*BundleSource, error) {
 	var tip string
 	for line := range strings.SplitSeq(heads, "\n") {
 		object, name, ok := strings.Cut(strings.TrimSuffix(line, "\r"), " ")
-		if ok && name == ref && oid.MatchString(object) {
+		if ok && name == ref && gitformat.ValidOID(object) {
 			tip = object
 			break
 		}
 	}
 	if tip == "" {
 		return nil, fmt.Errorf("Git bundle does not contain ref %q; use a ref listed by git bundle list-heads", ref)
+	}
+
+	format := gitformat.FromOID(tip)
+	if err := hostGit(dir, []string{"init", "-q", "--bare", "--template=", "--object-format=" + string(format)}, nil, io.Discard); err != nil {
+		return nil, err
+	}
+	if err := hostGit(dir, []string{"bundle", "verify", bundle.Name()}, nil, io.Discard); err != nil {
+		return nil, fmt.Errorf("verify Git bundle: %w", err)
 	}
 
 	if err := seekBundlePack(bundle); err != nil {
@@ -87,7 +91,7 @@ func PrepareBundle(path, ref string) (*BundleSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkPack(bundle); err != nil {
+	if err := checkPack(bundle, format); err != nil {
 		return nil, fmt.Errorf("invalid Git bundle pack: %w", err)
 	}
 	if _, err := bundle.Seek(offset, io.SeekStart); err != nil {
@@ -97,7 +101,7 @@ func PrepareBundle(path, ref string) (*BundleSource, error) {
 		return nil, err
 	}
 	commit, err := hostQuery(dir, "rev-parse", "--verify", tip+"^{commit}")
-	if err != nil || !oid.MatchString(commit) {
+	if err != nil || gitformat.FromOID(commit) != format {
 		return nil, fmt.Errorf("Git bundle ref %q does not resolve to a commit", ref)
 	}
 	if err := hostGit(dir, []string{"rev-list", "--objects", "--missing=error", commit, "--"}, nil, io.Discard); err != nil {

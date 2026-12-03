@@ -7,15 +7,35 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 // ExportGeneration describes the content recorded in a saved export receipt.
 type ExportGeneration struct {
-	ID         string `json:"id"`
-	InstanceID string `json:"instance_id"`
-	Head       string `json:"head,omitempty"`
-	Commits    bool   `json:"commits"`
-	Artifacts  bool   `json:"artifacts"`
+	ID           string           `json:"id"`
+	InstanceID   string           `json:"instance_id"`
+	Head         string           `json:"head,omitempty"`
+	Commits      bool             `json:"commits"`
+	Artifacts    bool             `json:"artifacts"`
+	ObjectFormat gitformat.Format `json:"object_format,omitempty"`
+}
+
+// ReadExportGeneration returns the verified receipt identity without scanning sibling generations.
+func ReadExportGeneration(stateDir, name, generation string) (ExportGeneration, error) {
+	if digest, err := hex.DecodeString(generation); err != nil || len(digest) != sha256.Size || strings.ToLower(generation) != generation {
+		return ExportGeneration{}, errors.New("expected a 64-character lowercase export generation SHA-256")
+	}
+	dir, err := existingExportParent(stateDir, name)
+	if err != nil {
+		return ExportGeneration{}, err
+	}
+	saved, err := readReceipt(filepath.Join(dir, generation))
+	if err != nil {
+		return ExportGeneration{}, err
+	}
+	return ExportGeneration{ID: generation, InstanceID: saved.InstanceID, Head: saved.Head, Commits: saved.Head != "", Artifacts: saved.Artifacts != "", ObjectFormat: saved.ObjectFormat}, nil
 }
 
 func existingExportParent(stateDir, name string) (string, error) {
@@ -79,7 +99,7 @@ func ListExportsForInstance(stateDir, name, instanceID string) ([]ExportGenerati
 			origin = "unattributed"
 		}
 		rows = append(rows, ExportGeneration{
-			ID: id, InstanceID: origin, Head: saved.Head, Commits: saved.Head != "", Artifacts: saved.Artifacts != "",
+			ID: id, InstanceID: origin, Head: saved.Head, Commits: saved.Head != "", Artifacts: saved.Artifacts != "", ObjectFormat: saved.ObjectFormat,
 		})
 	}
 	return rows, nil

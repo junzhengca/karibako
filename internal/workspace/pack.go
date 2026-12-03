@@ -6,12 +6,18 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 // Git limits compressed input to index-pack, but compact packs can expand far
 // beyond that limit. Check inflated sizes and delta target sizes before
 // handing untrusted bytes to the host's Git implementation.
-func checkPack(r io.Reader) error {
+func checkPack(r io.Reader, format gitformat.Format) error {
+	hashBytes := int64(format.Size())
+	if hashBytes == 0 {
+		return errors.New("unsupported Git pack object format")
+	}
 	br := bufio.NewReader(r)
 	var header [12]byte
 	if _, err := io.ReadFull(br, header[:]); err != nil {
@@ -56,7 +62,7 @@ func checkPack(r io.Reader) error {
 				}
 			}
 		case 7:
-			if _, err := io.CopyN(io.Discard, br, 20); err != nil {
+			if _, err := io.CopyN(io.Discard, br, hashBytes); err != nil {
 				return err
 			}
 		default:
@@ -95,8 +101,7 @@ func checkPack(r io.Reader) error {
 		}
 		resolved += full
 	}
-	var checksum [20]byte
-	if _, err := io.ReadFull(br, checksum[:]); err != nil {
+	if _, err := io.CopyN(io.Discard, br, hashBytes); err != nil {
 		return err
 	}
 	if _, err := br.ReadByte(); err != io.EOF {

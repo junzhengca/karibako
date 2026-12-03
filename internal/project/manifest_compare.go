@@ -28,11 +28,16 @@ func (c Config) CompareManifest(data []byte) (map[string]declarationDifference, 
 	if !maps.EqualFunc(active.Tasks, ref.Tasks, reflect.DeepEqual) {
 		diff["tasks"] = declarationDifference{active.Tasks, ref.Tasks}
 	}
-	if !slices.Equal(active.Packs, ref.Packs) {
+	if !slices.EqualFunc(active.Packs, ref.Packs, func(a, b PackPin) bool {
+		return a.Name == b.Name && a.Version == b.Version && a.SHA256 == b.SHA256 && slices.Equal(a.Components, b.Components)
+	}) {
 		diff["packs"] = declarationDifference{active.Packs, ref.Packs}
 	}
 	if !slices.EqualFunc(active.Services, ref.Services, func(a, b Service) bool { return reflect.DeepEqual(a, b) }) {
 		diff["services"] = declarationDifference{active.Services, ref.Services}
+	}
+	if !maps.Equal(active.Forwards, ref.Forwards) {
+		diff["forwards"] = declarationDifference{active.Forwards, ref.Forwards}
 	}
 	return diff, nil
 }
