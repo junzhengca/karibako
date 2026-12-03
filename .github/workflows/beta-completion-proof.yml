@@ -1,0 +1,48 @@
+name: Beta native PowerShell completion proof
+on:
+  push:
+    branches: [codex/beta-shell-completion-proof]
+permissions:
+  contents: read
+jobs:
+  powershell:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - name: Run native PowerShell completion for saved workspace state
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fixture = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'karibako completion proof')).FullName
+          $env:KARIBAKO_HOME = Join-Path $fixture 'user state'
+          $bin = Join-Path $fixture 'bin'
+          New-Item -ItemType Directory $bin | Out-Null
+          go build -mod=readonly -trimpath -o (Join-Path $bin 'karibako.exe') ./cmd/karibako
+          if ($LASTEXITCODE) { throw 'Could not build candidate.' }
+          $env:Path = "$bin;$env:Path"
+          $instance = [IO.Directory]::CreateDirectory((Join-Path $env:KARIBAKO_HOME 'instances\saved-box'))
+          $state = Join-Path $instance.FullName 'instance.json'
+          [IO.File]::WriteAllText($state, '{"name":"saved-box","id":"12345678901234567890123456789012","tasks":{"smoke-check":["true"],"build":["true"]}}')
+          $before = (Get-FileHash -LiteralPath $state).Hash
+          karibako completion powershell | Out-String | Invoke-Expression
+          function Assert-Completion([string]$line, [string]$expected) {
+            $candidates = @((TabExpansion2 $line $line.Length).CompletionMatches.CompletionText)
+            "Completed '$line' as '$($candidates -join ' ')'."
+            if ($candidates.Count -ne 1 -or $candidates[0] -ne $expected) { throw "Expected $expected" }
+          }
+          Assert-Completion 'karibako ins' 'inspect'
+          Assert-Completion 'karibako.exe inspect sa' 'saved-box'
+          Assert-Completion 'karibako task saved-box smo' 'smoke-check'
+          Assert-Completion 'karibako task saved-box --background bu' 'build'
+          Assert-Completion 'karibako plan --mem' '--memory'
+          if ((Get-FileHash -LiteralPath $state).Hash -ne $before -or
+              @(Get-ChildItem -LiteralPath $env:KARIBAKO_HOME).Count -ne 1 -or
+              @(Get-ChildItem -LiteralPath $instance.FullName).Count -ne 1) {
+            throw 'Completion changed local instance state.'
+          }
