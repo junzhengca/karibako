@@ -33,6 +33,7 @@ const usage = `Karibako · local coding sandboxes
 
   karibako [--error-format json] COMMAND
 
+  karibako completion bash|powershell
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako support-bundle NAME OUTPUT.tar.gz [--check]
   karibako check offline [--repo CHECKOUT] [--config FILE]
@@ -88,7 +89,8 @@ const usage = `Karibako · local coding sandboxes
   karibako compare-checkpoints LEFT RIGHT
   karibako review-packet create NAME GENERATION FILE [--artifact PATH ...]
   karibako review-packet verify FILE
-  karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
+  karibako stop NAME [--force]
+  karibako start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako checkpoint NAME CHECKPOINT
@@ -97,7 +99,8 @@ const usage = `Karibako · local coding sandboxes
   karibako grow NAME SIZE_GIB
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
-  karibako list | inspect NAME
+  karibako list [--json] [--repo PATH] [--label KEY=VALUE] [--state running|stopped]
+  karibako inspect NAME [--json]
   karibako logs NAME [--source console|supervisor|android] [--tail LINES] [--follow]
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
   karibako disk-usage
@@ -108,7 +111,6 @@ const usage = `Karibako · local coding sandboxes
   karibako verify-archive FILE
   karibako import-archive FILE NAME
 
-List accepts --json, --repo PATH, --label KEY=VALUE, and --state running|stopped.
 Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
 Repeat --exclude PATH with --snapshot to omit literal paths from preview and import.
@@ -604,6 +606,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	op := args[0]
 	a := args[1:]
+	if op == "completion" {
+		return completionScript(a, out)
+	}
+	if op == "_complete" {
+		return completeCLI(a, out)
+	}
 	if op == "browse" {
 		return browseSandboxes(a, in, out)
 	}
