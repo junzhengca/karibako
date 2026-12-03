@@ -97,11 +97,9 @@ func (s Store) checkUpgradeInstance(name string) (row UpgradeInstance) {
 		}
 	}
 	if sp.EffectiveFirmware() == project.FirmwareUEFI {
-		if !isRegularFile(filepath.Join(dir, "uefi-code.fd")) {
-			if _, _, err := uefiFirmwarePaths(); err != nil {
-				row.Problem = err.Error()
-				return row
-			}
+		if _, err := sandboxUEFICode(dir); err != nil {
+			row.Problem = err.Error()
+			return row
 		}
 		if err := nonemptyRegularFile(filepath.Join(dir, "efivars.fd")); err != nil {
 			row.Problem = err.Error()

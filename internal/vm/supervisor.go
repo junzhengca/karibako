@@ -191,12 +191,9 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 	}
 	var uefiCode string
 	if sp.EffectiveFirmware() == project.FirmwareUEFI {
-		uefiCode = filepath.Join(dir, "uefi-code.fd")
-		if !isRegularFile(uefiCode) {
-			uefiCode, _, err = uefiFirmwarePaths()
-			if err != nil {
-				return err
-			}
+		uefiCode, err = sandboxUEFICode(dir)
+		if err != nil {
+			return err
 		}
 		if !isRegularFile(filepath.Join(dir, "efivars.fd")) {
 			return errors.New("missing instance UEFI NVRAM file efivars.fd")
