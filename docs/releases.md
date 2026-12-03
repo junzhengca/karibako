@@ -54,6 +54,12 @@ It uses the existing sandbox lifecycle fixture for the host and records the gues
 
 For a native package that only needs its CLI version checked, use `--build-only` in place of `--image`. That report records that a guest boot was not run. A lifecycle report can show both `hvf` and `tcg` if an Intel guest needs software recovery.
 
+### Inspect installer attempts
+
+The public installers record activation attempts under `install-history` in their installation root. On Linux, use administrator access to read `/usr/local/lib/karibako/install-history`. On macOS, look under `~/Library/Application Support/Karibako/releases` or the configured installation root. On Windows, look under `%LOCALAPPDATA%\Programs\Karibako`.
+
+Each attempt directory records the candidate, previous version, selected data home, UTC start time, and verification and activation states. An interrupted attempt can remain `in_progress`. Rerunning the installer creates a separate entry. Read-only compatibility checks skip history.
+
 ## Publish
 
 Upload all release archives and checksum files to a draft at the tested revision. Compare the uploaded bytes with the tested artifacts, then publish the release. Mark preview versions as prereleases. Verify that the published archives and checksums are downloadable before merging changes to the installer pins or README release links on `main`. Release notes list exact supported hosts, verification results and any migration steps or limitations.
