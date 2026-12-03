@@ -167,6 +167,8 @@ karibako shell fix-parser
 
 Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.
 
+Use `karibako recreate NEW_NAME INSTANCE_ID --offline` to import a retained sandbox's original Git commit into a fresh VM. Get the ID from `karibako inspect NAME`. Karibako uses the original checkout and current project settings, and checks that the recorded commit still exists locally before creating a disk.
+
 ### 2. Export and review before merging
 
 ```sh
@@ -204,6 +206,7 @@ To recover unfinished tracked changes, run `karibako export NAME --patch > chang
 ### 3. Pause, resume, or destroy
 
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
+- Run `karibako idle NAME 30m` to have an idle sandbox shut down gracefully. Shells, forwards, commands, and background tasks keep the sandbox active. Its disk and task results are available when you start it again. Run `karibako idle NAME` to show the policy or `karibako idle NAME off` to disable it.
 - `karibako destroy fix-parser` verifies that all Git commits and `/artifacts` files have been exported before deleting the VM.
 - If destroy reports an older Git stash, run the printed `git tag` command in the sandbox, then run `karibako export fix-parser --commits` again to preserve it on the host.
 - Run `karibako destroy fix-parser --check` to check for working tree changes, unexported Git commits or refs, and unexported artifacts. The check requires an already running sandbox and leaves it running.

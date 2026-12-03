@@ -38,6 +38,7 @@ const usage = `Karibako · local coding sandboxes
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
+  karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
@@ -52,6 +53,7 @@ const usage = `Karibako · local coding sandboxes
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
+  karibako idle NAME [DURATION|off]
   karibako list | inspect NAME | logs NAME
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
 
@@ -538,6 +540,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New(strings.Join(d.Problems, "; "))
 		}
 		return nil
+	case "recreate":
+		return recreate(ctx, s, a, out, errout)
 	case "image":
 		if len(a) < 1 || a[0] != "pull" {
 			return errors.New("usage: image pull [--repo CHECKOUT] [--config FILE] [--offline]")
@@ -703,7 +707,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return nil
 	}
 	switch op {
-	case "exec", "task", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup":
 	default:
 		return fmt.Errorf("unknown command %q", op)
 	}
@@ -711,7 +715,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return fmt.Errorf("%s needs a sandbox name", op)
 	}
 	switch op {
-	case "exec", "shell", "task", "forward":
+	case "exec", "shell", "task", "forward", "idle":
 		release, err := s.SessionOperation(a[0], op)
 		if err != nil {
 			return err
@@ -724,6 +728,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	a = a[1:]
 	switch op {
+	case "idle":
+		return runIdle(s, sp, a, out)
 	case "task":
 		return runTask(ctx, s, sp, a, in, out, errout)
 	case "forward":

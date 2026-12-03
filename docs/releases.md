@@ -23,6 +23,8 @@ Pull requests select platform workflows by changed paths. The macOS workflow sel
 
 An upgrade can leave running Windows guests in place. For a stopped Windows sandbox created by a development build that recorded no digest, recover the original SHA-256 from the configuration used at creation or a trusted backup. Use it on the first restart as described in the [Windows guest guide](windows-guests.md). Include this step in the first release notes that cover Windows base verification.
 
+Idle shutdown is off for existing sandboxes. The policy lives in a versioned `idle-stop.json` beside the instance record. A policy saved while a supervisor from an earlier release is running takes effect on the next start with the candidate. The supervisor uses the same graceful shutdown path as `karibako stop`.
+
 ## Publish
 
 Upload all release archives and checksum files to a draft at the tested revision. Compare the uploaded bytes with the tested artifacts, then publish the release. Mark preview versions as prereleases. Coordinate updating the README entry points on `main` with asset availability so new installs and upgrades resolve. Release notes list exact supported hosts, verification results and any migration steps or limitations.
