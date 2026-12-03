@@ -118,7 +118,8 @@ background-check = {task_argv}
         assert (plan["distro"], plan["base_image"]) == (distro, image.name), plan
         nonce = b"\x00\xff" + os.urandom(128)
         run_options = ("--cpus", str(cpus)) if cpus is not None else ()
-        result = run(binary, "run", "--offline", "--config", profile.name, *run_options,
+        receipt_path = fixture / "run-receipt.json"
+        result = run(binary, "run", "--offline", "--config", profile.name, "--receipt", receipt_path, *run_options,
                      "--", "sh", "-ec", "test ! -e tracked.txt; test -f /tmp/custom-config-loaded; cat; exit 41",
                      data=nonce, status=41)
         assert result.stdout == nonce, "run changed guest stdin/stdout"
@@ -127,6 +128,11 @@ background-check = {task_argv}
         assert stages == [b"image verification", b"VM launch", b"bridge readiness", b"SSH", b"import", b"setup"], result.stderr
         task, = json.loads(cli("list", "--json"))
         assert task["running"] and task["imported"]
+        receipt = json.loads(receipt_path.read_text())
+        inspected = json.loads(cli("inspect", task["name"]))
+        assert receipt["name"] == task["name"] and receipt["instance_id"] == inspected["id"], receipt
+        assert receipt["imported_commit"] == inspected["initial_head"], receipt
+        assert receipt["exit_status"] == 41 and receipt["elapsed_ms"] > 0, receipt
         cli("destroy", task["name"])
 
         boots = {}
