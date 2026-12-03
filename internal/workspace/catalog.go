@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // ExportGeneration describes the content recorded in a saved export receipt.
@@ -16,6 +17,22 @@ type ExportGeneration struct {
 	Head       string `json:"head,omitempty"`
 	Commits    bool   `json:"commits"`
 	Artifacts  bool   `json:"artifacts"`
+}
+
+// ReadExportGeneration returns the verified receipt identity without scanning sibling generations.
+func ReadExportGeneration(stateDir, name, generation string) (ExportGeneration, error) {
+	if digest, err := hex.DecodeString(generation); err != nil || len(digest) != sha256.Size || strings.ToLower(generation) != generation {
+		return ExportGeneration{}, errors.New("expected a 64-character lowercase export generation SHA-256")
+	}
+	dir, err := existingExportParent(stateDir, name)
+	if err != nil {
+		return ExportGeneration{}, err
+	}
+	saved, err := readReceipt(filepath.Join(dir, generation))
+	if err != nil {
+		return ExportGeneration{}, err
+	}
+	return ExportGeneration{ID: generation, InstanceID: saved.InstanceID, Head: saved.Head, Commits: saved.Head != "", Artifacts: saved.Artifacts != ""}, nil
 }
 
 func existingExportParent(stateDir, name string) (string, error) {

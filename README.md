@@ -224,6 +224,8 @@ Run `karibako fetch-artifact NAME GENERATION RELATIVE_PATH DESTINATION` to retri
 
 Use `karibako export-files NAME GENERATION` to list verified artifact paths, sizes, and SHA-256 digests.
 
+After exporting a build, run `karibako provenance record TASK RUN.json GENERATION path/to/binary` while the original sandbox is retained. The record links the binary digest to the run receipt, imported commit, export receipt, and the sandbox's verified pack receipt. Run `karibako provenance find /path/to/copied/binary` to find matching records by content, including after the sandbox is destroyed.
+
 Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION` to compare verified artifact inventories. The JSON output lists only added, removed, or changed files.
 
 To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
