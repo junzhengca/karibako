@@ -100,6 +100,12 @@ func completionCandidates(prefix string, words []string) []string {
 			continue
 		}
 		fields := strings.Fields(line)
+		if strings.HasPrefix(fields[0], "[") {
+			if len(words) == 0 && strings.HasPrefix(fields[0], "[--") {
+				add(strings.Trim(fields[0], "[]"))
+			}
+			continue
+		}
 		if len(words) == 0 {
 			add(fields[0])
 			continue

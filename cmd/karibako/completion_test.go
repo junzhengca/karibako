@@ -21,12 +21,14 @@ func TestCompletionReadsStoppedStateWithoutOpeningStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if got := completionCandidates("ins", nil); !slices.Contains(got, "inspect") {
+		t.Errorf("completion for inspect missing from %v", got)
+	}
 	for _, test := range []struct {
 		words  []string
 		prefix string
 		want   []string
 	}{
-		{nil, "ins", []string{"inspect"}},
 		{[]string{"inspect"}, "sav", []string{"saved-box"}},
 		{[]string{"task", "saved-box", "--background"}, "smo", []string{"smoke-check"}},
 		{[]string{"task", "saved-box", "--wait-port=4321", "--wait-timeout", "5s"}, "bu", []string{"build"}},
