@@ -85,6 +85,7 @@ func resolvePacks(home string, requested []PackPin, cfg *Config, guestOS string,
 			report(err)
 			continue
 		}
+		firstFile := len(cfg.Files)
 		for _, entry := range files {
 			if !portablePath(entry.Path) || !sha256Hex.MatchString(entry.SHA256) {
 				err := fmt.Errorf("invalid file path or SHA-256 in pack %s: %q", p.Name, entry.Path)
@@ -143,6 +144,14 @@ func resolvePacks(home string, requested []PackPin, cfg *Config, guestOS string,
 			budget.Pack = p.Name + "/" + p.Version
 			cfg.PackDisk[len(cfg.Hooks)] = budget
 		}
+		p.SHA256 = strings.ToLower(p.SHA256)
+		selection := PackSelection{
+			Recipe: p, Components: components, Payloads: cfg.Files[firstFile:], SetupCommands: len(recipe.Setup),
+		}
+		if selection.SetupCommands > 0 {
+			selection.FirstSetup = len(cfg.Hooks) + 1
+		}
+		cfg.PackSelections = append(cfg.PackSelections, selection)
 		cfg.Hooks = append(cfg.Hooks, recipe.Setup...)
 	}
 	return nil

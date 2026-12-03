@@ -53,6 +53,8 @@ Pack files are delivered outside the checkout under `/home/agent/.local/share/ka
 
 Run `karibako pack list` to see the installed versions and recipe SHA-256 digests, plus the pins recorded for sandboxes. The JSON lists installed versions and instance references separately so a request remains visible if its pack is later removed. Sandboxes created before pack inventory have no recorded references.
 
+Run `karibako pack receipt NAME` for the exact recipe digests, selected components, payload digests, and guest architecture of a newly created sandbox. The payload state tells you whether the selected batch reached the guest. The setup section reports completed commands and any known failure exit code for each pack. When execution stops without a known exit, the receipt reports uncertain setup. A successful resume updates the same receipt.
+
 ### Select payloads by guest platform
 
 Files in the recipe's top-level `[[files]]` are shared. A recipe with `[[variants]]` must have one matching guest OS and architecture. For example, add the following to a pack containing two Linux executables.

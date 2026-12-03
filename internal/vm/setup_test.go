@@ -25,7 +25,7 @@ func TestInterruptedSetupRequiresExplicitDecision(t *testing.T) {
 	if err := s.ResumeSetup(sp, "", nil, unexpected, nil); err == nil || !strings.Contains(err.Error(), "no recorded setup") {
 		t.Fatalf("legacy record: %v", err)
 	}
-	if err := s.InitSetup(sp, [][]string{{"first"}, {"second"}}, nil); err != nil {
+	if err := s.InitSetup(sp, [][]string{{"first"}, {"second"}}, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	calls := []string{}
@@ -52,10 +52,10 @@ func TestInterruptedSetupRequiresExplicitDecision(t *testing.T) {
 	if !slices.Equal(calls, []string{"first", "second", "second"}) {
 		t.Fatalf("hook calls %v", calls)
 	}
-	if err := writeAtomic(path, []byte(`{"version":3}`)); err != nil {
+	if err := writeAtomic(path, []byte(`{"version":4}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ResumeSetup(sp, "", nil, unexpected, nil); err == nil || !strings.Contains(err.Error(), "unsupported setup progress version 3") {
+	if err := s.ResumeSetup(sp, "", nil, unexpected, nil); err == nil || !strings.Contains(err.Error(), "unsupported setup progress version 4") {
 		t.Fatalf("future record: %v", err)
 	}
 }
@@ -71,7 +71,7 @@ func TestPackDiskGuardAllowsRetryAfterFreeSpaceIncreases(t *testing.T) {
 		t.Fatal(err)
 	}
 	budgets := map[int]project.PackDiskBudget{1: {Pack: "fixture/1", MinFreeBytes: 1024, UnpackedBytes: 512}}
-	if err := s.InitSetup(sp, [][]string{{"prepare"}, {"unpack"}}, budgets); err != nil {
+	if err := s.InitSetup(sp, [][]string{{"prepare"}, {"unpack"}}, budgets, false); err != nil {
 		t.Fatal(err)
 	}
 	var calls []string

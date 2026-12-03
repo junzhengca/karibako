@@ -156,6 +156,11 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 			return sp, err
 		}
 	}
+	if len(config.PackSelections) > 0 {
+		if err := initPackReceipt(tmp, sp, config.PackSelections); err != nil {
+			return sp, err
+		}
+	}
 	return sp, os.Rename(tmp, dir)
 }
 func (s Store) SetWorkspace(sp Spec, head string) error {
