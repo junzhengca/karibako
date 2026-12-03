@@ -33,7 +33,7 @@ const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
-  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako plan [--repo PATH] [--snapshot] [--config PATH] [--ref REF] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--offline] -- COMMAND [ARG...]
   karibako exec NAME -- COMMAND [ARG...]
@@ -447,6 +447,13 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				} else {
 					plan["base_sha512"] = image.Digest
 				}
+			}
+			if o.snapshot {
+				files, err := workspace.SnapshotFiles(o.repo)
+				if err != nil {
+					return fmt.Errorf("preview snapshot: %w", err)
+				}
+				plan["snapshot_files"] = files
 			}
 			return jsonOut(out, plan)
 		}

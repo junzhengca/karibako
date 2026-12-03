@@ -33,6 +33,7 @@ type entry struct {
 	name                string
 	directory, explicit bool
 	sum                 [32]byte
+	size                int64
 }
 type tree map[string]*entry
 
@@ -78,6 +79,30 @@ func (t tree) digest() string {
 		fmt.Fprintf(h, "%s%c%t%c%x\n", e.name, 0, e.directory, 0, e.sum)
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// SnapshotFile reports the relative path and byte size of an imported file.
+type SnapshotFile struct {
+	Path      string `json:"path"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+// SnapshotFiles validates the same archive as snapshot import without saving it.
+func SnapshotFiles(dir string) ([]SnapshotFile, error) {
+	entries, err := snapshotTree(dir, &quota{io.Discard, maxTransfer})
+	if err != nil {
+		return nil, err
+	}
+	files := make([]SnapshotFile, 0, len(entries))
+	for _, item := range entries {
+		if !item.directory {
+			files = append(files, SnapshotFile{Path: item.name, SizeBytes: item.size})
+		}
+	}
+	slices.SortFunc(files, func(a, b SnapshotFile) int {
+		return strings.Compare(a.Path, b.Path)
+	})
+	return files, nil
 }
 
 // snapshotTree reads ordinary files only and never follows a directory link.
@@ -130,6 +155,7 @@ func snapshotTree(dir string, out io.Writer) (tree, error) {
 		}
 		h.Typeflag = tar.TypeReg
 		h.Size = info.Size()
+		e.size = h.Size
 		if info.Mode()&0111 != 0 {
 			h.Mode = 0755
 		}
