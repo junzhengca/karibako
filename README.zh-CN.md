@@ -168,6 +168,9 @@ karibako shell fix-parser
   - 不传 `--repo`：初始化一个全新的空白 `/workspace`。
 - 在 `/workspace` 中提交代码改动，并将需要带回宿主机的构建产物、日志或测试报告写入 `/artifacts`。
 
+
+支持 OpenSSH 的编辑器可以使用 `karibako ssh-config NAME` 生成的连接配置。将输出保存为 SSH 配置文件，在编辑器中选择其中的 `Host` 别名，再打开 Linux 客户机的 `/workspace` 或 Windows 客户机的 `C:\workspace`。重新创建同名沙箱后，请生成新的配置。
+
 ### 2. 导出并在合并前审查
 
 ```sh
@@ -198,6 +201,7 @@ karibako export fix-parser --commits --artifacts
 ### 3. 暂停、恢复与销毁
 
 - `karibako stop fix-parser` 与 `karibako start fix-parser` 可随时关停与重启虚拟机，完整保留客户机磁盘状态。
+- 运行 `karibako logs fix-parser --source console --tail 25 --follow` 查看并持续跟踪客户机启动日志。`supervisor` 选择宿主机监控日志，`android` 选择模拟器日志。`--tail 0` 仅显示新日志，按 Ctrl-C 退出。
 - `karibako destroy fix-parser` 会先校验 `/workspace` 的 Git 状态与 `/artifacts` 文件均已导出，确认无遗漏后再删除虚拟机。
 - 如果 `destroy` 提示某条较早的 Git stash 尚未保存，请在沙箱内执行提示中的 `git tag` 命令，再在主机上运行 `karibako export fix-parser --commits` 保存这条 stash。
 - 如果你明确希望丢弃整块磁盘（包括未导出的修改与文件），请使用 `karibako destroy fix-parser --discard`。
@@ -309,6 +313,8 @@ flowchart LR
 | 文件锁机制 | `LockFileEx`（非阻塞共享锁 / 排他锁） | `flock`（非阻塞 `LOCK_SH` / `LOCK_EX`） | `flock`（非阻塞 `LOCK_SH` / `LOCK_EX`） |
 | 默认 `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` | `~/Library/Caches/Karibako` |
 | 详细架构文档（英文） | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (Native KVM & WSL2) architecture](docs/architecture-linux.md) | [macOS (HVF) architecture](docs/architecture-macos.md) |
+
+运行 `karibako support-bundle NAME report.tar.gz --check` 可预览本地诊断归档。去掉 `--check` 即可生成归档。归档包含宿主机诊断代码、组件版本，以及每个现有日志中最多 256 行脱敏记录。日志中只保留已识别的诊断事件或脱敏标记，分享前请先检查归档。
 
 ## 隔离边界与限制
 

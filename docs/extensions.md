@@ -18,6 +18,15 @@ If a setup hook fails, inspect the retained guest and run `karibako resume-setup
 To start a manifest from selected payloads, run `karibako pack init --dir /path/to/payloads tool LICENSE > pack.toml`. Pass relative paths under the chosen directory. The command writes TOML with sorted paths, SHA-256 digests, and the executable bits reported by the host filesystem. Put the manifest and the selected files in the installed pack directory, preserving their relative paths.
 
 
+To install from a local archive, package `pack.toml` and its declared payloads at the archive root. Pass the expected SHA-256 from the archive's publisher. Both plain tar and gzip-compressed tar archives are supported.
+
+```sh
+karibako pack install --sha256 ARCHIVE_SHA256 go 1.27.4 go-pack.tar.gz
+```
+
+The command prints the SHA-256 of `pack.toml` for the project pin below. It verifies the archive and each declared payload before publishing the version in the local pack store. You can rerun an interrupted install. Use a new version to install a different recipe.
+
+
 Place a `pack.toml` and its payloads in `$KARIBAKO_HOME/packs/<name>/<version>/` on the host. The default home is `%LOCALAPPDATA%\Karibako`. For example, put the official Linux amd64 Go 1.27.4 archive alongside this manifest under `packs/go/1.27.4/`, named `go.tar.gz`. The host verifies the bytes copied into the guest against the declared digest. The guest can compile offline. [Go downloads and checksums](https://go.dev/dl/)
 
 ```toml
@@ -41,6 +50,83 @@ check = ["env", "GOTOOLCHAIN=local", "CGO_ENABLED=0", "/home/agent/go/bin/go", "
 ```
 
 Pack files are delivered outside the checkout under `/home/agent/.local/share/karibako/packs/<name>/<version>/`. Set `executable = true` for executable files. Up to 256 regular payload files totaling 128 MiB can be transferred per VM. An archive counts at its transfer size and consumes guest disk space when unpacked. Pack commands run in declaration order before the project's setup hooks. Use `karibako task NAME check` to run the task. Include application dependencies in the checkout or provide them through a separately granted service. New sandboxes pick up changes.
+
+Run `karibako pack list` to see the installed versions and recipe SHA-256 digests, plus the pins recorded for sandboxes. The JSON lists installed versions and instance references separately so a request remains visible if its pack is later removed. Sandboxes created before pack inventory have no recorded references.
+
+Run `karibako pack receipt NAME` for the exact recipe digests, selected components, payload digests, and guest architecture of a newly created sandbox. The payload state tells you whether the selected batch reached the guest. The setup section reports completed commands and any known failure exit code for each pack. When execution stops without a known exit, the receipt reports uncertain setup. A successful resume updates the same receipt.
+
+### Select payloads by guest platform
+
+Files in the recipe's top-level `[[files]]` are shared. A recipe with `[[variants]]` must have one matching guest OS and architecture. For example, add the following to a pack containing two Linux executables.
+
+```toml
+[[variants]]
+os = "linux"
+arch = "amd64"
+
+[[variants.files]]
+path = "linux-amd64/tool"
+sha256 = "<64-character SHA-256 of the amd64 executable>"
+executable = true
+
+[[variants]]
+os = "linux"
+arch = "arm64"
+
+[[variants.files]]
+path = "linux-arm64/tool"
+sha256 = "<64-character SHA-256 of the arm64 executable>"
+executable = true
+```
+
+The host archive contains both executables. The plan and guest include the shared files and only the matching variant. Planning fails if the guest has no matching variant. Each combination of shared and selected files must fit the normal pack transfer limits. Recipes without variants continue to supply their top-level files.
+
+
+### Select optional pack components
+
+A recipe can group its existing payload paths into named components and declare the components each one requires.
+
+```toml
+[components.compiler]
+files = ["bin/compiler"]
+requires = ["runtime"]
+
+[components.runtime]
+files = ["lib/runtime.so"]
+
+[components.docs]
+files = ["share/manual.txt"]
+```
+
+Add `components = ["compiler"]` to the project's `[[packs]]` pin to select the compiler and its runtime. Add `"docs"` to include the manual. Files that belong to no component are shared. Omit `components` to use the entire selected platform payload. The plan shows the selected components under `pack_components` and the files they contribute under `pack_files`. The transfer limit applies to the selected files.
+
+### Budget space before unpacking a pack
+
+Add a `[disk]` table to the recipe when pack setup expands files into the guest.
+
+```toml
+[disk]
+unpacked_bytes = 268435456
+min_free_bytes = 536870912
+```
+
+Before the first setup command for the pack, Karibako checks usable free space on the guest filesystem containing the agent's home. It requires at least the larger of the unpacked estimate and the minimum free byte count. A refusal reports the total required, available, and shortfall in bytes and leaves the sandbox running. Free space in the guest, then run `karibako resume-setup NAME` to check again and continue.
+
+## Transfer offline project inputs as a kit
+
+On a prepared host, run `karibako kit create project.zip --repo CHECKOUT`. The kit contains the selected stock Alpine, Ubuntu, or Debian base, its required offline packages, and the full verified payloads of the project's pinned recipes. The command prints the archive SHA-256. Keep that digest with the kit and retain the project checkout separately.
+
+On the disconnected workstation, install Karibako and its host dependencies for the same guest architecture. Import the archive and check the checkout.
+
+```sh
+karibako kit import --sha256 ARCHIVE_SHA256 project.zip
+karibako check offline --repo CHECKOUT
+karibako create sandbox --offline --repo CHECKOUT
+```
+
+Import verifies every input before publishing them in the local cache. Repeating an import reuses matching verified inputs. The archive holds no checkout, guest overlays, SSH keys, or host service grants. Configure any explicitly needed grants on the receiving host.
+
+Kits use exact upstream stock image bytes. Prepared derivatives, custom images, and Windows bases are ineligible. Share only assets you have permission to redistribute and follow their applicable terms. [Alpine cloud images](https://alpinelinux.org/cloud/), [Canonical redistribution policy](https://canonical.com/legal/intellectual-property-policy), [Debian redistribution guidance](https://www.debian.org/doc/manuals/debian-faq/redistributing.en.html)
 
 ## Connect a host Bazel cache
 
