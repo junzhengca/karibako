@@ -17,6 +17,7 @@ def checks(paths, full=False):
         path for path in paths
         if path.startswith(("cmd/", "internal/"))
         and not any(platform in PurePosixPath(path).name for platform in ("_windows", "_linux_amd64"))
+        and not (path.startswith("internal/vm/") and path.endswith(("_linux.go", "_linux_test.go")))
         and path not in {"internal/seed/user-data.ps1", "internal/seed/windows.go"}
     ]
     runtime = [

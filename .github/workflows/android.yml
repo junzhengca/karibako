@@ -18,7 +18,7 @@ on:
       - '!internal/seed/windows.go'
       - 'internal/vm/android.go'
       - 'internal/vm/instance.go'
-      - 'internal/vm/platform_linux_amd64.go'
+      - 'internal/vm/platform_linux.go'
       - 'internal/vm/services.go'
       - 'internal/vm/supervisor.go'
       - 'internal/workspace/**'
