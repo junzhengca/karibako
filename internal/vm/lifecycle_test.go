@@ -150,6 +150,43 @@ func TestControlRequiresSecretBeforeShutdown(t *testing.T) {
 	}
 }
 
+func TestShutdownGraceForInstructionTimedRecovery(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	sp := Spec{Name: "box", ID: "instance-id"}
+	dir, err := s.Dir(sp.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(controlHandler("secret", sp.ID, func(bool) {}, nil, nil))
+	defer server.Close()
+	info := runtimeInfo{Control: strings.TrimPrefix(server.URL, "http://"), Token: "secret", Instance: sp.ID}
+	path := filepath.Join(dir, "runtime.json")
+	if err := writeJSON(path, info); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ShutdownGrace(sp); got != 0 {
+		t.Fatalf("ordinary or older supervisor gets a longer shutdown grace: %v", got)
+	}
+	info.InstructionTimed = true
+	if err := writeJSON(path, info); err != nil {
+		t.Fatal(err)
+	}
+	var want time.Duration
+	if Accelerator == "hvf" && GuestArch == "amd64" {
+		want = 2 * time.Minute
+	}
+	if got := s.ShutdownGrace(sp); got != want {
+		t.Fatalf("instruction-timed supervisor shutdown grace = %v, want %v", got, want)
+	}
+	server.Close()
+	if got := s.ShutdownGrace(sp); got != 0 {
+		t.Fatalf("unavailable supervisor gets a longer shutdown grace: %v", got)
+	}
+}
+
 func TestSupervisorMuxSurvivesSlowGuestBoot(t *testing.T) {
 	cfg := supervisorMuxConfig()
 	if cfg.EnableKeepAlive {

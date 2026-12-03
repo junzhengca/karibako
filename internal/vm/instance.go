@@ -447,6 +447,21 @@ func (s Store) Shell(sp Spec) error {
 func strconvQuotePath(path string) string {
 	return "\"" + strings.ReplaceAll(filepath.ToSlash(path), "\"", "\\\"") + "\""
 }
+
+const instructionTimedShutdownGrace = 2 * time.Minute
+
+// ShutdownGrace returns the additional minimum wait for an instruction-timed VM.
+func (s Store) ShutdownGrace(sp Spec) time.Duration {
+	if Accelerator != "hvf" || GuestArch != "amd64" {
+		return 0
+	}
+	info, err := s.runtime(sp)
+	if err == nil && info.InstructionTimed {
+		return instructionTimedShutdownGrace
+	}
+	return 0
+}
+
 func (s Store) Stop(ctx context.Context, sp Spec, force bool) error {
 	dir, _ := s.Dir(sp.Name)
 	info, err := s.runtime(sp)

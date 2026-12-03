@@ -148,6 +148,9 @@ func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
 			break
 		}
 	}
+	if !force {
+		timeout = max(timeout, s.ShutdownGrace(sp))
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return s.Stop(ctx, sp, force)
