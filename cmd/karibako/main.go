@@ -52,6 +52,7 @@ const usage = `Karibako · local coding sandboxes
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
+  karibako forward NAME --project LABEL
   karibako forward NAME --list
   karibako forward NAME --stop HANDLE
   karibako forward NAME --background LABEL HOST_PORT GUEST_PORT
@@ -879,6 +880,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				if len(o.snapshotExclusions) > 0 {
 					plan["snapshot_excludes"] = o.snapshotExclusions
 				}
+			}
+			if len(o.config.Forwards) > 0 {
+				plan["forwards"] = o.config.Forwards
 			}
 			return jsonOut(out, plan)
 		}

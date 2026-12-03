@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 
@@ -20,6 +21,14 @@ func forwardCLI(ctx context.Context, s vm.Store, sp vm.Spec, args []string, out 
 	if len(args) == 2 && args[0] == "--stop" {
 		return s.StopManagedForward(sp, args[1])
 	}
+	if len(args) == 2 && args[0] == "--project" {
+		label := args[1]
+		port, ok := sp.Forwards[label]
+		if !ok {
+			return fmt.Errorf("sandbox %s has no project forward %q", sp.Name, label)
+		}
+		return openManagedForward(s, sp, label, 0, port, out)
+	}
 	var label string
 	if len(args) == 4 && args[0] == "--background" {
 		label, args = args[1], args[2:]
@@ -28,7 +37,7 @@ func forwardCLI(ctx context.Context, s vm.Store, sp vm.Spec, args []string, out 
 		}
 	}
 	if len(args) != 2 {
-		return errors.New("usage: forward NAME [--background LABEL] HOST_PORT GUEST_PORT | forward NAME --list | forward NAME --stop HANDLE")
+		return errors.New("usage: forward NAME [--background LABEL] HOST_PORT GUEST_PORT | forward NAME --list | forward NAME --stop HANDLE | forward NAME --project LABEL")
 	}
 	hostPort, err := strconv.ParseUint(args[0], 10, 16)
 	if err != nil {
@@ -39,11 +48,15 @@ func forwardCLI(ctx context.Context, s vm.Store, sp vm.Spec, args []string, out 
 		return errors.New("invalid guest port")
 	}
 	if label != "" {
-		forward, err := s.OpenManagedForward(sp, label, int(hostPort), int(guestPort))
-		if err != nil {
-			return err
-		}
-		return jsonOut(out, forward)
+		return openManagedForward(s, sp, label, int(hostPort), int(guestPort), out)
 	}
 	return s.Forward(ctx, sp, int(hostPort), int(guestPort), out)
+}
+
+func openManagedForward(s vm.Store, sp vm.Spec, label string, hostPort, guestPort int, out io.Writer) error {
+	forward, err := s.OpenManagedForward(sp, label, hostPort, guestPort)
+	if err != nil {
+		return err
+	}
+	return jsonOut(out, forward)
 }
