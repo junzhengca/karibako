@@ -247,6 +247,8 @@ Summarize selected exported JUnit reports with `karibako junit NAME GENERATION r
 
 Compare repeated outcomes with `karibako compare-junit TASK NAME GENERATION report.xml TASK OTHER_NAME OTHER_GENERATION report.xml`. Select exports that include commits and artifacts so each result can be grouped by the pinned input commit, task, class, and test name. The counts show how many runs recorded each outcome and identify every source receipt.
 
+After exporting a build, run `karibako provenance record TASK RUN.json GENERATION path/to/binary` while the original sandbox is retained. The record links the binary digest to the run receipt, imported commit, export receipt, and the sandbox's verified pack receipt. Run `karibako provenance find /path/to/copied/binary` to find matching records by content, including after the sandbox is destroyed.
+
 Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION` to compare verified artifact inventories. The JSON output lists only added, removed, or changed files.
 
 To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
@@ -256,6 +258,8 @@ Run `karibako exports NAME` to list saved receipt IDs and see which generations 
 ### 3. Pause, resume, or destroy
 
 Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox label. Repeat `--label` to set several. Combine `karibako list --repo PATH --label purpose=test --state running` to match all of the supplied filters.
+
+Use `karibako browse` to see local sandboxes and their boot stages. Enter a sandbox name to inspect its saved resource limits, current overlay allocation, and most recent verified export. You can inspect a stopped sandbox without starting it.
 
 
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.

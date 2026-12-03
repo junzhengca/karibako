@@ -322,11 +322,16 @@ bystander-check = {bystander_argv}
             overlay_size = sum(row["allocated_bytes"] for row in report["overlays"])
             assert report["total_allocated_bytes"] == overlay_size + base_size + export_size, report
 
+        def verify_shell():
+            # Start the marker on its own line even when a prompt has no trailing newline.
+            commands = b'printf "\\nshell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n'
+            shell = run(binary, "shell", "one", data=commands, status=19)
+            assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
+
         if sequential:
             verify_fresh("one")
             run_id, task_result = verify_background_task()
-            shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
-            assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
+            verify_shell()
             guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
             verify_blocked_destroy()
             guard = run(binary, "destroy", "one", status=125)
@@ -355,8 +360,7 @@ bystander-check = {bystander_argv}
             assert {r["name"] for r in rows if r["running"] and r["imported"]} == {"one", "two"}, rows
             assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
 
-            shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
-            assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
+            verify_shell()
             guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
             assert guest("two", "cat", "tracked.txt") == b"baseline" and tracked.read_bytes() == b"baseline\n"
             verify_blocked_destroy()
