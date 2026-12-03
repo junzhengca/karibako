@@ -49,6 +49,7 @@ const usage = `Karibako · local coding sandboxes
   karibako verify-export NAME GENERATION
   karibako export NAME --patch
   karibako review NAME
+  karibako exports NAME
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
@@ -460,6 +461,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		// Older exports have no saved baseline. Use the original instance if present.
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
+	case "exports":
+		if len(a) != 1 {
+			return errors.New("usage: exports NAME")
+		}
+		rows, err := workspace.ListExports(s.Home, a[0])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, rows)
 	case "_supervise":
 		if len(a) != 1 {
 			return errors.New("missing sandbox name")
