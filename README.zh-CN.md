@@ -204,6 +204,8 @@ karibako export fix-parser --commits --artifacts
 
 ## 项目配置、工具包与宿主机服务
 
+运行 `karibako init --task test -- go test ./...` 生成最小配置，再用 `karibako plan --repo .` 检查配置。使用 `--distro ubuntu` 可选择其他 Linux 预设。使用 `--guest windows --image FILE --image-sha256 HEX` 可选择已准备的 Windows 基础镜像。命令会保留已有的 `karibako.toml`。
+
 在代码库根目录创建 `karibako.toml`，即可声明虚拟机资源、一次性初始化钩子和命名任务。即使导入的是历史 Git 提交，CLI 也会从宿主机当前目录读取该文件；如果初始化命令失败，沙箱会保留以便排查。
 
 ```toml
