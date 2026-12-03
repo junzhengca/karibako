@@ -42,6 +42,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
+  karibako idle NAME [DURATION|off]
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
@@ -657,7 +658,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return nil
 	}
 	switch op {
-	case "exec", "task", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup":
 	default:
 		return fmt.Errorf("unknown command %q", op)
 	}
@@ -665,7 +666,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return fmt.Errorf("%s needs a sandbox name", op)
 	}
 	switch op {
-	case "exec", "shell", "task", "forward":
+	case "exec", "shell", "task", "forward", "idle":
 		release, err := s.SessionOperation(a[0], op)
 		if err != nil {
 			return err
@@ -678,6 +679,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	a = a[1:]
 	switch op {
+	case "idle":
+		return runIdle(s, sp, a, out)
 	case "task":
 		return runTask(ctx, s, sp, a, in, out, errout)
 	case "forward":
