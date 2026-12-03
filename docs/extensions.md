@@ -80,6 +80,24 @@ executable = true
 The host archive contains both executables. The plan and guest include the shared files and only the matching variant. Planning fails if the guest has no matching variant. Each combination of shared and selected files must fit the normal pack transfer limits. Recipes without variants continue to supply their top-level files.
 
 
+### Select optional pack components
+
+A recipe can group its existing payload paths into named components and declare the components each one requires.
+
+```toml
+[components.compiler]
+files = ["bin/compiler"]
+requires = ["runtime"]
+
+[components.runtime]
+files = ["lib/runtime.so"]
+
+[components.docs]
+files = ["share/manual.txt"]
+```
+
+Add `components = ["compiler"]` to the project's `[[packs]]` pin to select the compiler and its runtime. Add `"docs"` to include the manual. Files that belong to no component are shared. Omit `components` to use the entire selected platform payload. The plan shows the selected components under `pack_components` and the files they contribute under `pack_files`. The transfer limit applies to the selected files.
+
 ## Connect a host Bazel cache
 
 Start your HTTP cache on the host. Put this request in the checkout's `karibako.toml`.

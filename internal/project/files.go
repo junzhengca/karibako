@@ -25,10 +25,11 @@ type File struct {
 }
 
 type packRecipe struct {
-	Requires *packRequirements `toml:"requires,omitempty"`
-	Variants []packVariant     `toml:"variants,omitempty"`
-	Setup    [][]string        `toml:"setup,omitempty"`
-	Files    []packFile        `toml:"files"`
+	Requires   *packRequirements        `toml:"requires,omitempty"`
+	Variants   []packVariant            `toml:"variants,omitempty"`
+	Components map[string]packComponent `toml:"components,omitempty"`
+	Setup      [][]string               `toml:"setup,omitempty"`
+	Files      []packFile               `toml:"files"`
 }
 
 type packFile struct {
@@ -63,7 +64,7 @@ func resolvePacks(home string, requested []PackPin, cfg *Config, guestOS string,
 			report(err)
 			continue
 		}
-		files, err := recipe.filesFor(guestOS, hostArch)
+		files, components, err := recipe.selectPayloads(guestOS, hostArch, p.Components)
 		if err != nil {
 			err = fmt.Errorf("pack %s/%s: %w", p.Name, p.Version, err)
 			if report == nil {
@@ -118,6 +119,12 @@ func resolvePacks(home string, requested []PackPin, cfg *Config, guestOS string,
 				remaining -= info.Size()
 			}
 			cfg.Files = append(cfg.Files, f)
+		}
+		if len(components) != 0 {
+			if cfg.PackComponents == nil {
+				cfg.PackComponents = make(map[string][]string)
+			}
+			cfg.PackComponents[p.Name+"/"+p.Version] = components
 		}
 		if recipe.Requires != nil {
 			cfg.packRequirements = append(cfg.packRequirements, resolvedPackRequirements{
