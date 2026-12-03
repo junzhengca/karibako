@@ -75,6 +75,8 @@ const usage = `Karibako · local coding sandboxes
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
   karibako inspect-checkpoint CHECKPOINT
   karibako compare-checkpoints LEFT RIGHT
+  karibako review-packet create NAME GENERATION FILE [--artifact PATH ...]
+  karibako review-packet verify FILE
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
@@ -579,6 +581,16 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
 	}
+	if op == "review-packet" && len(a) > 0 && a[0] == "verify" {
+		if len(a) != 2 {
+			return errors.New("usage: review-packet verify FILE")
+		}
+		manifest, err := workspace.VerifyReviewPacket(a[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, manifest)
+	}
 	if op == "_ssh-proxy" {
 		if len(a) != 3 {
 			return errors.New("missing editor proxy data home, sandbox or instance ID")
@@ -628,6 +640,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintln(out, a[2])
 		return nil
+	case "review-packet":
+		return createReviewPacket(s.Home, a, out)
 	case "verify-export":
 		if len(a) != 2 {
 			return errors.New("usage: verify-export NAME GENERATION")
