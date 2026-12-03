@@ -231,6 +231,8 @@ Use `karibako export-files NAME GENERATION` to list verified artifact paths, siz
 
 Summarize selected exported JUnit reports with `karibako junit NAME GENERATION report.xml OTHER_NAME OTHER_GENERATION junit.xml`. It counts passes, skips, and failures per saved generation and records the original receipt and report path for each failed case. Each report must be verified and at most 8 MiB.
 
+Compare repeated outcomes with `karibako compare-junit TASK NAME GENERATION report.xml TASK OTHER_NAME OTHER_GENERATION report.xml`. Select exports that include commits and artifacts so each result can be grouped by the pinned input commit, task, class, and test name. The counts show how many runs recorded each outcome and identify every source receipt.
+
 After exporting a build, run `karibako provenance record TASK RUN.json GENERATION path/to/binary` while the original sandbox is retained. The record links the binary digest to the run receipt, imported commit, export receipt, and the sandbox's verified pack receipt. Run `karibako provenance find /path/to/copied/binary` to find matching records by content, including after the sandbox is destroyed.
 
 Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION` to compare verified artifact inventories. The JSON output lists only added, removed, or changed files.
