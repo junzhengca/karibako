@@ -40,6 +40,7 @@ const usage = `Karibako · local coding sandboxes
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako image refs SHA256
+  karibako init [--dir DIRECTORY] [--guest linux|windows] --task TASK -- COMMAND [ARG...]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako pack receipt NAME
   karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
@@ -575,6 +576,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	if op == "pack" {
 		return packCLI(a, out, errout)
+	}
+	if op == "init" {
+		return initProject(a, out, errout)
 	}
 	if op == "kit" {
 		return kitCLI(a, out, errout)

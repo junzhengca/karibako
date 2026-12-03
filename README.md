@@ -278,6 +278,8 @@ Run `karibako start NAME --wait` to queue for memory. When capacity becomes avai
 
 ## Project configuration, packs, and host services
 
+Create a minimal manifest with `karibako init --task test -- go test ./...`, then inspect it with `karibako plan --repo .`. Use `--distro ubuntu` for a different Linux preset or select a prepared Windows base with `--guest windows --image FILE --image-sha256 HEX`. The command preserves an existing `karibako.toml`.
+
 Add a `karibako.toml` in your checkout root to declare VM resources, one-time setup hooks, and reusable tasks. The CLI reads this file from your host checkout even when importing an older Git ref, and a failing setup hook leaves the sandbox running so you can inspect it.
 
 ```toml
