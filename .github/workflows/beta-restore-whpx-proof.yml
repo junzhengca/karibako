@@ -1,0 +1,32 @@
+name: Beta checkpoint restoration on WHPX
+on:
+  push:
+    branches: [codex/beta-restore-whpx-proof]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - name: Restore checkpoints on real WHPX
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\scripts\build.ps1
+          $tmp = Join-Path $env:RUNNER_TEMP 'restore-qemu'
+          $installer = Join-Path $env:RUNNER_TEMP 'qemu-install-pinned.exe'
+          curl.exe --fail --location --retry 3 --output $installer https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe
+          if ($LASTEXITCODE) { throw 'Pinned QEMU download failed.' }
+          $env:KARIBAKO_QEMU_DIR = & .\scripts\install-qemu.ps1 -InstallRoot $tmp -Installer $installer
+          $errList = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path internal\seed\user-data.ps1).Path, [ref]$null, [ref]$errList) | Out-Null
+          if ($errList) { throw ($errList | Out-String) }
+          python scripts/beta-restore-whpx-proof.py .\build\karibako.exe
+          if ($LASTEXITCODE) { throw 'Restore fixture failed.' }
