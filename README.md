@@ -190,6 +190,8 @@ The printed export directory holds SHA-256 receipts and every file recovered fro
 
 To verify a saved generation after destroying its sandbox, run `karibako verify-export NAME GENERATION`. Use the receipt SHA-256 from the generation directory under `exports/NAME/`. The command checks the receipt, any saved artifacts, and any Git objects and refs that the export pins.
 
+To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
+
 ### 3. Pause, resume, or destroy
 
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
