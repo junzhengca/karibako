@@ -39,13 +39,17 @@ jobs:
       - name: Select iOS Simulator HVF
         id: selection
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" = workflow_dispatch ]; then
             selection=hvf=true
+          elif [ -n "$PR_HEAD_SHA" ] && [ "$(git rev-parse --verify HEAD^2 2>/dev/null)" = "$PR_HEAD_SHA" ]; then
+            # GitHub can refresh the merge commit after the event's base SHA was recorded.
+            selection=$(go run scripts/ios-checks.go HEAD^1)
           else
-            selection=$(go run scripts/ios-checks.go "$BASE_SHA")
+            echo "::notice::Unable to verify the PR merge checkout. Running iOS Simulator HVF."
+            selection=hvf=true
           fi
           echo "$selection" | tee -a "$GITHUB_OUTPUT"
           echo "iOS Simulator HVF selected: \`${selection#hvf=}\`" >> "$GITHUB_STEP_SUMMARY"
