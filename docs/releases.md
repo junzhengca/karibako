@@ -17,6 +17,8 @@ Local disk checkpoints use a versioned `checkpoint.json` under `KARIBAKO_HOME/ch
 
 New sandboxes that request packs record their recipe pins in a versioned `packs.json` alongside `instance.json`. The inventory includes these pins even when a pack has been removed from the local cache. Older sandbox records remain readable and have no recorded pack references. The guest and existing supervisors need no migration or restart.
 
+Pack disk budgets use setup progress version 2 to record each disk check together with the exact pending guest commands. The CLI resumes existing version 1 records without conversion. An older CLI refuses version 2 progress before running a setup command. The checks use existing guest commands over SSH, so a live supervisor needs no restart.
+
 ## Build and test
 
 Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Shared changes run natively on Intel and cross-build for Apple Silicon. Apple Silicon-specific changes also run on a native Apple Silicon runner. Dispatch the macOS workflow manually for the full qualification and its release artifacts.

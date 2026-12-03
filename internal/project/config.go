@@ -66,6 +66,7 @@ type Config struct {
 	Hooks            [][]string             `json:"hooks,omitempty"`
 	Files            []File                 `json:"files,omitempty"`
 	PackComponents   map[string][]string    `json:"pack_components,omitempty"`
+	PackDisk         map[int]PackDiskBudget `json:"-"`
 	Services         []Service              `json:"services,omitempty"`
 }
 

@@ -98,6 +98,18 @@ files = ["share/manual.txt"]
 
 Add `components = ["compiler"]` to the project's `[[packs]]` pin to select the compiler and its runtime. Add `"docs"` to include the manual. Files that belong to no component are shared. Omit `components` to use the entire selected platform payload. The plan shows the selected components under `pack_components` and the files they contribute under `pack_files`. The transfer limit applies to the selected files.
 
+### Budget space before unpacking a pack
+
+Add a `[disk]` table to the recipe when pack setup expands files into the guest.
+
+```toml
+[disk]
+unpacked_bytes = 268435456
+min_free_bytes = 536870912
+```
+
+Before the first setup command for the pack, Karibako checks usable free space on the guest filesystem containing the agent's home. It requires at least the larger of the unpacked estimate and the minimum free byte count. A refusal reports the total required, available, and shortfall in bytes and leaves the sandbox running. Free space in the guest, then run `karibako resume-setup NAME` to check again and continue.
+
 ## Connect a host Bazel cache
 
 Start your HTTP cache on the host. Put this request in the checkout's `karibako.toml`.

@@ -257,6 +257,9 @@ func checkPackTarPadding(src io.Reader) error {
 }
 
 func validateArchivedPack(recipe packRecipe, digests map[string]archivedPackFile) error {
+	if err := recipe.validateDiskBudget(); err != nil {
+		return err
+	}
 	if err := recipe.validateVariants(); err != nil {
 		return err
 	}

@@ -8,34 +8,43 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/junzhengca/karibako/internal/project"
 	"golang.org/x/crypto/ssh"
 )
 
-const setupProgressVersion = 1
+const (
+	setupProgressVersion = 1
+	guardedSetupVersion  = 2
+)
 
 type setupProgress struct {
-	Version    int        `json:"version"`
-	InstanceID string     `json:"instance_id"`
-	Hooks      [][]string `json:"hooks"`
-	Completed  int        `json:"completed"`
-	Uncertain  bool       `json:"uncertain"`
+	Version    int                            `json:"version"`
+	InstanceID string                         `json:"instance_id"`
+	Hooks      [][]string                     `json:"hooks"`
+	Completed  int                            `json:"completed"`
+	Uncertain  bool                           `json:"uncertain"`
+	PackDisk   map[int]project.PackDiskBudget `json:"pack_disk,omitempty"`
 }
 
 // InitSetup records the commands once workspace import and payload transfer finish.
 // The caller holds the sandbox operation lock.
-func (s Store) InitSetup(sp Spec, hooks [][]string) error {
+func (s Store) InitSetup(sp Spec, hooks [][]string, disks map[int]project.PackDiskBudget) error {
 	dir, err := s.Dir(sp.Name)
 	if err != nil {
 		return err
 	}
+	version := setupProgressVersion
+	if len(disks) != 0 {
+		version = guardedSetupVersion
+	}
 	return writeJSON(filepath.Join(dir, "setup.json"), setupProgress{
-		Version: setupProgressVersion, InstanceID: sp.ID, Hooks: hooks,
+		Version: version, InstanceID: sp.ID, Hooks: hooks, PackDisk: disks,
 	})
 }
 
 // ResumeSetup runs recorded hooks in order while the caller holds the operation lock.
 // A known guest exit can be retried, but a possibly still running hook needs a choice.
-func (s Store) ResumeSetup(sp Spec, choice string, before func() error, run func([]string) error) error {
+func (s Store) ResumeSetup(sp Spec, choice string, before func() error, run func([]string) error, free func() (int64, error)) error {
 	dir, err := s.Dir(sp.Name)
 	if err != nil {
 		return err
@@ -49,13 +58,23 @@ func (s Store) ResumeSetup(sp Spec, choice string, before func() error, run func
 	if err != nil {
 		return fmt.Errorf("read setup progress: %w", err)
 	}
-	if progress.Version != setupProgressVersion {
+	if progress.Version != setupProgressVersion && progress.Version != guardedSetupVersion {
 		return fmt.Errorf("unsupported setup progress version %d", progress.Version)
 	}
 	if progress.InstanceID != sp.ID || progress.Completed < 0 || progress.Completed > len(progress.Hooks) ||
 		(progress.Uncertain && progress.Completed == len(progress.Hooks)) {
 		return errors.New("invalid setup progress for this sandbox")
 	}
+	if (progress.Version == guardedSetupVersion) != (len(progress.PackDisk) > 0) {
+		return errors.New("invalid pack disk checks for setup")
+	}
+	for index, budget := range progress.PackDisk {
+		if index < 0 || index >= len(progress.Hooks) || budget.Pack == "" ||
+			budget.UnpackedBytes < 0 || budget.MinFreeBytes < 0 || budget.RequiredBytes() == 0 {
+			return errors.New("invalid pack disk check for setup command")
+		}
+	}
+
 	if progress.Uncertain {
 		switch choice {
 		case "retry":
@@ -77,6 +96,19 @@ func (s Store) ResumeSetup(sp Spec, choice string, before func() error, run func
 		}
 	}
 	for progress.Completed < len(progress.Hooks) {
+		if budget, ok := progress.PackDisk[progress.Completed]; ok {
+			if free == nil {
+				return errors.New("pack setup requires a guest disk check")
+			}
+			available, err := free()
+			if err != nil {
+				return fmt.Errorf("check free guest disk space for pack %s: %w", budget.Pack, err)
+			}
+			if required := budget.RequiredBytes(); available < required {
+				return fmt.Errorf("pack %s needs %d bytes free before setup (%d unpacked bytes, %d minimum free bytes), %d available (%d bytes short)",
+					budget.Pack, required, budget.UnpackedBytes, budget.MinFreeBytes, available, required-available)
+			}
+		}
 		step := progress.Completed + 1
 		progress.Uncertain = true
 		if err := writeJSON(path, progress); err != nil {
