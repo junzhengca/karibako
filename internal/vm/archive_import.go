@@ -61,7 +61,7 @@ func (s Store) ImportArchive(ctx context.Context, path, name string) (Spec, erro
 		return Spec{}, fmt.Errorf("check imported overlay: %w: %s", err, output)
 	}
 	sp.Repo, sp.ConfigPath = "", ""
-	return s.publishRestore(ctx, stage, destination, sp, saved.Backing)
+	return s.publishRestore(ctx, stage, destination, sp, saved.Backing, saved.Packs)
 }
 
 // Reject external data before QEMU opens an untrusted archive payload on the host.

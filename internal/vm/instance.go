@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
 	"golang.org/x/crypto/ssh"
@@ -132,7 +133,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 				return sp, err
 			}
 		}
-		err = seed.CreateLinux(tmp, bridge, config.Guest.Distro, config.Guest.Init, config.Guest.Bootstrap, config.Guest.ServiceSetup, packages, bindings)
+		err = seed.CreateLinux(tmp, bridge, s.Home, config.Guest.Distro, config.Guest.Init, config.Guest.Bootstrap, config.Guest.ServiceSetup, packages, bindings)
 	}
 	if err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)
@@ -147,9 +148,18 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if config.Guest.Init != "openrc" {
 		sp.GuestInit = config.Guest.Init
 	}
+	sp.Forwards = config.Forwards
 	sp.Labels = labels
 	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err
+	}
+	if err := writeRecordedPacks(tmp, config.PackPins()); err != nil {
+		return sp, err
+	}
+	if len(config.PackSelections) > 0 {
+		if err := initPackReceipt(tmp, sp, config.PackSelections); err != nil {
+			return sp, err
+		}
 	}
 	return sp, os.Rename(tmp, dir)
 }
@@ -417,10 +427,14 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 		select {
 		case err := <-exited:
 			detail, readErr := io.ReadAll(io.NewSectionReader(log, logOffset, 4096))
+			startErr := fmt.Errorf("supervisor for %s exited (%v); see %s", sp.Name, err, log.Name())
 			if readErr == nil && len(detail) > 0 {
-				return fmt.Errorf("boot %s: %s", sp.Name, strings.TrimSpace(string(detail)))
+				startErr = fmt.Errorf("boot %s: %s", sp.Name, strings.TrimSpace(string(detail)))
 			}
-			return fmt.Errorf("supervisor for %s exited (%v); see %s", sp.Name, err, log.Name())
+			if missingOverlayBacking(ctx, dir) {
+				startErr = clierr.With(startErr, clierr.MissingBase)
+			}
+			return startErr
 		case <-ctx.Done():
 			return fmt.Errorf("boot %s: %w (%v); see %s", sp.Name, ctx.Err(), last, console)
 		case <-time.After(350 * time.Millisecond):

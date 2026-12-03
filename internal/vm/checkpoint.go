@@ -28,6 +28,7 @@ type checkpointManifest struct {
 	Name      string            `json:"name"`
 	CreatedAt time.Time         `json:"created_at"`
 	Source    Spec              `json:"source"`
+	Packs     []project.PackPin `json:"packs,omitempty"`
 	Backing   checkpointBacking `json:"backing"`
 }
 
@@ -74,6 +75,10 @@ func (s Store) Checkpoint(ctx context.Context, sp Spec, name string) (string, er
 	}
 	defer os.RemoveAll(staging)
 
+	pins, err := readRecordedPacks(dir, sp.Name)
+	if err != nil {
+		return "", err
+	}
 	backing, err := s.recordCheckpointBacking(sp, dir)
 	if err != nil {
 		return "", err
@@ -99,7 +104,7 @@ func (s Store) Checkpoint(ctx context.Context, sp Spec, name string) (string, er
 	}
 	manifest := checkpointManifest{
 		Version: checkpointVersion, Name: name, CreatedAt: time.Now().UTC(),
-		Source: sp, Backing: backing,
+		Source: sp, Packs: pins, Backing: backing,
 	}
 	if err := writeJSON(filepath.Join(staging, "checkpoint.json"), manifest); err != nil {
 		return "", err
