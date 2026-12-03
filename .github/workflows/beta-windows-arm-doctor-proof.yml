@@ -1,0 +1,66 @@
+name: Beta Windows doctor architecture verification
+on:
+  push:
+    branches: [codex/beta-windows-arm-doctor-proof]
+permissions:
+  contents: read
+jobs:
+  doctor:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-11-arm, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - name: Verify the x64 CLI on this native Windows host
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KB_RUNNER: ${{ matrix.runner }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:GOARCH = 'amd64'
+          $env:GOOS = 'windows'
+          $env:CGO_ENABLED = '0'
+          $fixture = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'architecture proof')).FullName
+          $kb = Join-Path $fixture 'karibako.exe'
+          go build -mod=readonly -trimpath -o $kb ./cmd/karibako
+          if ($LASTEXITCODE) { throw 'Candidate build failed.' }
+          $env:KARIBAKO_HOME = Join-Path $fixture 'private state'
+          if ($env:KB_RUNNER -eq 'windows-11-arm') {
+            $report = & $kb doctor --json
+            if ($LASTEXITCODE -ne 125) { throw 'Unsupported architecture was not refused.' }
+            $data = $report | Out-String | ConvertFrom-Json
+            $data | ConvertTo-Json -Depth 10
+            if ($data.whpx -or $data.findings[0].check -ne 'host-architecture') {
+              throw 'Expected the native architecture diagnosis.'
+            }
+            exit 0
+          }
+          gh release download v0.1-alpha -p 'karibako-windows-amd64.zip*' -D $fixture
+          if ($LASTEXITCODE) { throw 'Could not fetch alpha asset.' }
+          $zip = Join-Path $fixture 'karibako-windows-amd64.zip'
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ((Get-Content "$zip.sha256") -ne "$hash  karibako-windows-amd64.zip") { throw 'Invalid alpha checksum.' }
+          $bundle = Join-Path $fixture 'bundle'
+          Expand-Archive -LiteralPath $zip -DestinationPath $bundle
+          $installed = & (Join-Path $bundle 'install.ps1') -InstallRoot (Join-Path $fixture 'temporary install')
+          Copy-Item -LiteralPath $kb -Destination $installed -Force
+          $qemuInstaller = Join-Path $fixture 'qemu.exe'
+          curl.exe -fSL --retry 3 https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe -o $qemuInstaller
+          if ($LASTEXITCODE) { throw 'Could not fetch the pinned QEMU installer.' }
+          $env:KARIBAKO_QEMU_DIR = & (Join-Path $bundle 'install-qemu.ps1') -InstallRoot (Join-Path $fixture 'qemu') -Installer $qemuInstaller
+          & $installed image pull
+          if ($LASTEXITCODE) { throw 'Could not verify the Alpine image.' }
+          $report = & $installed doctor --json --boot-test
+          if ($LASTEXITCODE) { throw 'Native WHPX guest did not boot.' }
+          $data = $report | Out-String | ConvertFrom-Json
+          $data | ConvertTo-Json -Depth 10
+          if (!$data.whpx -or $data.boot_test -ne 'passed') { throw 'Host or guest boot diagnostic did not pass.' }
