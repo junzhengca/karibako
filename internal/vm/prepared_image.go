@@ -108,8 +108,6 @@ func (s Store) PrepareSystemdBase(ctx context.Context, guest project.Guest) (str
 	if err := privateDir(parent); err != nil {
 		return "", err
 	}
-	waitCtx, stopWaiting := context.WithTimeout(ctx, 5*time.Minute)
-	defer stopWaiting()
 	for {
 		lock, err := acquire(dir + ".lock")
 		if err == nil {
@@ -120,8 +118,8 @@ func (s Store) PrepareSystemdBase(ctx context.Context, guest project.Guest) (str
 			return "", err
 		}
 		select {
-		case <-waitCtx.Done():
-			return "", fmt.Errorf("wait for image preparation lock: %w", waitCtx.Err())
+		case <-ctx.Done():
+			return "", fmt.Errorf("wait for image preparation lock: %w", ctx.Err())
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
