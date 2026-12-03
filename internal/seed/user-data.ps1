@@ -107,6 +107,9 @@ Set-StrictAcl $hostKeyDest @('*S-1-5-18:F', '*S-1-5-32-544:F')
 Set-StrictAcl $servicesDest @('*S-1-5-18:F', '*S-1-5-32-544:F')
 Set-StrictAcl $bridgeDest @('*S-1-5-18:F', '*S-1-5-32-544:F', "${agentSid}:RX")
 Set-StrictAcl 'C:\workspace' @('*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${agentSid}:(OI)(CI)F")
+# Git verifies repository ownership even when the agent can write via the ACL.
+& icacls.exe 'C:\workspace' /setowner $agentSid | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Set workspace owner failed (exit $LASTEXITCODE)" }
 Set-StrictAcl 'C:\artifacts' @('*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${agentSid}:(OI)(CI)F")
 
 $sshdConfig = @"

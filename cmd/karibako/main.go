@@ -33,6 +33,7 @@ var version = "dev"
 const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
+  karibako support-bundle NAME OUTPUT.tar.gz [--check]
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako check windows-image --image FILE --image-sha256 HEX [--firmware uefi|bios] [--json]
   karibako upgrade-check [--active-version VERSION]
@@ -49,7 +50,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
-  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK]
+  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
@@ -62,6 +63,8 @@ const usage = `Karibako · local coding sandboxes
   karibako review NAME
   karibako exports NAME [--instance-id ID]
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
+  karibako inspect-checkpoint CHECKPOINT
+  karibako compare-checkpoints LEFT RIGHT
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
@@ -181,6 +184,7 @@ type options struct {
 	lfs                    bool
 	workspacePaths         []string
 	bundle                 string
+	waitForMemory          bool
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -476,7 +480,14 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if o.config.Guest.OS == project.GuestWindows {
 		report("image verification")
 	}
-	if err = bootWithProgress(ctx, s, sp, report); err != nil {
+	if o.waitForMemory {
+		err = s.StartWaitingWithProgress(ctx, sp, func() {
+			fmt.Fprintf(progressOut, "sandbox %s: waiting for host memory\n", name)
+		}, report)
+	} else {
+		err = bootWithProgress(ctx, s, sp, report)
+	}
+	if err != nil {
 		return sp, err
 	}
 	var head string
@@ -645,6 +656,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintln(out, a[3])
 		return nil
+	case "inspect-checkpoint", "compare-checkpoints":
+		return showCheckpoints(s, a, op == "compare-checkpoints", out)
 	case "exports":
 		var instanceID string
 		if len(a) == 3 && a[1] == "--instance-id" && a[2] != "" {
@@ -673,6 +686,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		default:
 			return errors.New("invalid supervisor arguments")
 		}
+	case "support-bundle":
+		return supportBundle(s, a, out)
 	case "doctor":
 		fs := flag.NewFlagSet(op, flag.ContinueOnError)
 		fs.SetOutput(errout)

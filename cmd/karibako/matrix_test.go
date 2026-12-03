@@ -49,3 +49,38 @@ func TestMatrixReportsEveryUnresolvableCell(t *testing.T) {
 		names[cell.Name] = true
 	}
 }
+
+func TestMatrixReportsCellsWaitingForWorkers(t *testing.T) {
+	repo := t.TempDir()
+	t.Setenv("KARIBAKO_HOME", filepath.Join(t.TempDir(), "state"))
+	t.Setenv("KARIBAKO_QEMU_DIR", filepath.Join(t.TempDir(), "no-qemu"))
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "fixture", "--allow-empty"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("prepare Git fixture: %v\n%s", err, output)
+		}
+	}
+	var out, progress bytes.Buffer
+	args := []string{"matrix", "--repo", repo, "--ref", "HEAD", "--workers", "2", "--task", "one", "--task", "two", "--task", "three", "--task", "four"}
+	if err := cli(context.Background(), args, nil, &out, &progress); err == nil {
+		t.Fatal("undefined tasks must produce a nonzero exit")
+	}
+	var manifest struct {
+		Cells []struct{ Task, State string }
+	}
+	if err := json.Unmarshal(out.Bytes(), &manifest); err != nil {
+		t.Fatalf("decode manifest: %v\n%s", err, out.Bytes())
+	}
+	if len(manifest.Cells) != 4 || manifest.Cells[2].Task != "three" || manifest.Cells[2].State != "setup_failed" {
+		t.Fatalf("unexpected manifest %s", out.Bytes())
+	}
+	for _, message := range []string{"HEAD / three: waiting for a worker", "HEAD / four: waiting for a worker"} {
+		if !bytes.Contains(progress.Bytes(), []byte(message)) {
+			t.Errorf("missing queued cell %q in %s", message, progress.Bytes())
+		}
+	}
+}
