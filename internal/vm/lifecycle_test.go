@@ -47,7 +47,7 @@ func TestIntelHVFBootPanicClassification(t *testing.T) {
 	}
 }
 
-func TestIntelHVFTimerRecoveryOnlyChangesTimerOrAcceleration(t *testing.T) {
+func TestIntelHVFTimerRecoveryOnlyChangesTimingAndAcceleration(t *testing.T) {
 	sp := Spec{Name: "box", CPUs: 2, MemoryMiB: 1024}
 	normal := machineArgs(sp, "127.0.0.1:32123", "", "", bootDefault)
 	withoutHPET := slices.Clone(normal)
@@ -58,8 +58,9 @@ func TestIntelHVFTimerRecoveryOnlyChangesTimerOrAcceleration(t *testing.T) {
 			t.Fatalf("ordinary Intel HVF machine is %q, want q35", normal[machine])
 		}
 		withoutHPET[machine] = "q35,hpet=off"
-		software[slices.Index(normal, "-accel")+1] = "tcg"
+		software[slices.Index(normal, "-accel")+1] = "tcg,thread=single"
 		software[slices.Index(normal, "-cpu")+1] = "max"
+		software = append(software, "-icount", "shift=3")
 	}
 	for _, tc := range []struct {
 		mode bootMode
