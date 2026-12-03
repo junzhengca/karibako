@@ -254,9 +254,16 @@ setup = [["sh", "setup.sh"]]
 }
 
 func TestFixedEndpointUsesRequestedMethodSubset(t *testing.T) {
-	repo, home := t.TempDir(), t.TempDir()
+	repo, home := filepath.Join(t.TempDir(), "checkout-bazel-http-8080"), t.TempDir()
+	if err := os.Mkdir(repo, 0700); err != nil {
+		t.Fatal(err)
+	}
 	request := strings.NewReplacer("bazel-http", "http", `"GET", "HEAD"`, `"POST"`).Replace(cacheRequest)
-	allowed := strings.NewReplacer("bazel-http", "http", `"GET", "HEAD"`, `"GET", "POST"`, "8080", "8080/submit").Replace(hostGrantTOML(repo))
+	allowed := strings.NewReplacer(
+		`kind = "bazel-http"`, `kind = "http"`,
+		`methods = ["GET", "HEAD"]`, `methods = ["GET", "POST"]`,
+		`endpoint = "http://127.0.0.1:8080"`, `endpoint = "http://127.0.0.1:8080/submit"`,
+	).Replace(hostGrantTOML(repo))
 	file(t, repo, "karibako.toml", request)
 	file(t, home, "config.toml", allowed)
 	cfg, err := Load(repo, home)
