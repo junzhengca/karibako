@@ -334,7 +334,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 		defer mux.Close()
 		waitBridgeReady(mux, ready)
 		if len(sp.Services) != 0 {
-			go serveServices(mux, &bindings, dir)
+			go serveServices(mux, &bindings, dir, sp)
 		}
 		for {
 			local, err := proxy.Accept()

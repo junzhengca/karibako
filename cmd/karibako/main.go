@@ -61,6 +61,7 @@ const usage = `Karibako · local coding sandboxes
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
   karibako service revoke INSTANCE_ID BINDING
+  karibako service usage [NAME]
   karibako shell NAME
   karibako forward NAME --project LABEL
   karibako forward NAME --list
