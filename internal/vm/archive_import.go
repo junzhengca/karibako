@@ -15,6 +15,11 @@ import (
 
 // ImportArchive verifies and rekeys a stopped sandbox in this store before publishing it.
 func (s Store) ImportArchive(ctx context.Context, path, name string) (Spec, error) {
+	images, err := s.LockImages(ctx)
+	if err != nil {
+		return Spec{}, err
+	}
+	defer images.Close()
 	destination, lock, err := s.restoreDestination(name)
 	if err != nil {
 		return Spec{}, err

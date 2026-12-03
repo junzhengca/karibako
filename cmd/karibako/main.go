@@ -40,6 +40,7 @@ const usage = `Karibako · local coding sandboxes
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako image refs SHA256
+  karibako image reclaim preview | image reclaim apply SELECTION.json
   karibako init [--dir DIRECTORY] [--guest linux|windows] --task TASK -- COMMAND [ARG...]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako pack receipt NAME
@@ -478,6 +479,11 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
 		return sp, errors.New(strings.Join(problems, "; "))
 	}
+	imageLock, err := s.LockImages(ctx)
+	if err != nil {
+		return sp, err
+	}
+	defer imageLock.Close()
 	var base string
 	if o.config.Guest.OS != project.GuestWindows {
 		// A checkout cannot cause host requests to an arbitrary custom URL on create.
@@ -506,6 +512,7 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	}
 	defer lock.Close()
 	sp, err = s.Prepare(name, base, filepath.Join(filepath.Dir(exe), bridgeName), o.repo, o.configPath, o.config, o.labels)
+	imageLock.Close()
 	if err != nil {
 		return sp, err
 	}
@@ -829,6 +836,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "recreate":
 		return recreate(ctx, s, a, out, errout)
 	case "image":
+		if len(a) > 0 && a[0] == "reclaim" {
+			return imageReclaim(ctx, s, a[1:], out)
+		}
 		if len(a) > 0 && a[0] == "refs" {
 			if len(a) != 2 {
 				return errors.New("usage: image refs SHA256")
@@ -849,6 +859,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if len(o.labels) > 0 {
 			return errors.New("--label is only supported for sandbox creation and planning")
 		}
+		imageLock, err := s.LockImages(ctx)
+		if err != nil {
+			return err
+		}
+		defer imageLock.Close()
 		if a[0] == "prepare" {
 			path, err := s.PrepareSystemdBase(ctx, o.config.Guest)
 			if err == nil {
