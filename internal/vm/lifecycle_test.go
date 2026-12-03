@@ -99,7 +99,7 @@ func TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC(t *testing.T) {
 }
 func TestControlRequiresSecretBeforeShutdown(t *testing.T) {
 	calls := 0
-	h := controlHandler("secret", "instance-id", func(bool) { calls++ }, nil)
+	h := controlHandler("secret", "instance-id", func(bool) { calls++ }, nil, nil)
 	for _, token := range []string{"", "wrong", "secret"} {
 		req := httptest.NewRequest(http.MethodPost, "/stop", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -203,7 +203,7 @@ func TestWaitBridgeReadyBlocksUntilGuestMuxStarts(t *testing.T) {
 
 func TestBridgeStatusRequiresSecretAndReadiness(t *testing.T) {
 	ready := make(chan struct{})
-	h := controlHandler("secret", "instance-id", func(bool) {}, ready)
+	h := controlHandler("secret", "instance-id", func(bool) {}, ready, nil)
 	check := func(token string, want int) {
 		req := httptest.NewRequest(http.MethodGet, "/bridge", nil)
 		req.Header.Set("Authorization", "Bearer "+token)

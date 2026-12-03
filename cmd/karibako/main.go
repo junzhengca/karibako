@@ -40,6 +40,7 @@ const usage = `Karibako · local coding sandboxes
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME TASK [ARG...]
   karibako forward NAME HOST_PORT GUEST_PORT
+  karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
   karibako export NAME [--commits] [--artifacts]
   karibako verify-export NAME GENERATION
@@ -535,6 +536,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintln(out, sp.Name)
 		return nil
+	case "service":
+		if len(a) != 3 || a[0] != "revoke" {
+			return errors.New("usage: service revoke INSTANCE_ID BINDING")
+		}
+		return s.RevokeService(a[1], a[2])
 	case "list", "ls":
 		if len(a) > 1 || (len(a) == 1 && a[0] != "--json") {
 			return errors.New("usage: list [--json]")

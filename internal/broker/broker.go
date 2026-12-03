@@ -163,6 +163,14 @@ func setStreamDeadline(ctx context.Context, conn io.ReadWriteCloser) error {
 
 // Serve owns conn. The guest selects a granted service by name.
 func Serve(conn io.ReadWriteCloser, grants map[string]Grant) error {
+	return ServeWithLookup(conn, func(name string) (Grant, bool) {
+		grant, ok := grants[name]
+		return grant, ok
+	})
+}
+
+// ServeWithLookup consults the current instance bindings at request admission.
+func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool)) error {
 	defer conn.Close()
 	preamble, endPreamble := context.WithTimeout(context.Background(), 3*time.Second)
 	defer endPreamble()
@@ -175,7 +183,7 @@ func Serve(conn io.ReadWriteCloser, grants map[string]Grant) error {
 		return reject(conn, 400, errors.New("invalid service preamble"))
 	}
 	id := string(line[:len(line)-1])
-	g, ok := grants[id]
+	g, ok := lookup(id)
 	if !ok || g.Name != id {
 		return reject(conn, 403, errors.New("service is not granted"))
 	}
@@ -235,6 +243,10 @@ func Serve(conn io.ReadWriteCloser, grants map[string]Grant) error {
 	}
 	if req.Method == "POST" {
 		up.Header.Set("Content-Type", "application/octet-stream")
+	}
+	// HTTP headers and body may have arrived after the grant was withdrawn.
+	if _, ok := lookup(id); !ok {
+		return reject(conn, 403, errors.New("service is not granted"))
 	}
 	resp, err := transport.RoundTrip(up)
 	if err != nil {
