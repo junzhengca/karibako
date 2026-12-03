@@ -182,6 +182,9 @@ Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 
 
 Use `karibako recreate NEW_NAME INSTANCE_ID --offline` to import a retained sandbox's original Git commit into a fresh VM. Get the ID from `karibako inspect NAME`. Karibako uses the original checkout and current project settings, and checks that the recorded commit still exists locally before creating a disk.
 
+
+For an editor that uses OpenSSH, save the output of `karibako ssh-config NAME` to an SSH config file and select its `Host` alias in your editor. Open `/workspace` for a Linux guest or `C:\workspace` for a Windows guest. The profile points to the existing sandbox-specific identity and pins the guest host key. Generate a fresh profile when you replace a sandbox, even if you reuse the name.
+
 ### 2. Export and review before merging
 
 ```sh
@@ -214,7 +217,11 @@ To bring the exported branch into your host checkout, fetch it from the staging 
 
 Run `karibako review-worktree NAME GENERATION DEST` to open a verified commit export in a separate detached worktree. Use an empty directory or a new path. Remove it with `karibako review-worktree remove DEST` after saving or discarding any review edits.
 
+Run `karibako review-packet create NAME GENERATION review.zip --artifact path/to/output` to package a saved commit delta and selected artifacts. Repeat `--artifact` to include more files. The ZIP contains a binary-capable patch, the original export receipt, and a SHA-256 manifest. A teammate can run `karibako review-packet verify review.zip` offline with an empty data home.
+
 The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
+
+Karibako supports SHA-1 and SHA-256 Git repositories. For a SHA-256 repository, use the `staging-sha256.git` directory under your Karibako data home when fetching a commit export. The fetch destination must use the same Git object format.
 
 For scripts, `karibako export NAME --json` returns the immutable generation ID and directory published by that invocation, plus its pinned commit ref when commits were exported. Later exports leave the earlier directory and commit ref available.
 
@@ -223,6 +230,10 @@ To verify a saved generation after destroying its sandbox, run `karibako verify-
 Run `karibako fetch-artifact NAME GENERATION RELATIVE_PATH DESTINATION` to retrieve one verified file. Add `--overwrite` to replace an existing destination.
 
 Use `karibako export-files NAME GENERATION` to list verified artifact paths, sizes, and SHA-256 digests.
+
+Summarize selected exported JUnit reports with `karibako junit NAME GENERATION report.xml OTHER_NAME OTHER_GENERATION junit.xml`. It counts passes, skips, and failures per saved generation and records the original receipt and report path for each failed case. Each report must be verified and at most 8 MiB.
+
+Compare repeated outcomes with `karibako compare-junit TASK NAME GENERATION report.xml TASK OTHER_NAME OTHER_GENERATION report.xml`. Select exports that include commits and artifacts so each result can be grouped by the pinned input commit, task, class, and test name. The counts show how many runs recorded each outcome and identify every source receipt.
 
 Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION` to compare verified artifact inventories. The JSON output lists only added, removed, or changed files.
 
@@ -328,6 +339,10 @@ LOCALE_LABEL = "雪 and spaces"
 Values are applied to that task's guest process and its children. They do not expand shell expressions or host variables, and other tasks keep their own guest environment. Keep secrets out of this table because plans and saved tasks include its literal values.
 
 Add `timeout = "30s"` to the task table alongside `argv`. Karibako measures elapsed time in the guest. If the deadline expires, it terminates the task and its process group, reports the timeout on stderr, and returns exit code 124. A program that exits with code 124 on its own keeps its ordinary result without a timeout report.
+
+Use `karibako task NAME --receipt FILE TASK` to record a foreground task's elapsed time and the sandbox resources. The timing includes task prerequisites and excludes sandbox boot and any loopback wait.
+
+Run `karibako compare-timings --before old-1.json --before old-2.json --after new-1.json` to compare sets of successful named-task runs. The report shows sample counts, median elapsed time, and the difference when the recorded host and guest settings and task profiles match. A mismatch identifies the receipt and suppresses the timing comparison.
 
 Use `needs` to run named prerequisites first:
 

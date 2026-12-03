@@ -154,4 +154,10 @@ else
 fi
 
 [ "$(cat "$KARIBAKO_HOME/existing")" = retained ]
+history=/usr/local/lib/karibako/install-history
+grep -Fqx "$tmp/custom state" "$history"/attempt.*/data-home
+grep -Fqx "verification=passed" "$history"/attempt.*/status
+grep -Fqx "verification=failed" "$history"/attempt.*/status
+grep -Fqx "activation=activated" "$history"/attempt.*/status
+grep -Fqx "activation=failed" "$history"/attempt.*/status
 echo 'Linux setup install, upgrade, recovery and rejection checks passed'

@@ -7,15 +7,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 // ExportGeneration describes the content recorded in a saved export receipt.
 type ExportGeneration struct {
-	ID         string `json:"id"`
-	InstanceID string `json:"instance_id"`
-	Head       string `json:"head,omitempty"`
-	Commits    bool   `json:"commits"`
-	Artifacts  bool   `json:"artifacts"`
+	ID           string           `json:"id"`
+	InstanceID   string           `json:"instance_id"`
+	Head         string           `json:"head,omitempty"`
+	Commits      bool             `json:"commits"`
+	Artifacts    bool             `json:"artifacts"`
+	ObjectFormat gitformat.Format `json:"object_format,omitempty"`
 }
 
 func existingExportParent(stateDir, name string) (string, error) {
@@ -79,7 +82,7 @@ func ListExportsForInstance(stateDir, name, instanceID string) ([]ExportGenerati
 			origin = "unattributed"
 		}
 		rows = append(rows, ExportGeneration{
-			ID: id, InstanceID: origin, Head: saved.Head, Commits: saved.Head != "", Artifacts: saved.Artifacts != "",
+			ID: id, InstanceID: origin, Head: saved.Head, Commits: saved.Head != "", Artifacts: saved.Artifacts != "", ObjectFormat: saved.ObjectFormat,
 		})
 	}
 	return rows, nil
