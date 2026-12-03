@@ -253,6 +253,10 @@ Save the preview JSON to a file, review the selection, and run `karibako cleanup
 
 Run `karibako restore CHECKPOINT NEW_NAME` to turn a checkpoint into a separate stopped sandbox. The new sandbox has a fresh instance ID and SSH keys. It has no inherited service grants. Linux restore uses a cached Alpine helper and supports ext4 root filesystems. Windows restore uses the guest’s existing CIDATA provisioning runner in an isolated boot before publishing the new sandbox.
 
+Run `karibako compact NAME` on a stopped sandbox to reduce host disk use. On Linux ext4 guests it discards unused filesystem blocks in a private copy before conversion. Karibako checks the replacement and reports host bytes before and after compaction.
+
+Run `karibako grow NAME SIZE_GIB` to increase a stopped Linux sandbox’s root disk. The root filesystem must be ext4. For a partitioned root disk, the guest must include `growpart`. The size is the new total in GiB. Karibako verifies the resized disk before replacing the original.
+
 ### Set a shared VM memory budget
 
 Add an optional limit to `KARIBAKO_HOME/limits.toml` on the host:
