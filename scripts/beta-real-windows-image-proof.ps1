@@ -14,8 +14,8 @@ $work = Join-Path $env:RUNNER_TEMP 'kb-real-windows'
 $null = New-Item -ItemType Directory -Path $work
 Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free,Root
 $installer = Join-Path $work 'qemu-pinned.exe'
-# Pin is verified by the repo installer below, independently of the expired publisher TLS certificate.
-Run-Command curl.exe @('--insecure', '--fail', '--location', '--retry', '2', '--silent', '--show-error', '--output', $installer, 'https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe')
+# Supply the verified immutable archive over HTTPS to the standard checksum checker.
+Run-Command curl.exe @('--proto', '=https', '--proto-redir', '=https', '--fail', '--location', '--retry', '2', '--silent', '--show-error', '--output', $installer, 'https://web.archive.org/web/20261130024255id_/https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe')
 $env:KARIBAKO_QEMU_DIR = & .\scripts\install-qemu.ps1 -InstallRoot (Join-Path $work 'qemu') -Installer $installer
 Remove-Item $installer
 $qemu = Join-Path $env:KARIBAKO_QEMU_DIR 'qemu-system-x86_64.exe'
