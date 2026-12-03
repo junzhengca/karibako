@@ -125,18 +125,34 @@ func Import(run Remote, repo, ref string) (string, error) {
 }
 
 func ImportFor(run Remote, repo, ref, guestOS string) (string, error) {
-	return importFor(run, repo, ref, guestOS, false)
+	return importFor(run, repo, ref, guestOS, importRef, nil)
 }
 
 // ImportTrackedFor imports HEAD with the current contents of tracked paths.
-func ImportTrackedFor(run Remote, repo, guestOS string) (string, error) {
+func ImportTrackedFor(run Remote, repo, guestOS string, approved ApprovedFiles) (string, error) {
 	if repo == "" {
 		return "", errors.New("tracked working tree import requires a Git repository")
 	}
-	return importFor(run, repo, "HEAD", guestOS, true)
+	return importFor(run, repo, "HEAD", guestOS, importWorktree, approved)
 }
 
-func importFor(run Remote, repo, ref, guestOS string, trackedWorktree bool) (string, error) {
+// ImportIndexFor imports only the staged contents of a Git checkout.
+func ImportIndexFor(run Remote, repo, guestOS string) (string, error) {
+	if repo == "" {
+		return "", errors.New("index import requires a Git checkout")
+	}
+	return importFor(run, repo, "HEAD", guestOS, importIndex, nil)
+}
+
+type importMode uint8
+
+const (
+	importRef importMode = iota
+	importWorktree
+	importIndex
+)
+
+func importFor(run Remote, repo, ref, guestOS string, mode importMode, approved ApprovedFiles) (string, error) {
 	if repo == "" {
 		if ref != "" && ref != "HEAD" {
 			return "", errors.New("ref requires a source repository")
@@ -152,7 +168,13 @@ func importFor(run Remote, repo, ref, guestOS string, trackedWorktree bool) (str
 		}
 		return headFor(run, guestOS)
 	}
-	h, err := resolveImportCommit(repo, ref)
+	var h string
+	var err error
+	if mode == importIndex {
+		h, err = resolveIndexParent(repo)
+	} else {
+		h, err = resolveImportCommit(repo, ref)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -164,11 +186,14 @@ func importFor(run Remote, repo, ref, guestOS string, trackedWorktree bool) (str
 	if err := prepareImportObjects(repo, tmp); err != nil {
 		return "", err
 	}
-	if trackedWorktree {
-		h, err = trackedImportCommit(repo, tmp, h)
-		if err != nil {
-			return "", err
-		}
+	switch mode {
+	case importWorktree:
+		h, err = trackedImportCommit(repo, tmp, h, approved)
+	case importIndex:
+		h, err = indexImportCommit(repo, tmp, h)
+	}
+	if err != nil {
+		return "", err
 	}
 	pack, err := os.CreateTemp(tmp, "pack-")
 	if err != nil {
@@ -202,12 +227,8 @@ func resolveImportCommit(repo, ref string) (string, error) {
 	if ref == "" {
 		ref = "HEAD"
 	}
-	prefix, err := hostQuery(repo, "rev-parse", "--show-prefix")
-	if err != nil {
+	if err := validateImportRoot(repo); err != nil {
 		return "", err
-	}
-	if prefix != "" {
-		return "", errors.New("import requires the root of the requested Git repository")
 	}
 	h, err := hostQuery(repo, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil {
@@ -217,6 +238,17 @@ func resolveImportCommit(repo, ref string) (string, error) {
 		return "", errors.New("only SHA-1 Git repositories are supported")
 	}
 	return h, nil
+}
+
+func validateImportRoot(repo string) error {
+	prefix, err := hostQuery(repo, "rev-parse", "--show-prefix")
+	if err != nil {
+		return err
+	}
+	if prefix != "" {
+		return errors.New("import requires the root of the requested Git repository")
+	}
+	return nil
 }
 
 // Use a fresh repository to keep source config, hooks and filters out of packing.

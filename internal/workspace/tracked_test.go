@@ -42,7 +42,7 @@ func TestImportTrackedWorkingTree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	head, err := ImportTrackedFor(run, src, GuestLinux)
+	head, err := ImportTrackedFor(run, src, GuestLinux, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

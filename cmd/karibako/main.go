@@ -37,9 +37,9 @@ const usage = `Karibako · local coding sandboxes
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
-  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree] [--guest linux|windows] [--image FILE --image-sha256 HEX]
-  karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
-  karibako run [--repo PATH] [--config PATH] [--tracked-worktree] [--offline] -- COMMAND [ARG...]
+  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
@@ -51,10 +51,14 @@ const usage = `Karibako · local coding sandboxes
   karibako shell NAME
   karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
+  karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
   karibako export NAME --patch
+  karibako export-files NAME GENERATION
+  karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
   karibako review NAME
   karibako exports NAME
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
+  karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
@@ -66,6 +70,7 @@ Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
 Repeat --exclude PATH with --snapshot to omit literal paths from preview and import.
 Repeat --submodule PATH with --repo to materialize locally available pinned submodules.
+Repeat --include PATH with --tracked-worktree to approve particular untracked files.
 Export copies both commits and artifacts by default. Each flag selects its own output.
 Run retains the VM for export and recovery. Use destroy to remove it. Use --receipt FILE to save a JSON receipt.
 `
@@ -103,12 +108,15 @@ func boot(ctx context.Context, s vm.Store, sp vm.Spec) error {
 	return bootWithProgress(ctx, s, sp, nil)
 }
 
-func bootWithProgress(ctx context.Context, s vm.Store, sp vm.Spec, report func(string)) error {
-	timeout := 150 * time.Second
+func bootTimeout(sp vm.Spec) time.Duration {
 	if sp.IsWindowsGuest() || sp.GuestInit != "" {
-		timeout = 300 * time.Second
+		return 300 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	return 150 * time.Second
+}
+
+func bootWithProgress(ctx context.Context, s vm.Store, sp vm.Spec, report func(string)) error {
+	ctx, cancel := context.WithTimeout(ctx, bootTimeout(sp))
 	defer cancel()
 	return s.StartWithProgress(ctx, sp, report)
 }
@@ -149,13 +157,14 @@ func afterDash(a []string) ([]string, []string) {
 type options struct {
 	labels map[string]string
 
-	repo, ref          string
-	configPath         string
-	offline, snapshot  bool
-	snapshotExclusions []workspace.SnapshotExclusion
-	config             project.Config
-	trackedWorktree    bool
-	submodulePaths     []string
+	repo, ref              string
+	configPath             string
+	offline, snapshot      bool
+	snapshotExclusions     []workspace.SnapshotExclusion
+	config                 project.Config
+	trackedWorktree, index bool
+	submodulePaths         []string
+	approvedPaths          []string
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -192,6 +201,14 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 		o.submodulePaths = append(o.submodulePaths, path)
 		return nil
 	})
+	fs.BoolVar(&o.index, "index", false, "import staged contents from the Git index")
+	fs.Func("include", "approve an untracked checkout-relative file; repeat for each file", func(path string) error {
+		if err := workspace.ValidateApprovedPath(path); err != nil {
+			return err
+		}
+		o.approvedPaths = append(o.approvedPaths, path)
+		return nil
+	})
 	memory := fs.Int("memory", 1024, "guest RAM in MiB")
 	cpus := fs.Int("cpus", 2, "guest cores")
 	disk := fs.Int("disk", 12, "guest disk GiB")
@@ -225,6 +242,12 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	}
 	if len(o.submodulePaths) > 0 && (o.repo == "" || o.snapshot || o.trackedWorktree) {
 		return o, errors.New("--submodule requires a committed --repo import without --snapshot or --tracked-worktree")
+	}
+	if o.index && (o.repo == "" || o.ref != "HEAD" || o.snapshot || o.trackedWorktree || len(o.submodulePaths) > 0) {
+		return o, errors.New("--index needs --repo and cannot be combined with --snapshot, --tracked-worktree, --submodule, or a non-HEAD ref")
+	}
+	if len(o.approvedPaths) > 0 && !o.trackedWorktree {
+		return o, errors.New("--include requires --tracked-worktree")
 	}
 	if o.repo != "" {
 		abs, err := filepath.Abs(o.repo)
@@ -340,6 +363,11 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		defer submodules.Close()
 		report("submodule verification")
 	}
+	approved, err := workspace.OpenApprovedFiles(o.repo, o.approvedPaths)
+	if err != nil {
+		return sp, err
+	}
+	defer approved.Close()
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
 		return sp, errors.New(strings.Join(problems, "; "))
 	}
@@ -387,7 +415,9 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	} else if o.snapshot {
 		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS, o.snapshotExclusions...)
 	} else if o.trackedWorktree {
-		head, err = workspace.ImportTrackedFor(remote(ctx, s, sp), o.repo, guestOS)
+		head, err = workspace.ImportTrackedFor(remote(ctx, s, sp), o.repo, guestOS, approved)
+	} else if o.index {
+		head, err = workspace.ImportIndexFor(remote(ctx, s, sp), o.repo, guestOS)
 	} else {
 		head, err = workspace.ImportFor(remote(ctx, s, sp), o.repo, o.ref, guestOS)
 	}
@@ -502,6 +532,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintf(out, "%s %s %s\n", *state, a[0], *id)
 		return nil
+	case "compare-artifacts":
+		if len(a) != 4 {
+			return errors.New("usage: compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION")
+		}
+		changes, err := workspace.CompareExportArtifacts(s.Home, a[0], a[1], a[2], a[3])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, changes)
 	case "review":
 		if len(a) != 1 {
 			return errors.New("usage: review NAME")
@@ -509,6 +548,25 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		// Older exports have no saved baseline. Use the original instance if present.
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
+	case "export-files":
+		if len(a) != 2 {
+			return errors.New("usage: export-files NAME GENERATION")
+		}
+		files, err := workspace.ExportArtifacts(s.Home, a[0], a[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, files)
+	case "fetch-artifact":
+		overwrite := len(a) == 5 && a[4] == "--overwrite"
+		if len(a) != 4 && !overwrite {
+			return errors.New("usage: fetch-artifact NAME GENERATION PATH DEST [--overwrite]")
+		}
+		if err := workspace.FetchArtifact(s.Home, a[0], a[1], a[2], a[3], overwrite); err != nil {
+			return fmt.Errorf("fetch artifact %q: %w", a[2], err)
+		}
+		fmt.Fprintln(out, a[3])
+		return nil
 	case "exports":
 		if len(a) != 1 {
 			return errors.New("usage: exports NAME")
@@ -519,10 +577,14 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		return jsonOut(out, rows)
 	case "_supervise":
-		if len(a) != 1 {
-			return errors.New("missing sandbox name")
+		switch len(a) {
+		case 1:
+			return s.Supervise(a[0])
+		case 2:
+			return s.SuperviseWithMemoryTicket(a[0], a[1])
+		default:
+			return errors.New("invalid supervisor arguments")
 		}
-		return s.Supervise(a[0])
 	case "doctor":
 		fs := flag.NewFlagSet(op, flag.ContinueOnError)
 		fs.SetOutput(errout)
@@ -653,6 +715,17 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			if len(o.submodulePaths) > 0 {
 				plan["submodules"] = o.submodulePaths
+			}
+			if o.index {
+				plan["index"] = true
+			}
+			if len(o.approvedPaths) > 0 {
+				approved, err := workspace.OpenApprovedFiles(o.repo, o.approvedPaths)
+				if err != nil {
+					return err
+				}
+				approved.Close()
+				plan["included_untracked_paths"] = o.approvedPaths
 			}
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image
@@ -872,12 +945,29 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintf(errout, "sandbox %s: setup complete\n", sp.Name)
 		return nil
 	case "start":
-		if len(a) == 2 && a[0] == "--image-sha256" && a[1] != "" {
-			if err := s.PinLegacyWindowsBase(sp, a[1]); err != nil {
+		fs := flag.NewFlagSet("start", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		wait := fs.Bool("wait", false, "wait for a host memory reservation")
+		var baseHash string
+		fs.Func("image-sha256", "trusted SHA-256 of the original Windows base", func(value string) error {
+			if value == "" {
+				return errors.New("missing original SHA-256")
+			}
+			baseHash = value
+			return nil
+		})
+		if err := fs.Parse(a); err != nil || fs.NArg() != 0 {
+			return errors.New("usage: start NAME [--wait] [--image-sha256 ORIGINAL_SHA256]")
+		}
+		if baseHash != "" {
+			if err := s.PinLegacyWindowsBase(sp, baseHash); err != nil {
 				return err
 			}
-		} else if len(a) != 0 {
-			return errors.New("usage: start NAME [--image-sha256 ORIGINAL_SHA256]")
+		}
+		if *wait {
+			return s.StartWaiting(ctx, sp, bootTimeout(sp), func() {
+				fmt.Fprintf(errout, "Waiting for memory to start sandbox %s\n", sp.Name)
+			})
 		}
 		return boot(ctx, s, sp)
 	case "stop":

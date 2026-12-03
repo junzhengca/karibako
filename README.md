@@ -161,7 +161,8 @@ For automation, `karibako run --receipt result.json -- COMMAND` writes the sandb
 - Commands run inside the VM as the unprivileged `agent` user in `/workspace`.
 - **Input modes:**
   - `--repo . --ref HEAD` (default): imports the selected Git commit and its history.
-  - `--repo PATH --tracked-worktree`: starts from HEAD and imports the current versions of tracked files, including staged additions and tracked deletions. Untracked and ignored files stay on the host. Karibako commits the imported edits on top of HEAD inside the guest.
+  - `--repo PATH --index`: imports staged contents from the Git index. Later working-tree edits stay on the host.
+  - `--repo PATH --tracked-worktree`: starts from HEAD and imports the current versions of tracked files, including staged additions and tracked deletions. Untracked and ignored files stay on the host. Karibako commits the imported edits on top of HEAD inside the guest. To approve specific untracked files, repeat `--include PATH` with `--tracked-worktree`. For example, `--include fixtures/case.json` includes that fixture while leaving other untracked files on the host.
   - `--repo PATH --snapshot`: copies a directory including uncommitted, untracked, and ignored files (skipping `.git`), so pick the directory deliberately. Repeat `--exclude PATH` to omit literal, case-sensitive paths relative to the snapshot root, for example `--exclude build/ --exclude .env`. A trailing slash selects a directory and its contents. Pass the same flags to `karibako plan` to preview the selection.
   - Omit `--repo` for a clean, empty `/workspace`.
 - For a committed checkout import, repeat `--submodule PATH` to populate selected submodules from their local checkouts at the revisions pinned by the selected superproject commit. Karibako checks that each revision is available before boot and does not fetch submodules.
@@ -205,6 +206,12 @@ For scripts, `karibako export NAME --json` returns the immutable generation ID a
 
 To verify a saved generation after destroying its sandbox, run `karibako verify-export NAME GENERATION`. Use the receipt SHA-256 from the generation directory under `exports/NAME/`. The command checks the receipt, any saved artifacts, and any Git objects and refs that the export pins.
 
+Run `karibako fetch-artifact NAME GENERATION RELATIVE_PATH DESTINATION` to retrieve one verified file. Add `--overwrite` to replace an existing destination.
+
+Use `karibako export-files NAME GENERATION` to list verified artifact paths, sizes, and SHA-256 digests.
+
+Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION` to compare verified artifact inventories. The JSON output lists only added, removed, or changed files.
+
 To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
 
 Run `karibako exports NAME` to list saved receipt IDs and see which generations contain commits or artifacts. The catalog is available after the sandbox is destroyed.
@@ -231,6 +238,8 @@ memory_budget_mib = 8192
 ```
 
 The limit caps the sum of configured VM RAM for starting and running sandboxes that share this data home. Leave the file absent or use `0` for unlimited starts. Karibako reports the available memory and shortfall when a new start would exceed the limit. Stop an existing sandbox to free its reservation. Leave room outside this budget for the host, QEMU overhead, and any granted host services.
+
+Run `karibako start NAME --wait` to queue for memory. When capacity becomes available, the earliest request that fits starts. Press Ctrl+C to leave the queue. A sandbox configured to use more than the entire budget is rejected immediately. A queued CLI holds a temporary filesystem lock, which the OS releases when that CLI exits.
 
 ## Project configuration, packs, and host services
 
