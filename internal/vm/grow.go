@@ -42,6 +42,11 @@ func (s Store) Grow(ctx context.Context, sp Spec, target int) (GrowResult, error
 		return result, err
 	}
 	defer running.Close()
+	imagelock, err := s.LockImages(ctx)
+	if err != nil {
+		return result, err
+	}
+	defer imagelock.Close()
 	disk := filepath.Join(dir, "disk.qcow2")
 	stage := filepath.Join(dir, ".grow")
 	backup := filepath.Join(stage, "original.qcow2")
