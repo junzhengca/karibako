@@ -183,14 +183,18 @@ type options struct {
 }
 
 func parseOptions(args []string, home string) (options, error) {
-	return parseSandboxOptions(args, home, nil, nil, nil, nil)
+	return parseSandboxOptions(args, home, nil, nil, nil)
 }
 
 func parseOptionsWithPackReport(args []string, home string, report func(error)) (options, error) {
-	return parseSandboxOptions(args, home, report, nil, nil, nil)
+	return parseSandboxOptions(args, home, report, nil, nil)
 }
 
-func parseSandboxOptions(args []string, home string, report func(error), receiptPath, policyPath *string, matrix *matrixOptions) (options, error) {
+func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions) (options, error) {
+	return parseSandboxOptionsWithPolicy(args, home, report, receiptPath, matrix, nil)
+}
+
+func parseSandboxOptionsWithPolicy(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions, policyPath *string) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -791,7 +795,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if op == "plan" {
 			policyPath = new(string)
 		}
-		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath, policyPath, nil)
+		o, err := parseSandboxOptionsWithPolicy(a, s.Home, nil, receiptPath, nil, policyPath)
 		if err != nil {
 			return err
 		}
