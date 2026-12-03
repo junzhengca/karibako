@@ -45,7 +45,8 @@ const usage = `Karibako · local coding sandboxes
   karibako verify-export NAME GENERATION
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
-  karibako list | inspect NAME | logs NAME
+  karibako list [--json] [--repo PATH] [--label KEY=VALUE] [--state running|stopped]
+  karibako inspect NAME | logs NAME
 
 Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
@@ -134,6 +135,7 @@ type options struct {
 	configPath        string
 	offline, snapshot bool
 	config            project.Config
+	labels            map[string]string
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -144,6 +146,7 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	fs.Func("label", "save a key=value label", labelFlag(&o.labels))
 	fs.StringVar(&o.repo, "repo", "", "host checkout")
 	fs.StringVar(&o.configPath, "config", "", "project TOML file")
 	fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
@@ -300,7 +303,7 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		return sp, err
 	}
 	defer lock.Close()
-	sp, err = s.Prepare(name, base, filepath.Join(filepath.Dir(exe), bridgeName), o.repo, o.configPath, o.config)
+	sp, err = s.Prepare(name, base, filepath.Join(filepath.Dir(exe), bridgeName), o.repo, o.configPath, o.config, o.labels)
 	if err != nil {
 		return sp, err
 	}
@@ -431,6 +434,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
+		if len(o.labels) > 0 {
+			return errors.New("--label is only supported for sandbox creation and planning")
+		}
 		if o.config.Guest.OS == project.GuestWindows {
 			pin, err := assets.OpenLocalImage(s.Home, o.config.Guest.Image, o.config.Guest.SHA256)
 			if err != nil {
@@ -511,6 +517,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 					plan["base_sha512"] = image.Digest
 				}
 			}
+			if len(o.labels) > 0 {
+				plan["labels"] = o.labels
+			}
 			if o.snapshot {
 				files, err := workspace.SnapshotFiles(o.repo)
 				if err != nil {
@@ -536,36 +545,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintln(out, sp.Name)
 		return nil
 	case "list", "ls":
-		if len(a) > 1 || (len(a) == 1 && a[0] != "--json") {
-			return errors.New("usage: list [--json]")
-		}
-		entries, err := os.ReadDir(filepath.Join(s.Home, "instances"))
-		if err != nil {
-			return err
-		}
-		type row struct {
-			Name     string `json:"name"`
-			Running  bool   `json:"running"`
-			Imported bool   `json:"imported"`
-		}
-		rows := []row{}
-		for _, e := range entries {
-			if !e.IsDir() || !vm.ValidName(e.Name()) {
-				continue
-			}
-			sp, err := s.Read(e.Name())
-			if err != nil {
-				return err
-			}
-			rows = append(rows, row{sp.Name, s.Running(sp), sp.Imported})
-		}
-		if len(a) > 0 {
-			return jsonOut(out, rows)
-		}
-		for _, r := range rows {
-			fmt.Fprintf(out, "%s\trunning=%t\timported=%t\n", r.Name, r.Running, r.Imported)
-		}
-		return nil
+		return listSandboxes(s, a, out, errout)
 	}
 	switch op {
 	case "exec", "task", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy":

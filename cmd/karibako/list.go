@@ -1,0 +1,120 @@
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
+
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"unicode"
+
+	"github.com/junzhengca/karibako/internal/vm"
+)
+
+var labelKey = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,31}$`)
+
+func labelFlag(labels *map[string]string) func(string) error {
+	return func(arg string) error {
+		key, value, ok := strings.Cut(arg, "=")
+		if !ok || !labelKey.MatchString(key) || len(value) == 0 || len(value) > 256 || strings.ContainsFunc(value, unicode.IsControl) {
+			return errors.New("labels require key=value with a lowercase key and a nonempty value of at most 256 bytes")
+		}
+		if _, exists := (*labels)[key]; exists {
+			return fmt.Errorf("label %q specified twice", key)
+		}
+		if *labels == nil {
+			*labels = make(map[string]string)
+		}
+		(*labels)[key] = value
+		return nil
+	}
+}
+
+func listSandboxes(s vm.Store, args []string, out, errout io.Writer) error {
+	fs := flag.NewFlagSet("list", flag.ContinueOnError)
+	fs.SetOutput(errout)
+	asJSON := fs.Bool("json", false, "write JSON")
+	repo := fs.String("repo", "", "filter by checkout")
+	state := fs.String("state", "", "running or stopped")
+	var labels map[string]string
+	fs.Func("label", "match a key=value label (repeatable)", labelFlag(&labels))
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 || (*state != "" && *state != "running" && *state != "stopped") {
+		return errors.New("usage: list [--json] [--repo PATH] [--label KEY=VALUE] [--state running|stopped]")
+	}
+	if *repo != "" {
+		abs, err := filepath.Abs(*repo)
+		if err != nil {
+			return err
+		}
+		resolved, err := filepath.EvalSymlinks(abs)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		*repo = abs
+		if err == nil {
+			*repo = resolved
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(s.Home, "instances"))
+	if err != nil {
+		return err
+	}
+	type row struct {
+		Name     string            `json:"name"`
+		Running  bool              `json:"running"`
+		Imported bool              `json:"imported"`
+		Labels   map[string]string `json:"labels,omitempty"`
+	}
+	rows := []row{}
+	for _, e := range entries {
+		if !e.IsDir() || !vm.ValidName(e.Name()) {
+			continue
+		}
+		sp, err := s.Read(e.Name())
+		if err != nil {
+			return err
+		}
+		if *repo != "" {
+			relative, err := filepath.Rel(*repo, sp.Repo)
+			if sp.Repo == "" || err != nil || relative != "." {
+				continue
+			}
+		}
+		matches := true
+		for k, v := range labels {
+			if sp.Labels[k] != v {
+				matches = false
+				break
+			}
+		}
+		if !matches {
+			continue
+		}
+		running := s.Running(sp)
+		if (*state == "running" && !running) || (*state == "stopped" && running) {
+			continue
+		}
+		rows = append(rows, row{sp.Name, running, sp.Imported, sp.Labels})
+	}
+	if *asJSON {
+		return jsonOut(out, rows)
+	}
+	for _, row := range rows {
+		fmt.Fprintf(out, "%s\trunning=%t\timported=%t", row.Name, row.Running, row.Imported)
+		if len(row.Labels) != 0 {
+			b, _ := json.Marshal(row.Labels)
+			fmt.Fprintf(out, "\tlabels=%s", b)
+		}
+		fmt.Fprintln(out)
+	}
+	return nil
+}

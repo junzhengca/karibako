@@ -192,6 +192,9 @@ To verify a saved generation after destroying its sandbox, run `karibako verify-
 
 ### 3. Pause, resume, or destroy
 
+Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox label. Repeat `--label` to set several. Combine `karibako list --repo PATH --label purpose=test --state running` to match all of the supplied filters.
+
+
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
 - `karibako destroy fix-parser` verifies that all Git commits and `/artifacts` files have been exported before deleting the VM.
 - If destroy reports an older Git stash, run the printed `git tag` command in the sandbox, then run `karibako export fix-parser --commits` again to preserve it on the host.
