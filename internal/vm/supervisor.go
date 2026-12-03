@@ -229,7 +229,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 	defer killVMM(cmd)
 	bindings := serviceBindings{grants: make(map[string]broker.Grant)}
 	for _, service := range s.grantedServices(sp) {
-		grant := broker.Grant{Name: service.Name, Kind: service.Kind, Endpoint: service.Endpoint, Methods: service.Methods}
+		grant := broker.Grant{Name: service.Name, Kind: service.Kind, Endpoint: service.Endpoint, Methods: service.Methods, ExpiresAt: service.ExpiresAt}
 		if service.Kind == project.AndroidEmulator {
 			emulator, err := startAndroid(dir, service.Image)
 			if err != nil {

@@ -98,9 +98,9 @@ func (g Grant) target(req *http.Request) (string, bool) {
 	return strings.TrimRight(g.Endpoint, "/") + resource, true
 }
 
-func streamDevice(stream io.ReadWriteCloser, input io.Reader, open func() (net.Conn, error)) error {
+func streamDevice(stream io.ReadWriteCloser, input io.Reader, open func() (net.Conn, error), expiry time.Time) error {
 	if conn, ok := stream.(net.Conn); ok {
-		if err := conn.SetDeadline(time.Time{}); err != nil {
+		if err := conn.SetDeadline(expiry); err != nil {
 			return err
 		}
 	}
@@ -187,8 +187,11 @@ func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool))
 	if !ok || g.Name != id {
 		return reject(conn, 403, errors.New("service is not granted"))
 	}
+	if !g.ExpiresAt.IsZero() && !time.Now().Before(g.ExpiresAt) {
+		return reject(conn, 403, errors.New("service grant expired"))
+	}
 	if g.OpenDevice != nil {
-		return streamDevice(conn, br, g.OpenDevice)
+		return streamDevice(conn, br, g.OpenDevice, g.ExpiresAt)
 	}
 	if err := g.Validate(); err != nil {
 		return reject(conn, 403, err)
@@ -207,9 +210,6 @@ func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool))
 		return errors.New("service broker is busy")
 	}
 	if !g.ExpiresAt.IsZero() {
-		if !time.Now().Before(g.ExpiresAt) {
-			return reject(conn, 403, errors.New("service grant expired"))
-		}
 		var end context.CancelFunc
 		ctx, end = context.WithDeadline(ctx, g.ExpiresAt)
 		defer end()

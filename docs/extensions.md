@@ -132,6 +132,8 @@ The review shows the canonical checkout, operation, endpoint, guest port, and al
 
 For Android, the review shows the requested SDK image and local emulator operation. For iOS, supply the host SSH alias with `--ssh-host` and the optional host template with `--simulator-template`. A local macOS simulator has no SSH alias. Use `--config FILE` when the project manifest is outside the checkout.
 
+Add `--expires-at 2031-01-02T15:04:05Z` to review and approve temporary access. For a manually managed host config, use `expires_at = "2031-01-02T15:04:05Z"` in the selected grant. The UTC deadline is saved with the binding and enforced for each request from a running guest. To withdraw an existing binding immediately, use `karibako service revoke INSTANCE_ID BINDING`.
+
 ## Reach a development server in the guest
 
 Start the server on guest loopback, then use `karibako forward NAME 8000 3000` to reach guest port 3000 from Windows at `127.0.0.1:8000`. Use host port `0` to choose an available port and print the address. The listener lives for the duration of the foreground command. Stop it with Ctrl+C before stopping the VM. Forwards use the SSH identity and pinned host key of that sandbox.
