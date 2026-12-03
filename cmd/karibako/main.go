@@ -49,6 +49,7 @@ const usage = `Karibako · local coding sandboxes
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako list | inspect NAME | logs NAME
+  karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
 
 Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
@@ -410,6 +411,28 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return fmt.Errorf("verify export %s/%s: %w", a[0], a[1], err)
 		}
 		fmt.Fprintf(out, "Verified export %s/%s\n", a[0], a[1])
+		return nil
+	case "wait":
+		if len(a) == 0 {
+			return errors.New("usage: wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION")
+		}
+		fs := flag.NewFlagSet(op, flag.ContinueOnError)
+		fs.SetOutput(errout)
+		id := fs.String("id", "", "immutable sandbox instance ID")
+		state := fs.String("state", "", "ready or stopped")
+		timeout := fs.Duration("timeout", 0, "maximum time to wait")
+		if err := fs.Parse(a[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 0 || *timeout <= 0 {
+			return errors.New("wait requires a positive --timeout duration and no extra arguments")
+		}
+		ctx, cancel := context.WithTimeout(ctx, *timeout)
+		defer cancel()
+		if err := s.Wait(ctx, a[0], *id, *state); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s %s %s\n", *state, a[0], *id)
 		return nil
 	case "_supervise":
 		if len(a) != 1 {

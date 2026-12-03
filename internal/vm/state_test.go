@@ -3,13 +3,16 @@
 package vm
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/junzhengca/karibako/internal/project"
 )
@@ -166,5 +169,37 @@ func TestUEFIFirmwareDiscoveryAndCopy(t *testing.T) {
 	}
 	if err := copyFile(vars, dst, 0600); err == nil {
 		t.Fatal("copyFile overwrote existing efivars.fd")
+	}
+}
+
+func TestWaitDoesNotMistakeReplacementForStoppedSandbox(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	dir, _ := s.Dir("box")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(s.Home, "locks"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "instance.json")
+	id := strings.Repeat("a", 32)
+	if err := writeJSON(path, Spec{Name: "box", ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := acquire(filepath.Join(dir, "running.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	deadline, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	if err := s.Wait(deadline, "box", id, "stopped"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("locked instance appeared stopped: %v", err)
+	}
+	if err := writeJSON(path, Spec{Name: "box", ID: strings.Repeat("b", 32)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Wait(context.Background(), "box", id, "stopped"); err == nil || !strings.Contains(err.Error(), "identity changed") {
+		t.Fatalf("wrong instance result: %v", err)
 	}
 }

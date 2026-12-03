@@ -161,6 +161,8 @@ karibako shell fix-parser
   - Omit `--repo` for a clean, empty `/workspace`.
 - Commit code changes inside `/workspace` and write build outputs, logs, or test reports you want back to `/artifacts`.
 
+Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.
+
 ### 2. Export and review before merging
 
 ```sh
