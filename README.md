@@ -224,6 +224,8 @@ Run `karibako fetch-artifact NAME GENERATION RELATIVE_PATH DESTINATION` to retri
 
 Use `karibako export-files NAME GENERATION` to list verified artifact paths, sizes, and SHA-256 digests.
 
+Summarize selected exported JUnit reports with `karibako junit NAME GENERATION report.xml OTHER_NAME OTHER_GENERATION junit.xml`. It counts passes, skips, and failures per saved generation and records the original receipt and report path for each failed case. Each report must be verified and at most 8 MiB.
+
 Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION` to compare verified artifact inventories. The JSON output lists only added, removed, or changed files.
 
 To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
@@ -243,12 +245,14 @@ Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox 
 - Run `karibako destroy fix-parser --check` to check for working tree changes, unexported Git commits or refs, and unexported artifacts. The check requires an already running sandbox and leaves it running.
 - Pass `karibako destroy fix-parser --discard` when you intentionally want to wipe the entire disk, including unexported work.
 - If a lifecycle command reports a busy sandbox, close the named Karibako session and retry. An unknown owner can occur when an older CLI or a starting or ending session holds the lock.
-- Save a local checkpoint with `karibako stop NAME` followed by `karibako checkpoint NAME CHECKPOINT`. Checkpoint names are unique within `KARIBAKO_HOME`. Each checkpoint keeps an independent copy of the sandbox overlay, identifies its cached backing image by SHA-256, and saves the firmware files required by UEFI guests. Keep the recorded backing image with the checkpoint.
+- Save a local checkpoint with `karibako stop NAME` followed by `karibako checkpoint NAME CHECKPOINT`. Checkpoint names are unique within `KARIBAKO_HOME`. Each checkpoint keeps an independent copy of the sandbox overlay, identifies its cached backing image by SHA-256, and saves the firmware files required by UEFI guests. Keep the recorded backing image with the checkpoint. Run `karibako inspect-checkpoint CHECKPOINT` or `karibako compare-checkpoints LEFT RIGHT` to see allocation, the recorded import HEAD, and backing identity.
 - Run `karibako disk-usage` to see host filesystem allocation for sandbox overlays, export directories, and backing images. The JSON total counts each referenced backing file once, even across several sandboxes. The total covers those paths, excluding unrelated cached images and the staging Git repository. Allocation can change while a guest is running.
 
 Run `karibako cleanup preview --older-than 168h --repo PATH` to see stopped sandboxes whose overlays were last written at least a week ago. Add repeatable `--label KEY=VALUE` filters to narrow the selection. The JSON includes each immutable sandbox ID, allocated overlay bytes, and whether guest work must still be checked. Preview leaves the guests stopped and keeps their exports.
 
 Save the preview JSON to a file, review the selection, and run `karibako cleanup apply SELECTION.json`. Apply checks the original instance ID and overlay timestamp, starts each eligible stopped guest to check for unexported work, and uses the same preservation guard as `destroy`. The JSON result explains each skipped sandbox. Exports remain available after cleanup.
+
+Run `karibako restore CHECKPOINT NEW_NAME` to turn a checkpoint into a separate stopped sandbox. The new sandbox has a fresh instance ID and SSH keys. It has no inherited service grants. Linux restore uses a cached Alpine helper and supports ext4 root filesystems. Windows restore uses the guest’s existing CIDATA provisioning runner in an isolated boot before publishing the new sandbox.
 
 ### Set a shared VM memory budget
 
@@ -327,6 +331,10 @@ LOCALE_LABEL = "雪 and spaces"
 Values are applied to that task's guest process and its children. They do not expand shell expressions or host variables, and other tasks keep their own guest environment. Keep secrets out of this table because plans and saved tasks include its literal values.
 
 Add `timeout = "30s"` to the task table alongside `argv`. Karibako measures elapsed time in the guest. If the deadline expires, it terminates the task and its process group, reports the timeout on stderr, and returns exit code 124. A program that exits with code 124 on its own keeps its ordinary result without a timeout report.
+
+Use `karibako task NAME --receipt FILE TASK` to record a foreground task's elapsed time and the sandbox resources. The timing includes task prerequisites and excludes sandbox boot and any loopback wait.
+
+Run `karibako compare-timings --before old-1.json --before old-2.json --after new-1.json` to compare sets of successful named-task runs. The report shows sample counts, median elapsed time, and the difference when the recorded host and guest settings and task profiles match. A mismatch identifies the receipt and suppresses the timing comparison.
 
 Use `needs` to run named prerequisites first:
 
@@ -431,6 +439,8 @@ All three hosts share the same guest `yamux` protocol and export model while usi
 | File locking | `LockFileEx` (shared / exclusive, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) |
 | Default `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` | `~/Library/Caches/Karibako` |
 | Detailed guide | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (Native KVM & WSL2) architecture](docs/architecture-linux.md) | [macOS (HVF) architecture](docs/architecture-macos.md) |
+
+Use `karibako support-bundle NAME report.tar.gz --check` to preview a local diagnostic archive. Run the command without `--check` to write it. The archive contains host check codes, component versions, and up to 256 redacted lines per existing log. Log lines are reduced to recognized diagnostic events or a redaction marker. Review the archive before sharing it.
 
 ## Isolation and limits
 

@@ -33,10 +33,12 @@ var version = "dev"
 const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
+  karibako support-bundle NAME OUTPUT.tar.gz [--check]
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako upgrade-check [--active-version VERSION]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
+  karibako image refs SHA256
   karibako init [--dir DIRECTORY] [--guest linux|windows] --task TASK -- COMMAND [ARG...]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
@@ -46,6 +48,7 @@ const usage = `Karibako · local coding sandboxes
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
+  karibako task NAME --receipt FILE TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
@@ -58,14 +61,19 @@ const usage = `Karibako · local coding sandboxes
   karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
   karibako export NAME --patch
   karibako export-files NAME GENERATION
+  karibako junit NAME GENERATION PATH [NAME GENERATION PATH ...]
   karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
+  karibako compare-timings --before FILE --after FILE [--before FILE] [--after FILE]
   karibako review NAME
   karibako exports NAME [--instance-id ID]
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
+  karibako inspect-checkpoint CHECKPOINT
+  karibako compare-checkpoints LEFT RIGHT
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako checkpoint NAME CHECKPOINT
+  karibako restore CHECKPOINT NAME
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
   karibako list | inspect NAME
@@ -621,6 +629,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintf(out, "%s %s %s\n", *state, a[0], *id)
 		return nil
+	case "compare-timings":
+		return compareTaskTimings(a, out)
 	case "compare-artifacts":
 		if len(a) != 4 {
 			return errors.New("usage: compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION")
@@ -637,6 +647,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		// Older exports have no saved baseline. Use the original instance if present.
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
+	case "junit":
+		return summarizeJUnit(s.Home, a, out)
 	case "export-files":
 		if len(a) != 2 {
 			return errors.New("usage: export-files NAME GENERATION")
@@ -656,6 +668,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintln(out, a[3])
 		return nil
+	case "inspect-checkpoint", "compare-checkpoints":
+		return showCheckpoints(s, a, op == "compare-checkpoints", out)
 	case "exports":
 		var instanceID string
 		if len(a) == 3 && a[1] == "--instance-id" && a[2] != "" {
@@ -684,6 +698,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		default:
 			return errors.New("invalid supervisor arguments")
 		}
+	case "support-bundle":
+		return supportBundle(s, a, out)
 	case "doctor":
 		fs := flag.NewFlagSet(op, flag.ContinueOnError)
 		fs.SetOutput(errout)
@@ -731,6 +747,16 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "recreate":
 		return recreate(ctx, s, a, out, errout)
 	case "image":
+		if len(a) > 0 && a[0] == "refs" {
+			if len(a) != 2 {
+				return errors.New("usage: image refs SHA256")
+			}
+			references, err := s.ImageReferences(ctx, a[1])
+			if err != nil {
+				return err
+			}
+			return jsonOut(out, references)
+		}
 		if len(a) < 1 || (a[0] != "pull" && a[0] != "prepare") {
 			return errors.New("usage: image pull|prepare [--repo CHECKOUT] [--config FILE] [--offline]")
 		}
@@ -938,6 +964,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New("usage: service revoke INSTANCE_ID BINDING")
 		}
 		return s.RevokeService(a[1], a[2])
+	case "restore":
+		if len(a) != 2 {
+			return errors.New("usage: restore CHECKPOINT NAME")
+		}
+		sp, err := s.Restore(ctx, a[0], a[1])
+		if err == nil {
+			return jsonOut(out, sp)
+		}
+		return err
 	case "cleanup":
 		if len(a) > 0 && a[0] == "preview" {
 			return cleanupPreview(s, a[1:], out, errout)

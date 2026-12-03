@@ -313,6 +313,8 @@ flowchart LR
 | 默认 `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` | `~/Library/Caches/Karibako` |
 | 详细架构文档（英文） | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (Native KVM & WSL2) architecture](docs/architecture-linux.md) | [macOS (HVF) architecture](docs/architecture-macos.md) |
 
+运行 `karibako support-bundle NAME report.tar.gz --check` 可预览本地诊断归档。去掉 `--check` 即可生成归档。归档包含宿主机诊断代码、组件版本，以及每个现有日志中最多 256 行脱敏记录。日志中只保留已识别的诊断事件或脱敏标记，分享前请先检查归档。
+
 ## 隔离边界与限制
 
 - **虚拟机隔离：** 每台客户机拥有私有 `qcow2` 增量盘、独立 Ed25519 SSH 密钥、`virtio-serial` 控制连接且无虚拟网卡。Windows 通过 Job Object 将 QEMU 生命周期绑定到监控进程；Linux 通过父进程死亡信号（`Pdeathsig`）在监控进程退出时终止 QEMU；macOS 通过 `kqueue` 守卫进程监控监控进程退出。
