@@ -265,22 +265,6 @@ type manifest struct {
 	Packs    []PackPin `toml:"packs"`
 }
 
-// PackPin identifies a particular pack recipe.
-type PackPin struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	SHA256  string `json:"sha256"`
-}
-
-// PackPins returns the recipe digests requested by the project.
-func (c Config) PackPins() []PackPin {
-	var pins []PackPin
-	for _, pack := range c.manifest.Packs {
-		pins = append(pins, PackPin{Name: pack.Name, Version: pack.Version, SHA256: strings.ToLower(pack.SHA256)})
-	}
-	return pins
-}
-
 // RequestedServices returns the project declarations before applying host grants.
 func (c Config) RequestedServices() []Service {
 	return slices.Clone(c.manifest.Services)
