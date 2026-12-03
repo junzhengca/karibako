@@ -134,7 +134,7 @@ else:
     print("Intel HVF root mount recovery booted the same sandbox under instruction-timed TCG", flush=True)
 
 
-def smoke(binary, image, cpus=None, sequential=False, distro="alpine"):
+def smoke(binary, image, cpus=None, sequential=False, distro="alpine", qualification_boots=None):
     if sys.platform not in ("linux", "darwin") or os.geteuid() == 0:
         raise SystemExit("Run the smoke test as a non-root Linux or macOS user with hypervisor access.")
     if not __debug__:
@@ -250,6 +250,13 @@ bystander-check = {bystander_argv}
                 cli("create", name, *options)
             guest(name, "test", "-f", "/tmp/custom-config-loaded")
             boots[name] = uuid.UUID(guest(name, "cat", boot_id).decode())
+            if qualification_boots is not None:
+                accelerator = "kvm"
+                if sys.platform == "darwin":
+                    runtime = json.loads((disks / name / "runtime.json").read_text())
+                    accelerator = "tcg" if runtime.get("InstructionTimed") else "hvf"
+                with qualification_boots.open("a", encoding="utf-8") as evidence:
+                    print(accelerator, file=evidence)
             assert guest(name, "id", "-un") == b"agent"
             assert guest(name, "ls", "-1", "/sys/class/net") == b"lo"
             guest(name, "sh", "-ec", 'test ! -e private.txt; test ! -e "$1"; test -w /artifacts; test ! -r /dev/sr0',
@@ -466,4 +473,5 @@ if __name__ == "__main__":
     parser.add_argument("--cpus", type=int, default=None, help="override vCPUs per sandbox")
     parser.add_argument("--sequential", action="store_true", help="run sandboxes sequentially (for nested CI VMs that cannot host concurrent VMs)")
     parser.add_argument("--distro", choices=("alpine", "ubuntu", "debian"), default="alpine")
+    parser.add_argument("--qualification-boots", type=Path, help=argparse.SUPPRESS)
     smoke(**vars(parser.parse_args()))

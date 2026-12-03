@@ -30,6 +30,18 @@ An upgrade can leave running Windows guests in place. For a stopped Windows sand
 
 Idle shutdown is off for existing sandboxes. The policy lives in a versioned `idle-stop.json` beside the instance record. A policy saved while a supervisor from an earlier release is running takes effect on the next start with the candidate. The supervisor uses the same graceful shutdown path as `karibako stop`.
 
+### Record host qualification
+
+Run the report tool with the installed native CLI and a previously verified base image:
+
+```sh
+python3 scripts/qualify-host.py /path/to/karibako --image /path/to/base.qcow2 --output qualification.json
+```
+
+It uses the existing sandbox lifecycle fixture for the host and records the guest type, host architecture, available accelerators, observed boot accelerators, commands, and exit codes. On Linux or macOS, pass `--distro ubuntu` or `--distro debian` with the matching base. The Windows fixture uses Alpine. The report excludes raw command output and local directory paths. A failed run still writes its available evidence. Choose a new output file on retry.
+
+For a native package that only needs its CLI version checked, use `--build-only` in place of `--image`. That report records that a guest boot was not run. A lifecycle report can show both `hvf` and `tcg` if an Intel guest needs software recovery.
+
 ## Publish
 
 Upload all release archives and checksum files to a draft at the tested revision. Compare the uploaded bytes with the tested artifacts, then publish the release. Mark preview versions as prereleases. Verify that the published archives and checksums are downloadable before merging changes to the installer pins or README release links on `main`. Release notes list exact supported hosts, verification results and any migration steps or limitations.
