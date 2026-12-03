@@ -44,6 +44,67 @@ def check_forward(binary, env, fixture, check_active):
                 proc.wait(timeout=5)
 
 
+def check_intel_hvf_timer_recovery(binary, env, fixture, instance):
+    tools_dir = fixture / "hvf retry tools"
+    tools_dir.mkdir()
+    configured = env.get("KARIBAKO_QEMU_DIR")
+    qemu = Path(configured) / "qemu-system-x86_64" if configured else shutil.which("qemu-system-x86_64")
+    img = Path(configured) / "qemu-img" if configured else shutil.which("qemu-img")
+    assert qemu and img, "missing QEMU executables"
+    qemu = str(Path(qemu).resolve(strict=True))
+    (tools_dir / "qemu-img").symlink_to(Path(img).resolve(strict=True))
+    attempts = tools_dir / "attempts.jsonl"
+    wrapper = tools_dir / "qemu-system-x86_64"
+    wrapper.write_text(f"""#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+argv = sys.argv[1:]
+machine = argv[argv.index("-machine") + 1]
+assert argv[argv.index("-accel") + 1] == "hvf", argv
+assert argv[argv.index("-cpu") + 1] == "host", argv
+assert "file=disk.qcow2,format=qcow2,if=virtio" in argv, argv
+disk = Path("disk.qcow2").resolve()
+stat = disk.stat()
+identity = json.loads(Path("instance.json").read_text())["id"]
+attempts = Path({str(attempts)!r})
+first = not attempts.exists()
+with attempts.open("a") as stream:
+    print(json.dumps([machine, str(disk), stat.st_dev, stat.st_ino, identity]), file=stream)
+if first:
+    Path("console.log").write_text(os.environ["KARIBAKO_TEST_HVF_PANIC"])
+    time.sleep(90)
+else:
+    assert machine == "q35,hpet=off", argv
+    os.execv({qemu!r}, [{qemu!r}, *argv])
+""", encoding="utf-8")
+    wrapper.chmod(0o700)
+
+    disk = instance / "disk.qcow2"
+    stat = disk.stat()
+    identity = json.loads((instance / "instance.json").read_text())["id"]
+    expected = [str(disk), stat.st_dev, stat.st_ino, identity]
+    boot_env = {**env, "KARIBAKO_QEMU_DIR": str(tools_dir)}
+    panic = "[    0.016000] Kernel panic - not syncing: "
+    other = subprocess.run([binary, "start", "one"], cwd=fixture, capture_output=True, timeout=35,
+                           env={**boot_env, "KARIBAKO_TEST_HVF_PANIC": panic + "VFS: Unable to mount root fs\n"})
+    assert other.returncode == 125 and b"Unable to mount root fs" in other.stderr, other
+    assert [json.loads(line) for line in attempts.read_text().splitlines()] == [["q35", *expected]]
+    subprocess.run([binary, "stop", "one", "--force"], cwd=fixture, env=boot_env, check=True, timeout=35)
+    attempts.unlink()
+
+    recovered = subprocess.run([binary, "start", "one"], cwd=fixture, capture_output=True, timeout=180,
+                               env={**boot_env, "KARIBAKO_TEST_HVF_PANIC": panic + "IO-APIC + timer doesn't work!\n"})
+    assert recovered.returncode == 0, recovered.stderr
+    launches = [json.loads(line) for line in attempts.read_text().splitlines()]
+    assert launches[0] == ["q35", *expected] and len(launches) >= 2, launches
+    assert all(row == ["q35,hpet=off", *expected] for row in launches[1:]), launches
+    print("Intel HVF recovered the same sandbox with HPET disabled and reported an unrelated panic", flush=True)
+
+
 def smoke(binary, image, cpus=None, sequential=False, distro="alpine"):
     if sys.platform not in ("linux", "darwin") or os.geteuid() == 0:
         raise SystemExit("Run the smoke test as a non-root Linux or macOS user with hypervisor access.")
@@ -248,7 +309,10 @@ bystander-check = {bystander_argv}
         assert not json.loads(cli("inspect", "one"))["running"]
 
         assert json.loads(cli("task", "one", "--result", run_id)) == task_result
-        cli("start", "one")
+        if sys.platform == "darwin" and os.uname().machine == "x86_64" and distro == "alpine":
+            check_intel_hvf_timer_recovery(binary, env, fixture, disks / "one")
+        else:
+            cli("start", "one")
         assert json.loads(cli("inspect", "one"))["running"]
         assert uuid.UUID(guest("one", "cat", boot_id).decode()) != boots["one"]
         assert guest("one", "git", "rev-parse", "HEAD") == head

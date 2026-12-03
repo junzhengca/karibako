@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -18,30 +19,52 @@ import (
 	"github.com/junzhengca/karibako/internal/project"
 )
 
-func TestDetectIntelHVFTimerPanic(t *testing.T) {
+func TestIntelHVFBootPanicClassification(t *testing.T) {
 	console := filepath.Join(t.TempDir(), "console.log")
-	if hasIntelHVFTimerPanic(console) {
-		t.Fatal("missing log reported an Intel HVF panic")
+	if err := intelHVFBootPanic(console); err != nil {
+		t.Fatalf("missing log reported a panic: %v", err)
 	}
 	for _, tc := range []struct {
-		line string
-		want bool
+		line    string
+		timer   bool
+		message string
 	}{
-		{"[    0.016000] Kernel panic - not syncing: IO-APIC + timer doesn't work!  Boot with apic=debug", true},
-		{"[    0.016000] Kernel panic - not syncing: VFS: Unable to mount root fs", false},
-		{"[    0.011000] ..MP-BIOS bug: 8254 timer not connected to IO-APIC", false},
+		{"[    0.016000] Kernel panic - not syncing: IO-APIC + timer doesn't work!  Boot with apic=debug", true, "IO-APIC timer"},
+		{"[    0.016000] Kernel panic - not syncing: VFS: Unable to mount root fs", false, "Unable to mount root fs"},
+		{"[    0.011000] ..MP-BIOS bug: 8254 timer not connected to IO-APIC", false, ""},
 	} {
 		if err := os.WriteFile(console, []byte(tc.line), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if got := hasIntelHVFTimerPanic(console); got != tc.want {
-			t.Errorf("hasIntelHVFTimerPanic(%q) = %v, want %v", tc.line, got, tc.want)
+		err := intelHVFBootPanic(console)
+		if tc.message == "" {
+			if err != nil {
+				t.Errorf("detected a panic in %q: %v", tc.line, err)
+			}
+		} else if err == nil || errors.Is(err, errIntelHVFTimerPanic) != tc.timer || !strings.Contains(err.Error(), tc.message) {
+			t.Errorf("intelHVFBootPanic(%q) = %v", tc.line, err)
 		}
 	}
 }
 
+func TestIntelHVFTimerRetryOnlyChangesMachineTimer(t *testing.T) {
+	sp := Spec{Name: "box", CPUs: 2, MemoryMiB: 1024}
+	normal := machineArgs(sp, "127.0.0.1:32123", "", "", false)
+	retry := machineArgs(sp, "127.0.0.1:32123", "", "", true)
+	if Accelerator == "hvf" && GuestArch == "amd64" {
+		machine := slices.Index(normal, "-machine") + 1
+		if normal[machine] != "q35" {
+			t.Fatalf("ordinary Intel HVF machine is %q, want q35", normal[machine])
+		}
+		normal[machine] = "q35,hpet=off"
+	}
+	if !slices.Equal(normal, retry) {
+		t.Fatalf("unexpected retry command %v, want %v", retry, normal)
+	}
+}
+
 func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
-	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "/fw/code.fd", "")
+	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "/fw/code.fd", "", false)
 	for _, want := range []string{Accelerator, "none", "-nodefaults", "-no-user-config", "virtserialport,chardev=control,name=org.karibako.control"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("missing %q", want)
@@ -71,7 +94,7 @@ func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
 
 func TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC(t *testing.T) {
 	sp := Spec{Name: "win-dev", CPUs: 4, MemoryMiB: 4096, GuestOS: project.GuestWindows, Firmware: project.FirmwareUEFI}
-	args := machineArgs(sp, "127.0.0.1:41234", `C:\QEMU,v11\share\edk2-x86_64-code.fd`, `C:\base,images\windows.qcow2`)
+	args := machineArgs(sp, "127.0.0.1:41234", `C:\QEMU,v11\share\edk2-x86_64-code.fd`, `C:\base,images\windows.qcow2`, false)
 	if slices.Contains(args, "-boot") {
 		t.Fatalf("unexpected legacy -boot flag in UEFI args: %v", args)
 	}
@@ -92,7 +115,7 @@ func TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC(t *testing.T) {
 		}
 	}
 
-	bios := machineArgs(Spec{Name: "win-bios", CPUs: 4, MemoryMiB: 4096, GuestOS: project.GuestWindows, Firmware: project.FirmwareBIOS}, "127.0.0.1:41234", "", `C:\images\windows.qcow2`)
+	bios := machineArgs(Spec{Name: "win-bios", CPUs: 4, MemoryMiB: 4096, GuestOS: project.GuestWindows, Firmware: project.FirmwareBIOS}, "127.0.0.1:41234", "", `C:\images\windows.qcow2`, false)
 	if !slices.Contains(bios, "-boot") || !slices.Contains(bios, "base=localtime,driftfix=slew") {
 		t.Fatalf("unexpected Windows BIOS args: %v", bios)
 	}

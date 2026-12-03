@@ -216,14 +216,29 @@ func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo)
 
 var errIntelHVFTimerPanic = errors.New("guest panicked while initializing the IO-APIC timer under Intel HVF")
 
-func hasIntelHVFTimerPanic(path string) bool {
+const intelHVFDisableHPETEnv = "KARIBAKO_INTERNAL_HVF_DISABLE_HPET"
+
+func intelHVFBootPanic(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return nil
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
-	return err == nil && bytes.Contains(data, []byte("Kernel panic - not syncing: IO-APIC + timer doesn't work!"))
+	if err != nil {
+		return nil
+	}
+	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
+		_, reason, ok := bytes.Cut(line, []byte("Kernel panic - not syncing: "))
+		if !ok {
+			continue
+		}
+		if bytes.HasPrefix(reason, []byte("IO-APIC + timer doesn't work!")) {
+			return errIntelHVFTimerPanic
+		}
+		return fmt.Errorf("guest kernel panic during startup (%q)", bytes.TrimSpace(reason))
+	}
+	return nil
 }
 
 func (s Store) Start(ctx context.Context, sp Spec) error {
@@ -253,7 +268,7 @@ func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(strin
 		}
 	}
 	for attempt := 1; ; attempt++ {
-		err := s.startOnce(ctx, sp, progress, report != nil, memoryTicket)
+		err := s.startOnce(ctx, sp, progress, report != nil, attempt > 1, memoryTicket)
 		if !errors.Is(err, errIntelHVFTimerPanic) {
 			return err
 		}
@@ -267,7 +282,7 @@ func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(strin
 	}
 }
 
-func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge bool, memoryTicket string) error {
+func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge, withoutHPET bool, memoryTicket string) error {
 	dir, _ := s.Dir(sp.Name)
 	console := filepath.Join(dir, "console.log")
 	var exited <-chan error
@@ -295,7 +310,7 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 		child := exec.Command(exe, args...)
 		child.Stdout = log
 		child.Stderr = log
-		child.Env = append(os.Environ(), "KARIBAKO_HOME="+s.Home)
+		child.Env = append(os.Environ(), "KARIBAKO_HOME="+s.Home, fmt.Sprintf("%s=%t", intelHVFDisableHPETEnv, withoutHPET))
 		child.SysProcAttr = detachedProcess()
 		if err = child.Start(); err != nil {
 			return err
@@ -323,9 +338,11 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 				return nil
 			}
 		}
-		if exited != nil && Accelerator == "hvf" && GuestArch == "amd64" && s.Running(sp) && hasIntelHVFTimerPanic(console) {
-			fmt.Fprintln(log, errIntelHVFTimerPanic)
-			return fmt.Errorf("boot %s: %w; see %s", sp.Name, errIntelHVFTimerPanic, console)
+		if exited != nil && Accelerator == "hvf" && GuestArch == "amd64" && s.Running(sp) {
+			if panicErr := intelHVFBootPanic(console); panicErr != nil {
+				fmt.Fprintln(log, panicErr)
+				return fmt.Errorf("boot %s: %w (see %s)", sp.Name, panicErr, console)
+			}
 		}
 		last = err
 		select {
