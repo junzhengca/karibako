@@ -200,6 +200,8 @@ To bring the exported branch into your host checkout, fetch it from the staging 
 
 The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
 
+For scripts, `karibako export NAME --json` returns the immutable generation ID and directory published by that invocation, plus its pinned commit ref when commits were exported. Later exports leave the earlier directory and commit ref available.
+
 To verify a saved generation after destroying its sandbox, run `karibako verify-export NAME GENERATION`. Use the receipt SHA-256 from the generation directory under `exports/NAME/`. The command checks the receipt, any saved artifacts, and any Git objects and refs that the export pins.
 
 To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
