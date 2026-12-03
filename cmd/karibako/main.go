@@ -49,8 +49,8 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
   karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK]
-  karibako forward NAME HOST_PORT GUEST_PORT
   karibako forward NAME --background LABEL HOST_PORT GUEST_PORT
+  karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
   karibako export NAME [--commits] [--artifacts] [--json]
