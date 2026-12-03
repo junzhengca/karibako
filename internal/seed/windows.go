@@ -15,22 +15,40 @@ import (
 //go:embed user-data.ps1
 var windowsUserData []byte
 
+type windowsSeedMode int
+
+const (
+	windowsSeedNormal windowsSeedMode = iota
+	windowsSeedCheck
+	windowsSeedRestore
+)
+
 // CreateWindows writes a Windows guest VM's CIDATA ISO, SSH identity, and host key pin.
 func CreateWindows(dir, guestBridgeExe string, services ...Services) error {
-	return createWindows(dir, guestBridgeExe, false, services...)
+	return createWindows(dir, guestBridgeExe, windowsSeedNormal, services...)
+}
+
+// CreateWindowsCheck adds a flag to report diagnostic results on the serial console.
+func CreateWindowsCheck(dir, guestBridgeExe string) error {
+	return createWindows(dir, guestBridgeExe, windowsSeedCheck)
 }
 
 // CreateWindowsRestore renews access without interrupting the private provisioning transport.
 func CreateWindowsRestore(dir string) error {
-	return createWindows(dir, "", true)
+	return createWindows(dir, "", windowsSeedRestore)
 }
 
-func createWindows(dir, guestBridgeExe string, restore bool, services ...Services) (err error) {
+func createWindows(dir, guestBridgeExe string, mode windowsSeedMode, services ...Services) (err error) {
 	writer, err := iso9660.NewWriter()
 	if err != nil {
 		return err
 	}
 	defer writer.Cleanup()
+	if mode == windowsSeedCheck {
+		if err := writer.AddFile(bytes.NewReader(nil), "kb-check"); err != nil {
+			return err
+		}
+	}
 
 	var bindings Services
 	if len(services) > 0 {
@@ -66,7 +84,7 @@ func createWindows(dir, guestBridgeExe string, restore bool, services ...Service
 			return err
 		}
 	}
-	if restore {
+	if mode == windowsSeedRestore {
 		err = writer.AddFile(bytes.NewReader([]byte("rekey\n")), "restore")
 	} else {
 		err = writer.AddLocalFile(guestBridgeExe, "guestbridge.exe")

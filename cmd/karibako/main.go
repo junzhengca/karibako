@@ -36,6 +36,7 @@ const usage = `Karibako · local coding sandboxes
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako support-bundle NAME OUTPUT.tar.gz [--check]
   karibako check offline [--repo CHECKOUT] [--config FILE]
+  karibako check windows-image --image FILE --image-sha256 HEX [--firmware uefi|bios] [--json]
   karibako upgrade-check [--active-version VERSION]
   karibako install versions
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
@@ -922,6 +923,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		return err
 	case "check":
+		if len(a) > 0 && a[0] == "windows-image" {
+			return checkWindowsImage(ctx, s, a[1:], out)
+		}
 		if len(a) == 0 || a[0] != "offline" {
 			return errors.New("usage: check offline [--repo CHECKOUT] [--config FILE]")
 		}
