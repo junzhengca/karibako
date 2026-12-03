@@ -148,14 +148,14 @@ $vars = Join-Path $work 'efivars.fd'
 Copy-Item (Join-Path $share 'edk2-i386-vars.fd') $vars
 $serial = Join-Path $work 'console.log'
 $args = @(
-    '-machine','q35','-accel','tcg,thread=multi','-cpu','max,-svm,-vmx','-m','4096','-smp','4','-display','none',
+    '-machine','q35,kernel-irqchip=off','-accel','whpx','-cpu','qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+3dnowprefetch,-svm','-m','4096','-smp','4','-display','none',
     '-nic','none','-rtc','base=localtime,driftfix=slew',
     '-drive',"if=pflash,format=raw,readonly=on,file=`"$(Join-Path $share 'edk2-x86_64-code.fd')`"",
     '-drive',"if=pflash,format=raw,file=`"$vars`"",
     '-drive',"file=`"$base`",format=qcow2,if=virtio",
     '-device','virtio-serial-pci','-serial',"file:`"$serial`""
 )
-Write-Host 'Finishing the evaluation image OOBE with TCG so its mandatory reboot does not exercise the pinned WHPX reboot defect.'
+Write-Host 'Finishing the evaluation image OOBE with WHPX acceleration and the QEMU interrupt controller.'
 $guest = Start-Process -FilePath $qemu -ArgumentList $args -PassThru -RedirectStandardError (Join-Path $work 'qemu.stderr')
 try {
     if (!$guest.WaitForExit(1200000)) { throw 'Windows evaluation preparation took longer than twenty minutes.' }
@@ -168,39 +168,47 @@ if (!(Select-String -Path $serial -SimpleMatch 'KARIBAKO-OFFICIAL-PREPARED' -Qui
 $hash = (Get-FileHash -Algorithm SHA256 $base).Hash.ToLowerInvariant()
 Run-Command $imageTool @('info', $base)
 
-Write-Host 'Comparing the unmodified Windows CPU selection on the exact prepared digest.'
 $baseline = (Resolve-Path .\build\karibako-baseline.exe).Path
-$baselineConsole = Join-Path $work 'baseline-console.log'
-$baselineSupervisor = Join-Path $work 'baseline-supervisor.log'
-$watch = Start-Job -ArgumentList $env:KARIBAKO_HOME, $baselineConsole, $baselineSupervisor -ScriptBlock {
-    param($homeDir, $console, $supervisor)
-    while ($true) {
-        $dir = Get-ChildItem -LiteralPath (Join-Path $homeDir 'instances') -Directory -Filter 'windows-check-*' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($dir) {
-            Copy-Item -LiteralPath (Join-Path $dir.FullName 'console.log') -Destination $console -Force -ErrorAction SilentlyContinue
-            Copy-Item -LiteralPath (Join-Path $dir.FullName 'supervisor.log') -Destination $supervisor -Force -ErrorAction SilentlyContinue
+$probeArgs = @('check','windows-image','--image',(Split-Path -Leaf $base),'--image-sha256',$hash,'--disk','64','--json')
+
+function Run-Comparison($Label, $Program) {
+    $logPath = Join-Path $work $Label
+    $null = New-Item -ItemType Directory -Path $logPath
+    $watcher = Start-Job -ArgumentList $env:KARIBAKO_HOME, $logPath -ScriptBlock {
+        param($homeDir, $destination)
+        while ($true) {
+            $dir = Get-ChildItem -LiteralPath (Join-Path $homeDir 'instances') -Directory -Filter 'windows-check-*' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($dir) {
+                foreach ($name in 'console.log', 'supervisor.log') {
+                    Copy-Item -LiteralPath (Join-Path $dir.FullName $name) -Destination $destination -Force -ErrorAction SilentlyContinue
+                }
+            }
+            Start-Sleep -Milliseconds 600
         }
-        Start-Sleep -Milliseconds 600
+    }
+    try {
+        $stdout = Join-Path $logPath 'check.stdout'
+        $stderr = Join-Path $logPath 'check.stderr'
+        $process = Start-Process -FilePath $Program -ArgumentList $probeArgs -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        Write-Host "$Label check exit code $($process.ExitCode)"
+        foreach ($name in 'check.stdout', 'check.stderr', 'console.log', 'supervisor.log') {
+            $path = Join-Path $logPath $name
+            if (Test-Path -LiteralPath $path) { Get-Content -LiteralPath $path | Out-Host }
+        }
+        $process.ExitCode
+    } finally {
+        Stop-Job $watcher -ErrorAction SilentlyContinue
+        Remove-Job $watcher -Force -ErrorAction SilentlyContinue
     }
 }
-try {
-    $baselineOut = Join-Path $work 'baseline.stdout'
-    $baselineErr = Join-Path $work 'baseline.stderr'
-    $probeArgs = @('check','windows-image','--image',(Split-Path -Leaf $base),'--image-sha256',$hash,'--disk','64','--json')
-    $baselineProcess = Start-Process -FilePath $baseline -ArgumentList $probeArgs -Wait -PassThru -RedirectStandardOutput $baselineOut -RedirectStandardError $baselineErr
-    Write-Host "Baseline public check exit code $($baselineProcess.ExitCode)"
-    foreach ($log in $baselineOut, $baselineErr, $baselineConsole, $baselineSupervisor) {
-        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Out-Host }
-    }
-} finally {
-    Stop-Job $watch -ErrorAction SilentlyContinue
-    Remove-Job $watch -Force -ErrorAction SilentlyContinue
+
+$null = Run-Comparison 'baseline-default' $baseline
+$status = Run-Comparison 'documented-cpu-hypervisor-interrupts' $cli
+if ($status -ne 0) {
+    $env:KARIBAKO_TEST_WHPX_USER_IRQ = '1'
+    $status = Run-Comparison 'documented-cpu-qemu-interrupts' $cli
 }
-Write-Host 'Comparing the experimental CPU selection on the same prepared digest.'
-$usage = & $cli check windows-image --image (Split-Path -Leaf $base) --image-sha256 $hash --disk 128 --json
-$status = $LASTEXITCODE
-$usage | Out-Host
-if ($status -ne 0) { throw "Prepared Windows CLI qualification failed ($status)" }
+if ($status -ne 0) { throw "Prepared Windows qualification failed ($status)" }
 if ((Get-FileHash -Algorithm SHA256 $base).Hash.ToLowerInvariant() -ne $hash) { throw 'Image bytes changed during qualification.' }
 Write-Host 'Creating a normal sandbox and exercising Git 2.56.1 as the provisioned agent.'
 $baseName = Split-Path -Leaf $base

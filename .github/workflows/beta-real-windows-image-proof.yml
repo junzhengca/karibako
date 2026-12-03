@@ -1,7 +1,7 @@
-name: Beta native Windows WHPX CPU comparison
+name: Beta native Windows WHPX interrupt routing comparison
 on:
   push:
-    branches: [codex/beta-windows-whpx-cpu-tcg-prep]
+    branches: [codex/beta-windows-whpx-irq-proof]
 permissions:
   contents: read
 jobs:
