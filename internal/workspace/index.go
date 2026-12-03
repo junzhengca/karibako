@@ -7,6 +7,8 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 func indexImportCommit(repo, stage, base string) (string, error) {
@@ -28,7 +30,7 @@ func indexImportCommit(repo, stage, base string) (string, error) {
 		raw, rest, headerOK := strings.Cut(records, "\x00")
 		name, rest, pathOK := strings.Cut(rest, "\x00")
 		fields := strings.Fields(strings.TrimPrefix(raw, ":"))
-		if !headerOK || !pathOK || name == "" || len(fields) != 5 || !oid.MatchString(fields[3]) {
+		if !headerOK || !pathOK || name == "" || len(fields) != 5 || !gitformat.ValidOID(fields[3]) {
 			return "", errors.New("invalid staged Git diff")
 		}
 		records = rest
@@ -85,8 +87,8 @@ func resolveIndexParent(repo string) (string, error) {
 	}
 	head, err := hostQuery(repo, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err == nil {
-		if !oid.MatchString(head) {
-			return "", errors.New("only SHA-1 Git repositories are supported")
+		if !gitformat.ValidOID(head) {
+			return "", errors.New("expected a full Git commit ID from the host")
 		}
 		return head, nil
 	}
@@ -94,12 +96,6 @@ func resolveIndexParent(repo string) (string, error) {
 	if !errors.As(err, &gitErr) || gitErr.ExitCode() != 1 {
 		return "", err
 	}
-	format, err := hostQuery(repo, "rev-parse", "--show-object-format")
-	if err != nil {
-		return "", err
-	}
-	if format != "sha1" {
-		return "", errors.New("only SHA-1 Git repositories are supported")
-	}
-	return "", nil
+	_, err = hostObjectFormat(repo)
+	return "", err
 }
