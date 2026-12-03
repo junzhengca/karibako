@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -107,8 +108,8 @@ func (s Store) PrepareSystemdBase(ctx context.Context, guest project.Guest) (str
 	if err := privateDir(parent); err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
+	waitCtx, stopWaiting := context.WithTimeout(ctx, 5*time.Minute)
+	defer stopWaiting()
 	for {
 		lock, err := acquire(dir + ".lock")
 		if err == nil {
@@ -119,8 +120,8 @@ func (s Store) PrepareSystemdBase(ctx context.Context, guest project.Guest) (str
 			return "", err
 		}
 		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
+		case <-waitCtx.Done():
+			return "", fmt.Errorf("wait for image preparation lock: %w", waitCtx.Err())
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -164,35 +165,11 @@ func (s Store) PrepareSystemdBase(ctx context.Context, guest project.Guest) (str
 			return "", err
 		}
 	}
-	cmd := exec.CommandContext(ctx, qemu,
-		"-name", "karibako-image-prepare", "-no-user-config", "-nodefaults", "-machine", "q35", "-accel", Accelerator,
-		"-cpu", "host", "-smp", "1", "-m", "512", "-display", "none", "-nic", "none", "-no-reboot",
-		"-boot", "strict=on", "-smbios", "type=1,serial=ds=nocloud", "-monitor", "none", "-serial", "file:console.log",
-		"-drive", "file=alpine.qcow2,format=qcow2,if=none,id=helper", "-device", "virtio-blk-pci,drive=helper,bootindex=1",
-		"-drive", "file=target.qcow2,format=qcow2,if=none,id=target", "-device", "virtio-blk-pci,drive=target,serial=karibako-prepare",
-		"-cdrom", "seed.iso",
-	)
-	cmd.Dir = stage
-	var qemuError bytes.Buffer
-	cmd.Stderr = &qemuError
-	release, err := startVMM(cmd)
-	if err != nil {
+	if err := s.runSystemdPreparationHelper(ctx, qemu, stage); err != nil {
 		return "", err
-	}
-	err = cmd.Wait()
-	release()
-	if err != nil {
-		return "", fmt.Errorf("run offline image preparation helper: %w: %s", err, qemuError.Bytes())
-	}
-	console, err := os.ReadFile(filepath.Join(stage, "console.log"))
-	if err != nil {
-		return "", err
-	}
-	if !bytes.Contains(console, []byte("\nKARIBAKO-PREPARED-MASK\r\n")) {
-		return "", errors.New("offline image preparation helper shut down before confirming the mask")
 	}
 	path := filepath.Join(result, "image.qcow2")
-	if err := prepareImageCommand(ctx, stage, img, "convert", "-q", "-c", "-f", "qcow2", "-O", "qcow2", "target.qcow2", path); err != nil {
+	if err := prepareImageCommand(ctx, stage, img, "convert", "-q", "-f", "qcow2", "-O", "qcow2", "target.qcow2", path); err != nil {
 		return "", err
 	}
 	if err := standaloneBase(img, path); err != nil {
@@ -214,10 +191,54 @@ func (s Store) PrepareSystemdBase(ctx context.Context, guest project.Guest) (str
 	return filepath.Join(dir, "image.qcow2"), nil
 }
 
+func (s Store) runSystemdPreparationHelper(ctx context.Context, qemu, stage string) error {
+	releaseMemory, err := s.reserveImageMemory(ctx)
+	if err != nil {
+		return err
+	}
+	defer releaseMemory()
+	helperCtx, stopHelper := context.WithTimeout(ctx, 3*time.Minute)
+	defer stopHelper()
+	cmd := exec.CommandContext(helperCtx, qemu,
+		"-name", "karibako-image-prepare", "-no-user-config", "-nodefaults", "-machine", "q35", "-accel", Accelerator,
+		"-cpu", "host", "-smp", "1", "-m", strconv.Itoa(imagePreparationMemory), "-display", "none", "-nic", "none", "-no-reboot",
+		"-boot", "strict=on", "-smbios", "type=1,serial=ds=nocloud", "-monitor", "none", "-serial", "file:console.log",
+		"-drive", "file=alpine.qcow2,format=qcow2,if=none,id=helper", "-device", "virtio-blk-pci,drive=helper,bootindex=1",
+		"-drive", "file=target.qcow2,format=qcow2,if=none,id=target", "-device", "virtio-blk-pci,drive=target,serial=karibako-prepare",
+		"-cdrom", "seed.iso",
+	)
+	cmd.Dir = stage
+	var qemuError bytes.Buffer
+	cmd.Stderr = &qemuError
+	release, err := startVMM(cmd)
+	if err != nil {
+		return err
+	}
+	err = cmd.Wait()
+	release()
+	if helperCtx.Err() != nil {
+		return fmt.Errorf("run offline image preparation helper: %w", helperCtx.Err())
+	}
+	if err != nil {
+		return fmt.Errorf("run offline image preparation helper: %w: %s", err, qemuError.Bytes())
+	}
+	console, err := os.ReadFile(filepath.Join(stage, "console.log"))
+	if err != nil {
+		return err
+	}
+	if !bytes.Contains(console, []byte("\nKARIBAKO-PREPARED-MASK\r\n")) {
+		return errors.New("offline image preparation helper shut down before confirming the mask")
+	}
+	return nil
+}
+
 func prepareImageCommand(ctx context.Context, dir, program string, args ...string) error {
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
 	if output, err := cmd.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return fmt.Errorf("prepare image with %s %s: %w: %s", filepath.Base(program), args[0], err, output)
 	}
 	return nil

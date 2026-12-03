@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+trap 'poweroff' EXIT
 [ "$(ls /sys/class/net)" = lo ]
 root=$(mktemp -d)
 for disk in /sys/block/vd*; do
@@ -10,11 +11,10 @@ for disk in /sys/block/vd*; do
 done
 [ -b "$target" ]
 mount -t ext4 -o noatime,nodev,nosuid,noexec "$target" "$root"
-trap 'umount "$root"' EXIT
+trap 'umount "$root" || true; poweroff' EXIT
 grep -E '^ID=(ubuntu|debian)$' "$root/usr/lib/os-release"
 ln -s /dev/null "$root/etc/systemd/system/systemd-networkd-wait-online.service"
 umount "$root"
-trap - EXIT
+trap 'poweroff' EXIT
 sync
 printf '\nKARIBAKO-PREPARED-MASK\n' >/dev/ttyS0
-poweroff
