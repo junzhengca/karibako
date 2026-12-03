@@ -23,11 +23,13 @@ import (
 	"github.com/junzhengca/karibako/internal/project"
 )
 
-func machineArgs(sp Spec, address, uefiCode, windowsBase string) []string {
+func machineArgs(sp Spec, address, uefiCode, windowsBase string, withoutHPET bool) []string {
 	_, port, _ := net.SplitHostPort(address)
 	machine := "q35"
 	if GuestArch == "arm64" {
 		machine = "virt,highmem=on"
+	} else if Accelerator == "hvf" && withoutHPET {
+		machine += ",hpet=off"
 	}
 	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", machine, "-accel", Accelerator,
 		"-smp", strconv.Itoa(sp.CPUs), "-m", strconv.Itoa(sp.MemoryMiB), "-display", "none", "-nic", "none", "-no-reboot",
@@ -185,7 +187,8 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 			return errors.New("missing instance UEFI NVRAM file efivars.fd")
 		}
 	}
-	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode, windowsBase)...)
+	withoutHPET := os.Getenv(intelHVFDisableHPETEnv) == "true"
+	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode, windowsBase, withoutHPET)...)
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
 	if Accelerator == "hvf" && GuestArch == "amd64" {
