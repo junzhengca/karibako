@@ -19,6 +19,8 @@ New sandboxes that request packs record their recipe pins in a versioned `packs.
 
 Pack disk budgets use setup progress version 2 to record each disk check together with the exact pending guest commands. The CLI resumes existing version 1 records without conversion. An older CLI refuses version 2 progress before running a setup command. The checks use existing guest commands over SSH, so a live supervisor needs no restart.
 
+Offline kit archives use a versioned manifest. Imports verify the exact stock base pin and guest architecture using the candidate CLI. Alpine packages imported into the data home's `apks` directory serve as a fallback when the installed package set is unavailable. Existing data homes, installed packages, and instance protocols need no conversion.
+
 ## Build and test
 
 Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Shared changes run natively on Intel and cross-build for Apple Silicon. Apple Silicon-specific changes also run on a native Apple Silicon runner. Dispatch the macOS workflow manually for the full qualification and its release artifacts.

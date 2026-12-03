@@ -36,18 +36,24 @@ func Create(dir, guestBridge string, services ...Services) error {
 }
 
 func create(dir, guestBridge, manifest string, services ...Services) (err error) {
-	return createLinux(dir, guestBridge, manifest, "openrc", "", "", nil, services...)
+	return createLinux(dir, guestBridge, filepath.Dir(guestBridge), manifest, "openrc", "", "", nil, services...)
 }
 
-func CreateLinux(dir, guestBridge, distro, initSystem, bootstrap, serviceSetup string, packages []string, services Services) error {
+func CreateLinux(dir, guestBridge, home, distro, initSystem, bootstrap, serviceSetup string, packages []string, services Services) error {
 	manifest := ""
+	bundle := filepath.Dir(guestBridge)
 	if distro == "alpine" {
 		manifest = apkManifest
+		var err error
+		bundle, err = AlpinePackageBundle(bundle, home)
+		if err != nil {
+			return err
+		}
 	}
-	return createLinux(dir, guestBridge, manifest, initSystem, bootstrap, serviceSetup, packages, services)
+	return createLinux(dir, guestBridge, bundle, manifest, initSystem, bootstrap, serviceSetup, packages, services)
 }
 
-func createLinux(dir, guestBridge, manifest, initSystem, bootstrap, serviceSetup string, packages []string, services ...Services) (err error) {
+func createLinux(dir, guestBridge, bundle, manifest, initSystem, bootstrap, serviceSetup string, packages []string, services ...Services) (err error) {
 	writer, err := iso9660.NewWriter()
 	if err != nil {
 		return err
@@ -107,7 +113,7 @@ func createLinux(dir, guestBridge, manifest, initSystem, bootstrap, serviceSetup
 	if err = writer.AddLocalFile(guestBridge, "guestbridge"); err != nil {
 		return err
 	}
-	if err = readAlpinePackages(filepath.Dir(guestBridge), manifest, func(i int, data []byte) error {
+	if err = readAlpinePackages(bundle, manifest, func(i int, _ string, data []byte) error {
 		// Short aliases preserve the extension under ISO9660 filename mangling.
 		return writer.AddFile(bytes.NewReader(data), fmt.Sprintf("apks/pkg%d.apk", i))
 	}); err != nil {
@@ -170,7 +176,36 @@ func CheckAlpinePackages(bundle string) error {
 	return readAlpinePackages(bundle, apkManifest, nil)
 }
 
-func readAlpinePackages(bundle, manifest string, add func(int, []byte) error) error {
+// AlpinePackageBundle selects the installed package directory or the home cache
+// populated by an imported kit. Only a complete verified set is selected.
+func AlpinePackageBundle(installed, home string) (string, error) {
+	err := CheckAlpinePackages(installed)
+	if err == nil {
+		return installed, nil
+	}
+	if CheckAlpinePackages(home) == nil {
+		return home, nil
+	}
+	return "", err
+}
+
+func AlpinePackageNames() []string {
+	var names []string
+	for _, line := range strings.Split(strings.TrimSpace(apkManifest), "\n") {
+		if fields := strings.Fields(line); len(fields) == 2 {
+			names = append(names, fields[1])
+		}
+	}
+	return names
+}
+
+func ReadAlpinePackages(bundle string, add func(string, []byte) error) error {
+	return readAlpinePackages(bundle, apkManifest, func(_ int, name string, data []byte) error {
+		return add(name, data)
+	})
+}
+
+func readAlpinePackages(bundle, manifest string, add func(int, string, []byte) error) error {
 	if manifest == "" {
 		return nil
 	}
@@ -192,7 +227,7 @@ func readAlpinePackages(bundle, manifest string, add func(int, []byte) error) er
 			}
 			problems = append(problems, err)
 		} else if add != nil {
-			if err := add(i, data); err != nil {
+			if err := add(i, fields[1], data); err != nil {
 				return err
 			}
 		}

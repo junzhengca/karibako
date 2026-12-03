@@ -18,7 +18,7 @@ import (
 // Account for the recipe, tar headers and padding in addition to payload bytes.
 // One archive may contain the distinct payloads for each OS/architecture.
 const packPlatformCount = 4
-const maxPackArchiveBytes = packPlatformCount*MaxPackBytes + (4 << 20)
+const MaxPackArchiveBytes = packPlatformCount*MaxPackBytes + (4 << 20)
 
 type archivedPackFile struct {
 	digest string
@@ -35,8 +35,8 @@ func InstallPackArchive(home, name, version, filename, archiveSHA string) (strin
 	if err != nil {
 		return "", err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxPackArchiveBytes {
-		return "", fmt.Errorf("expected a regular pack archive up to %d bytes", maxPackArchiveBytes)
+	if !info.Mode().IsRegular() || info.Size() > MaxPackArchiveBytes {
+		return "", fmt.Errorf("expected a regular pack archive up to %d bytes", MaxPackArchiveBytes)
 	}
 	src, err := os.Open(filename)
 	if err != nil {
@@ -137,7 +137,7 @@ func ensurePackDir(root *os.Root, name string) (*os.Root, error) {
 }
 
 func extractPackArchive(root *os.Root, src io.Reader, want string) (map[string]archivedPackFile, error) {
-	raw := &io.LimitedReader{R: src, N: maxPackArchiveBytes + 1}
+	raw := &io.LimitedReader{R: src, N: MaxPackArchiveBytes + 1}
 	hash := sha256.New()
 	buffer := bufio.NewReader(io.TeeReader(raw, hash))
 	var stream io.Reader = buffer
@@ -149,13 +149,13 @@ func extractPackArchive(root *os.Root, src io.Reader, want string) (map[string]a
 		defer gzipStream.Close()
 		stream = gzipStream
 	}
-	limited := &io.LimitedReader{R: stream, N: maxPackArchiveBytes + 1}
+	limited := &io.LimitedReader{R: stream, N: MaxPackArchiveBytes + 1}
 	digests, err := unpackPackArchive(root, limited)
 	if err != nil {
 		return nil, err
 	}
 	if raw.N == 0 || limited.N == 0 {
-		return nil, fmt.Errorf("pack archive exceeds %d bytes", maxPackArchiveBytes)
+		return nil, fmt.Errorf("pack archive exceeds %d bytes", MaxPackArchiveBytes)
 	}
 	if !strings.EqualFold(fmt.Sprintf("%x", hash.Sum(nil)), want) {
 		return nil, errors.New("pack archive SHA-256 mismatch")
@@ -194,15 +194,8 @@ func unpackPackArchive(root *os.Root, data *io.LimitedReader) (map[string]archiv
 				continue
 			}
 		}
-		if !portablePath(name) || len(names) > packPlatformCount*MaxPackFiles*8 {
-			return nil, fmt.Errorf("invalid or excessive pack archive paths at %q", name)
-		}
-		for p := name; p != "."; p = path.Dir(p) {
-			key := strings.ToLower(p)
-			if prev, ok := names[key]; ok && prev != p {
-				return nil, fmt.Errorf("conflicting pack archive path %q", p)
-			}
-			names[key] = p
+		if err := registerPackArchivePath(names, name); err != nil {
+			return nil, err
 		}
 		target := filepath.FromSlash(name)
 		if directory {
@@ -239,6 +232,20 @@ func unpackPackArchive(root *os.Root, data *io.LimitedReader) (map[string]archiv
 		}
 		digests[name] = archivedPackFile{fmt.Sprintf("%x", hash.Sum(nil)), h.Size}
 	}
+}
+
+func registerPackArchivePath(names map[string]string, name string) error {
+	if !portablePath(name) || len(names) > packPlatformCount*MaxPackFiles*8 {
+		return fmt.Errorf("invalid or excessive pack archive paths at %q", name)
+	}
+	for p := name; p != "."; p = path.Dir(p) {
+		key := strings.ToLower(p)
+		if prev, ok := names[key]; ok && prev != p {
+			return fmt.Errorf("conflicting pack archive path %q", p)
+		}
+		names[key] = p
+	}
+	return nil
 }
 
 func checkPackTarPadding(src io.Reader) error {
