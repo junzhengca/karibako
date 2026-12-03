@@ -36,7 +36,7 @@ type packFile struct {
 	Executable bool   `toml:"executable"`
 }
 
-func resolvePacks(home string, requested []pack, cfg *Config, report func(error)) error {
+func resolvePacks(home string, requested []PackPin, cfg *Config, report func(error)) error {
 	if len(requested) == 0 {
 		return nil
 	}
@@ -119,7 +119,7 @@ func resolvePacks(home string, requested []pack, cfg *Config, report func(error)
 	return nil
 }
 
-func loadPackRecipe(home string, p pack) (recipe packRecipe, err error) {
+func loadPackRecipe(home string, p PackPin) (recipe packRecipe, err error) {
 	if !validName.MatchString(p.Name) || !validVersion.MatchString(p.Version) || !sha256Hex.MatchString(p.SHA256) {
 		return recipe, fmt.Errorf("invalid installed pack %q version %q (name, version and SHA-256 required)", p.Name, p.Version)
 	}
