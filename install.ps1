@@ -97,7 +97,10 @@ function Write-KaribakoInstallHistory([string]$History, [string]$Verification, [
         $status = Join-Path $History 'status'
         $pending = Join-Path $History '.status'
         [IO.File]::WriteAllText($pending, "verification=$Verification`nactivation=$Activation`n")
-        if ([IO.File]::Exists($status)) { [IO.File]::Replace($pending, $status, $null) }
+        if ([IO.File]::Exists($status)) {
+            # Windows PowerShell binds a plain null string as an empty backup path.
+            [IO.File]::Replace($pending, $status, [NullString]::Value)
+        }
         else { [IO.File]::Move($pending, $status) }
     } catch { Write-Warning 'Could not update Karibako installer history.' }
 }
