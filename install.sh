@@ -62,12 +62,12 @@ set -eu
 candidate=$1
 active=$2
 selected=$3
-release=$4
+candidate_release=$4
 legacy=$5
 check_only=$6
 if [ -n "$selected" ]; then export KARIBAKO_HOME="$selected"; fi
 version=$("$candidate" version)
-[ "$version" = "$release" ] || { echo "Expected Karibako $release, got $version" >&2; exit 1; }
+[ "$version" = "$candidate_release" ] || { echo "Expected Karibako $candidate_release, got $version" >&2; exit 1; }
 active_version=
 if [ -n "$active" ]; then active_version=$("$active" version) || active_version=unknown; fi
 if [ "$legacy" = false ]; then
