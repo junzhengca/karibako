@@ -6,7 +6,10 @@ permissions:
   contents: read
 jobs:
   linux:
-    runs-on: ubuntu-24.04-arm
+    strategy:
+      matrix:
+        runner: [ubuntu-22.04-arm, ubuntu-24.04-arm, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Probe Linux Arm hardware acceleration
         run: |
@@ -50,3 +53,33 @@ jobs:
           "PROCESSOR_ARCHITECTURE=$env:PROCESSOR_ARCHITECTURE PROCESSOR_ARCHITEW6432=$env:PROCESSOR_ARCHITEW6432"
           $env:KARIBAKO_HOME = Join-Path $env:RUNNER_TEMP 'isolated probe state'
           try { & .\install.ps1 -Check; 'Bootstrap check succeeded.' } catch { "Bootstrap check refused: $($_.Exception.Message)" }
+      - name: Exercise the released x64 CLI and lifecycle on the Arm runner
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'alpha arm probe')
+          gh release download v0.1-alpha -p 'karibako-windows-amd64.zip*' -D $root.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch alpha ZIP.' }
+          $zip = Join-Path $root.FullName 'karibako-windows-amd64.zip'
+          $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          if ((Get-Content -LiteralPath "$zip.sha256") -ne "$digest  karibako-windows-amd64.zip") {
+            throw 'Unexpected alpha archive checksum.'
+          }
+          $bundle = Join-Path $root.FullName 'bundle'
+          Expand-Archive -LiteralPath $zip -DestinationPath $bundle
+          $env:KARIBAKO_HOME = Join-Path $root.FullName 'private state'
+          $kb = & (Join-Path $bundle 'install.ps1') -InstallRoot (Join-Path $root.FullName 'cli')
+          & $kb version
+          $env:KARIBAKO_QEMU_DIR = & (Join-Path $bundle 'install-qemu.ps1') -InstallRoot (Join-Path $root.FullName 'qemu')
+          & $kb doctor --json
+          "doctor exit=$LASTEXITCODE"
+          $image = & $kb image pull
+          if ($LASTEXITCODE -ne 0) { throw 'Could not stage Alpine.' }
+          try {
+            & .\scripts\test-sandbox.ps1 -Karibako $kb -BaseImage $image
+            'Two-VM lifecycle passed.'
+          } catch {
+            "Two-VM lifecycle stopped: $($_.Exception.Message)"
+          }
