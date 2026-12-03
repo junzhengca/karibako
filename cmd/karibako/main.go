@@ -58,6 +58,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
   karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
+  karibako matrix retry MATRIX.json
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
   karibako service revoke INSTANCE_ID BINDING
@@ -308,6 +309,10 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	}
 	if len(o.workspacePaths) > 0 && (o.repo == "" || o.snapshot || o.lfs || o.trackedWorktree || o.index || len(o.submodulePaths) > 0) {
 		return o, errors.New("--path requires a committed --repo import without --snapshot, --lfs, --tracked-worktree, --index, or --submodule")
+	}
+	if matrix != nil && matrix.recorded != nil {
+		o.repo = matrix.recorded.Repo
+		o.configPath = matrix.recorded.Inputs.ConfigPath
 	}
 	if o.repo != "" {
 		abs, err := filepath.Abs(o.repo)
