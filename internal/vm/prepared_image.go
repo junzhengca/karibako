@@ -162,6 +162,9 @@ func (s Store) PrepareSystemdBase(ctx context.Context, guest project.Guest) (str
 	if err := copyFile(source, path, 0600); err != nil {
 		return "", err
 	}
+	if err := image.Verify(path); err != nil {
+		return "", fmt.Errorf("verify staged source image: %w", err)
+	}
 	if err := s.runSystemdPreparationHelper(ctx, qemu, stage); err != nil {
 		return "", err
 	}

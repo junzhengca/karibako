@@ -60,6 +60,11 @@ func (i LinuxImage) Ensure(home string, offline bool) (string, error) {
 	return cache(home, i.Filename, i.URL, i.Digest, i.limit(), offline, i.Local)
 }
 
+// Verify checks a local file against the pinned image digest and size limit.
+func (i LinuxImage) Verify(path string) error {
+	return verifyFile(path, i.Digest, i.limit())
+}
+
 // CheckOffline checks the verified cache or a named local source without
 // creating the cached copy that Ensure would make.
 func (i LinuxImage) CheckOffline(home string) error {
