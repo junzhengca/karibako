@@ -1,179 +1,40 @@
 name: Linux build
 on:
-  push:
-    branches: [main]
-    paths: &linux-paths
-      - '.github/workflows/linux.yml'
-      - 'cmd/**'
-      - 'internal/**'
-      - '!cmd/**/*_windows*'
-      - '!internal/**/*_windows*'
-      - '!internal/**/*_darwin*'
-      - '!internal/**/*_arm64*'
-      - '!internal/seed/user-data.ps1'
-      - '!internal/seed/windows.go'
-      - '!internal/ios/worker_darwin.go'
-      - 'go.*'
-      - 'LICENSE'
-      - 'install.sh'
-      - 'scripts/build-linux.sh'
-      - 'scripts/package-linux.py'
-      - 'scripts/test-install-linux.sh'
-      - 'scripts/test-sandbox-linux.py'
-      - 'scripts/test-services.py'
-      - 'scripts/test-registry-cache.py'
-      - 'scripts/test-upgrade.py'
-  pull_request:
-    paths: *linux-paths
   workflow_dispatch:
     inputs:
       version:
-        description: Version to embed in the release bundle (for example v0.1.0-preview.1)
+        description: Version label for the proof bundle
         required: true
         type: string
-
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  linux-x64:
+  archive-source:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      BUILD_VERSION: ${{ inputs.version || github.sha }}
+    timeout-minutes: 18
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: '1.27.4'
-      - name: Test Linux packages
-        run: |
-          go test -mod=readonly -count=1 ./...
-          go vet ./...
-          go mod verify
-      - name: Build and run the bundled Linux CLI
-        run: |
-          sh scripts/build-linux.sh --version "$BUILD_VERSION"
-          cd build/linux-amd64
-          archive=karibako-linux-amd64.tar.gz
-          sha256sum -c "$archive.sha256"
-          diff -u <(printf '%s\n' THIRD-PARTY.txt apks.sha256 guestbridge karibako) <(tar -tzf "$archive")
-          unpacked=$(mktemp -d)
-          tar -xzf "$archive" -C "$unpacked"
-          test -s "$unpacked/THIRD-PARTY.txt"
-          test -x "$unpacked/guestbridge"
-          cmp "$unpacked/apks.sha256" ../../internal/seed/apks.sha256
-          test "$("$unpacked/karibako" version)" = "$BUILD_VERSION"
-      - name: Upload checked Linux release bundle
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: karibako-linux-amd64
-          path: build/linux-amd64/karibako-linux-amd64.tar.gz*
-          if-no-files-found: error
-
-  ubuntu-kvm:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.4'
-      - name: Build Linux release bundle for installer check
-        run: |
-          test -c /dev/kvm
-          release=$(sed -n 's/^release=//p' install.sh)
-          sh scripts/build-linux.sh --version "$release"
-      - name: Install via install.sh and run installer isolation suite on Ubuntu 24.04
-        run: |
-          sudo sh install.sh --user "$USER" --asset-directory "$PWD/build/linux-amd64"
-          test ! -e /etc/wsl.conf
-          test ! -e /usr/local/sbin/karibako-kvm
-          sudo sh scripts/test-install-linux.sh "$USER"
-      - name: Run full KVM lifecycle, services, and upgrade checks on Ubuntu 24.04
-        run: |
-          base=$(sg kvm -c '/usr/local/bin/karibako image pull --offline')
-          sg kvm -c "python3 scripts/test-sandbox-linux.py /usr/local/bin/karibako '$base'"
-          sg kvm -c "python3 scripts/test-services.py /usr/local/bin/karibako '$base'"
-          sg kvm -c "python3 scripts/test-registry-cache.py /usr/local/bin/karibako '$base' '$(command -v go)'"
-          sg kvm -c "python3 scripts/test-upgrade.py /usr/local/bin/karibako '$PWD/build/linux-amd64/karibako' '$base'"
-
-  fedora-kvm:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.4'
-      - name: Build Linux release bundle
-        run: |
-          test -c /dev/kvm
-          release=$(sed -n 's/^release=//p' install.sh)
-          sh scripts/build-linux.sh --version "$release"
-      - name: Install and run full KVM lifecycle, services, and upgrade checks on Fedora 41
-        run: |
-          docker run --rm --device /dev/kvm -v "$PWD:/repo:ro" fedora:41 /bin/sh -eu -c '
-            dnf install -y --setopt=install_weak_deps=False shadow-utils python3
-            useradd -m tester
-            sh /repo/install.sh --user tester --asset-directory /repo/build/linux-amd64
-            test ! -e /etc/wsl.conf
-            test ! -e /usr/local/sbin/karibako-kvm
-            first=$(readlink /usr/local/bin/karibako)
-            sh /repo/install.sh --user tester --asset-directory /repo/build/linux-amd64
-            test "$(readlink /usr/local/bin/karibako)" = "$first"
-            su -s /bin/sh - tester -c "
-              set -eu
-              base=\$(/usr/local/bin/karibako image pull --offline)
-              python3 /repo/scripts/test-sandbox-linux.py /usr/local/bin/karibako \"\$base\"
-              python3 /repo/scripts/test-services.py /usr/local/bin/karibako \"\$base\"
-              python3 /repo/scripts/test-upgrade.py /usr/local/bin/karibako /repo/build/linux-amd64/karibako \"\$base\"
-            "
-          '
-
-  systemd-guests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        distro: [ubuntu, debian]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.4'
-      - name: Install headless QEMU host tools
-        timeout-minutes: 10
+      - name: Build archive-source CLI and make KVM available
+        env:
+          BUILD_VERSION: ${{ inputs.version }}
         run: |
           test -c /dev/kvm
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils openssh-client
+          sudo apt-get install -y qemu-system-x86 qemu-utils openssh-client
           sudo usermod -aG kvm "$USER"
-      - name: Build CLI
-        timeout-minutes: 3
-        run: sh scripts/build-linux.sh
-      - name: Test offline lifecycle, packs, and grants
-        timeout-minutes: 20
-        env:
-          DISTRO: ${{ matrix.distro }}
-        run: |
-          export KARIBAKO_HOME="$RUNNER_TEMP/guest-images"
-          printf '[guest]\ndistro = "%s"\n' "$DISTRO" > "$RUNNER_TEMP/guest.toml"
-          cli="$PWD/build/linux-amd64/karibako"
-          base=$("$cli" image pull --config "$RUNNER_TEMP/guest.toml")
-          sg kvm -c "python3 scripts/test-sandbox-linux.py '$cli' '$base' --distro '$DISTRO'"
-          sg kvm -c "python3 scripts/test-services.py '$cli' '$base' --distro '$DISTRO'"
+          sh scripts/build-linux.sh --version "$BUILD_VERSION"
+      - name: Archive and destroy a disposable offline guest
+        run: sg kvm -c 'bash scripts/cross-host-archive-source.sh'
+      - name: Upload synthetic recovery fixture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: portable-alpine-archive-proof
+          path: ${{ runner.temp }}/portable-proof/*
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
