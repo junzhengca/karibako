@@ -148,7 +148,7 @@ $vars = Join-Path $work 'efivars.fd'
 Copy-Item (Join-Path $share 'edk2-i386-vars.fd') $vars
 $serial = Join-Path $work 'console.log'
 $args = @(
-    '-machine','q35','-accel','whpx','-m','4096','-smp','4','-display','none',
+    '-machine','q35','-accel','whpx','-cpu','qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+3dnowprefetch,-svm','-m','4096','-smp','4','-display','none',
     '-nic','none','-rtc','base=localtime,driftfix=slew',
     '-drive',"if=pflash,format=raw,readonly=on,file=`"$(Join-Path $share 'edk2-x86_64-code.fd')`"",
     '-drive',"if=pflash,format=raw,file=`"$vars`"",
@@ -166,6 +166,36 @@ try {
 if (!(Select-String -Path $serial -SimpleMatch 'KARIBAKO-OFFICIAL-PREPARED' -Quiet)) { throw 'No preparation success marker.' }
 $hash = (Get-FileHash -Algorithm SHA256 $base).Hash.ToLowerInvariant()
 Run-Command $imageTool @('info', $base)
+
+Write-Host 'Comparing the unmodified Windows CPU selection on the exact prepared digest.'
+$baseline = (Resolve-Path .\build\karibako-baseline.exe).Path
+$baselineConsole = Join-Path $work 'baseline-console.log'
+$baselineSupervisor = Join-Path $work 'baseline-supervisor.log'
+$watch = Start-Job -ArgumentList $env:KARIBAKO_HOME, $baselineConsole, $baselineSupervisor -ScriptBlock {
+    param($homeDir, $console, $supervisor)
+    while ($true) {
+        $dir = Get-ChildItem -LiteralPath (Join-Path $homeDir 'instances') -Directory -Filter 'windows-check-*' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($dir) {
+            Copy-Item -LiteralPath (Join-Path $dir.FullName 'console.log') -Destination $console -Force -ErrorAction SilentlyContinue
+            Copy-Item -LiteralPath (Join-Path $dir.FullName 'supervisor.log') -Destination $supervisor -Force -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Milliseconds 600
+    }
+}
+try {
+    $baselineOut = Join-Path $work 'baseline.stdout'
+    $baselineErr = Join-Path $work 'baseline.stderr'
+    $probeArgs = @('check','windows-image','--image',(Split-Path -Leaf $base),'--image-sha256',$hash,'--disk','64','--json')
+    $baselineProcess = Start-Process -FilePath $baseline -ArgumentList $probeArgs -Wait -PassThru -RedirectStandardOutput $baselineOut -RedirectStandardError $baselineErr
+    Write-Host "Baseline public check exit code $($baselineProcess.ExitCode)"
+    foreach ($log in $baselineOut, $baselineErr, $baselineConsole, $baselineSupervisor) {
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Out-Host }
+    }
+} finally {
+    Stop-Job $watch -ErrorAction SilentlyContinue
+    Remove-Job $watch -Force -ErrorAction SilentlyContinue
+}
+Write-Host 'Comparing the experimental CPU selection on the same prepared digest.'
 $usage = & $cli check windows-image --image (Split-Path -Leaf $base) --image-sha256 $hash --disk 128 --json
 $status = $LASTEXITCODE
 $usage | Out-Host

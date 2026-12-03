@@ -31,6 +31,9 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) 
 	if accel == "kvm" || accel == "hvf" {
 		cpu = "host"
 	}
+	if accel == "whpx" && sp.IsWindowsGuest() {
+		cpu = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+3dnowprefetch,-svm"
+	}
 	if GuestArch == "arm64" {
 		machine = "virt,highmem=on"
 	} else if accel == "hvf" {
