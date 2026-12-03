@@ -183,6 +183,7 @@ type options struct {
 	workspacePaths         []string
 	bundle                 string
 	waitForMemory          bool
+	probeBoot              bool
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -481,6 +482,11 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	}
 	if err != nil {
 		return sp, err
+	}
+	if o.probeBoot {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 	}
 	var head string
 	guestOS := sp.EffectiveGuestOS()
@@ -1275,14 +1281,15 @@ func writeRunReceipt(f *os.File, sp vm.Spec, status int, elapsed time.Duration) 
 }
 
 func probeBoot(ctx context.Context, s vm.Store, out io.Writer) error {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
-	defer cancel()
 	name := tempName()
 	cfg := project.DefaultConfig(project.GuestLinux)
 	cfg.DiskGiB = 4
-	sp, err := create(ctx, s, name, options{ref: "HEAD", config: cfg}, io.Discard)
+	// Boot uses the VM's stage-specific deadlines, including software recovery.
+	sp, err := create(ctx, s, name, options{ref: "HEAD", config: cfg, probeBoot: true}, io.Discard)
 	if err == nil {
-		err = s.Run(ctx, sp, []string{"uname", "-sm"}, nil, out, out)
+		commandCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		err = s.Run(commandCtx, sp, []string{"uname", "-sm"}, nil, out, out)
+		cancel()
 	}
 	if err != nil {
 		if dir, dirErr := s.Dir(name); dirErr == nil {
