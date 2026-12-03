@@ -13,9 +13,23 @@ func serviceCLI(s vm.Store, args []string, out, errout io.Writer) error {
 	if len(args) == 3 && args[0] == "revoke" {
 		return s.RevokeService(args[1], args[2])
 	}
+	if len(args) > 0 && args[0] == "usage" {
+		if len(args) > 2 {
+			return errors.New("usage: service usage [NAME]")
+		}
+		var name string
+		if len(args) == 2 {
+			name = args[1]
+		}
+		report, err := s.ServiceUsage(name)
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, report)
+	}
 	const usage = "usage: service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]"
 	if len(args) < 2 || args[0] != "grant" {
-		return errors.New(usage + "\n       service revoke INSTANCE_ID BINDING")
+		return errors.New(usage + "\n       service revoke INSTANCE_ID BINDING\n       service usage [NAME]")
 	}
 	o := project.GrantOptions{Name: args[1]}
 	fs := flag.NewFlagSet("service grant", flag.ContinueOnError)
