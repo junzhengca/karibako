@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/broker"
@@ -54,9 +55,13 @@ type Guest struct {
 }
 
 type Config struct {
+	Forwards map[string]int `json:"forwards,omitempty"`
+
 	manifest         manifest
 	packRequirements []resolvedPackRequirements
 	Source           string                 `json:"-"`
+	Profile          string                 `json:"profile,omitempty"`
+	ResourceSources  map[string]string      `json:"-"`
 	Guest            Guest                  `json:"guest"`
 	CPUs             int                    `json:"vcpus"`
 	MemoryMiB        int                    `json:"memory_mib"`
@@ -65,6 +70,9 @@ type Config struct {
 	TaskOptions      map[string]TaskOptions `json:"task_options,omitempty"`
 	Hooks            [][]string             `json:"hooks,omitempty"`
 	Files            []File                 `json:"files,omitempty"`
+	PackComponents   map[string][]string    `json:"pack_components,omitempty"`
+	PackDisk         map[int]PackDiskBudget `json:"-"`
+	PackSelections   []PackSelection        `json:"-"`
 	Services         []Service              `json:"services,omitempty"`
 }
 
@@ -140,6 +148,14 @@ func (c *Config) Validate() error {
 			return errors.New("Android emulator services require a Linux sandbox")
 		}
 	}
+	for name, port := range c.Forwards {
+		if !serviceName.MatchString(name) {
+			return fmt.Errorf("invalid project forward name %q", name)
+		}
+		if port < 1 || port > 65535 {
+			return fmt.Errorf("guest forward port for %q must be between 1 and 65535", name)
+		}
+	}
 	return nil
 }
 
@@ -190,15 +206,17 @@ func (g *Guest) LinuxImage() (assets.LinuxImage, error) {
 }
 
 type Service struct {
-	Name     string   `toml:"name" json:"name"`
-	Kind     string   `toml:"kind" json:"kind"`
-	Port     int      `toml:"port" json:"port"`
-	Methods  []string `toml:"methods" json:"methods"`
-	Endpoint string   `toml:"-" json:"endpoint"`
-	Image    string   `toml:"image" json:"image,omitempty"`
-	Runtime  string   `toml:"runtime" json:"runtime,omitempty"`
-	Device   string   `toml:"device_type" json:"device_type,omitempty"`
-	Template string   `toml:"-" json:"simulator_template,omitempty"`
+	Name          string         `toml:"name" json:"name"`
+	Kind          string         `toml:"kind" json:"kind"`
+	Port          int            `toml:"port" json:"port"`
+	Methods       []string       `toml:"methods" json:"methods"`
+	Endpoint      string         `toml:"-" json:"endpoint"`
+	Image         string         `toml:"image" json:"image,omitempty"`
+	Runtime       string         `toml:"runtime" json:"runtime,omitempty"`
+	Device        string         `toml:"device_type" json:"device_type,omitempty"`
+	Template      string         `toml:"-" json:"simulator_template,omitempty"`
+	ExpiresAt     time.Time      `toml:"-" json:"expires_at,omitzero"`
+	RequestBudget *RequestBudget `toml:"-" json:"request_budget,omitempty"`
 }
 
 const AndroidEmulator = "android-emulator"
@@ -212,35 +230,60 @@ var sshAlias = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 
 type grant struct {
 	Service
-	Repo         string `toml:"repo"`
-	HostEndpoint string `toml:"endpoint"`
-	SSHHost      string `toml:"ssh_host"`
-	TemplateID   string `toml:"simulator_template"`
+	Repo          string `toml:"repo"`
+	HostEndpoint  string `toml:"endpoint"`
+	SSHHost       string `toml:"ssh_host"`
+	TemplateID    string `toml:"simulator_template"`
+	Expiry        string `toml:"expires_at,omitempty"`
+	RequestLimit  int    `toml:"request_limit,omitempty"`
+	RequestWindow string `toml:"request_window,omitempty"`
+}
+
+type hostGrants struct {
+	Grants []grant `toml:"grants"`
 }
 
 var validName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
 var serviceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 var validVersion = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){0,2}(-[A-Za-z0-9][A-Za-z0-9.-]*)?$`)
 
-type pack struct {
-	Name    string `toml:"name"`
-	Version string `toml:"version"`
-	SHA256  string `toml:"sha256"`
+// PackPin identifies the exact recipe a project requests.
+type PackPin struct {
+	Name       string   `toml:"name" json:"name"`
+	Version    string   `toml:"version" json:"version"`
+	SHA256     string   `toml:"sha256" json:"sha256"`
+	Components []string `toml:"components,omitempty" json:"components,omitempty"`
+}
+
+// PackSelection records the files and setup range chosen for a pinned pack.
+type PackSelection struct {
+	Recipe        PackPin  `json:"recipe"`
+	Components    []string `json:"selected_components,omitempty"`
+	Payloads      []File   `json:"payloads"`
+	FirstSetup    int      `json:"first_setup_command,omitempty"`
+	SetupCommands int      `json:"setup_commands"`
+}
+
+func (c Config) PackPins() []PackPin {
+	pins := slices.Clone(c.manifest.Packs)
+	for i := range pins {
+		pins[i].SHA256 = strings.ToLower(pins[i].SHA256)
+		pins[i].Components = slices.Clone(pins[i].Components)
+	}
+	return pins
 }
 
 type manifest struct {
-	Guest     Guest `toml:"guest"`
-	Resources struct {
-		CPUs      *int `toml:"vcpus"`
-		MemoryMiB *int `toml:"memory_mib"`
-		DiskGiB   *int `toml:"disk_gib"`
-	} `toml:"resources"`
-	Tasks map[string]any `toml:"tasks"`
-	Hooks struct {
+	Forwards  map[string]int             `toml:"forwards"`
+	Guest     Guest                      `toml:"guest"`
+	Resources manifestResources          `toml:"resources"`
+	Tasks     map[string]any             `toml:"tasks"`
+	Profiles  map[string]manifestProfile `toml:"profiles"`
+	Hooks     struct {
 		Setup [][]string `toml:"setup"`
 	} `toml:"hooks"`
 	Services []Service `toml:"services"`
-	Packs    []pack    `toml:"packs"`
+	Packs    []PackPin `toml:"packs"`
 }
 
 // Load reads manifests without running commands or contacting services.
@@ -251,16 +294,23 @@ func Load(repo, home string) (Config, error) {
 // LoadFrom uses an explicit project manifest when source is nonempty.
 // Services always use the checkout as their grant scope.
 func LoadFrom(repo, home, source string) (Config, error) {
-	return loadFrom(repo, home, source, nil)
+	return LoadForPlan(repo, home, source, "", nil)
 }
 
-// LoadForOfflineCheck reports pack resolution failures independently and leaves
-// pack payload reads to the caller, so one broken input cannot mask the others.
-func LoadForOfflineCheck(repo, home, source string, report func(error)) (Config, error) {
-	return loadFrom(repo, home, source, report)
+// LoadProfile overlays the selected profile before resolving the project.
+func LoadProfile(repo, home, source, profile string) (Config, error) {
+	return LoadForProfilePlan(repo, home, source, "", profile, nil)
 }
 
-func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config, error) {
+// LoadForPlan resolves pack variants for the selected guest OS. An empty OS
+// uses the manifest default. When report is set, pack issues are collected for
+// offline checks without opening payload files.
+func LoadForPlan(repo, home, source, guestOS string, report func(error)) (Config, error) {
+	return LoadForProfilePlan(repo, home, source, guestOS, "", report)
+}
+
+// LoadForProfilePlan applies a profile and resolves packs for the selected guest OS.
+func LoadForProfilePlan(repo, home, source, guestOS, profile string, report func(error)) (Config, error) {
 	cfg := DefaultConfig(GuestLinux)
 	if repo != "" {
 		abs, err := filepath.Abs(repo)
@@ -275,6 +325,9 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 	explicit := source != ""
 	if !explicit {
 		if repo == "" {
+			if profile != "" {
+				return Config{}, fmt.Errorf("project profile %q requires a project manifest", profile)
+			}
 			return cfg, nil
 		}
 		source = filepath.Join(repo, "karibako.toml")
@@ -288,6 +341,9 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 	var project manifest
 	err := readManifest(filepath.Dir(source), filepath.Base(source), "", &project)
 	if !explicit && errors.Is(err, os.ErrNotExist) {
+		if profile != "" {
+			return Config{}, fmt.Errorf("project profile %q requires a project manifest", profile)
+		}
 		return cfg, nil
 	}
 	if err != nil {
@@ -296,34 +352,33 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 		}
 		return Config{}, err
 	}
-	guestOS := project.Guest.OS
-	if guestOS == "" {
-		guestOS = GuestLinux
+	manifestOS := project.Guest.OS
+	if manifestOS == "" {
+		manifestOS = GuestLinux
 	}
-	cfg = DefaultConfig(guestOS)
+	cfg = DefaultConfig(manifestOS)
 	cfg.Source = source
 	cfg.manifest = project
+	cfg.Forwards = project.Forwards
 	cfg.Guest = project.Guest
 	if cfg.Guest.OS == "" {
 		cfg.Guest.OS = GuestLinux
 	}
-	if project.Resources.CPUs != nil {
-		cfg.CPUs = *project.Resources.CPUs
-	}
-	if project.Resources.MemoryMiB != nil {
-		cfg.MemoryMiB = *project.Resources.MemoryMiB
-	}
-	if project.Resources.DiskGiB != nil {
-		cfg.DiskGiB = *project.Resources.DiskGiB
+	tasks, err := cfg.applyProfile(project, profile)
+	if err != nil {
+		return Config{}, err
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
-	cfg.Tasks, cfg.TaskOptions, err = parseTasks(project.Tasks)
+	cfg.Tasks, cfg.TaskOptions, err = parseTasks(tasks)
 	if err != nil {
 		return Config{}, err
 	}
-	if err := resolvePacks(home, project.Packs, &cfg, reportPackProblem); err != nil {
+	if guestOS == "" {
+		guestOS = cfg.Guest.OS
+	}
+	if err := resolvePacks(home, project.Packs, &cfg, guestOS, report); err != nil {
 		return Config{}, err
 	}
 	cfg.Hooks = append(cfg.Hooks, project.Hooks.Setup...)
@@ -358,30 +413,38 @@ func readManifest(dir, name, digest string, v any) error {
 }
 
 func readManifestAt(root *os.Root, name, digest string, v any) error {
-	info, err := root.Lstat(name)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s must be a regular file", name)
-	}
-	f, err := root.Open(name)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	opened, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return fmt.Errorf("%s must remain the same regular file while opening", name)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxManifestBytes+1))
+	data, err := readManifestDataAt(root, name)
 	if err != nil {
 		return err
 	}
 	return decodeManifest(name, data, digest, v)
+}
+
+func readManifestDataAt(root *os.Root, name string) ([]byte, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s must be a regular file", name)
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, fmt.Errorf("%s must remain the same regular file while opening", name)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxManifestBytes+1))
+	if err == nil && len(data) > MaxManifestBytes {
+		err = fmt.Errorf("%s exceeds %d bytes", name, MaxManifestBytes)
+	}
+	return data, err
 }
 
 const MaxManifestBytes = 256 << 10
@@ -417,9 +480,7 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 	if rel, err := filepath.Rel(repo, hostDir); err == nil && filepath.IsLocal(rel) {
 		return nil, errors.New("host grants must be stored outside the checkout")
 	}
-	var host struct {
-		Grants []grant `toml:"grants"`
-	}
+	var host hostGrants
 	if err := readManifest(hostDir, "config.toml", "", &host); err != nil {
 		return nil, fmt.Errorf("project services need host grants: %w", err)
 	}
@@ -464,45 +525,83 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 			return nil, grantMismatch(filepath.Join(hostDir, "config.toml"), *s, []locatedGrant{g})
 		}
 		if s.Kind == IOSSimulator {
-			if hasIOS || !iosRuntime.MatchString(s.Runtime) || !iosDevice.MatchString(s.Device) ||
-				s.Image != "" || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
+			if hasIOS {
 				return nil, errors.New("declare one iOS simulator with an iOS runtime and device type and omit image, endpoint and methods")
 			}
-			if (g.SSHHost == "" && hostOS != "darwin") || (g.SSHHost != "" && !sshAlias.MatchString(g.SSHHost)) {
-				return nil, errors.New("iOS Simulator requires a macOS host or a valid host-granted ssh_host alias")
-			}
-			s.Endpoint = g.SSHHost
-			if g.TemplateID != "" && !iosTemplate.MatchString(g.TemplateID) {
-				return nil, errors.New("simulator_template must be a simulator UUID")
-			}
-			s.Template = g.TemplateID
 			hasIOS = true
-			continue
-		}
-		if s.Runtime != "" || s.Device != "" || g.SSHHost != "" || g.TemplateID != "" {
-			return nil, errors.New("runtime, device_type, ssh_host and simulator_template are only supported for iOS simulators")
 		}
 		if s.Kind == AndroidEmulator {
-			if hostArch != "amd64" || (hostOS != "windows" && hostOS != "linux") {
-				return nil, errors.New("Android emulators require an x64 Windows or Linux host")
-			}
-			if hasAndroid || !androidImage.MatchString(s.Image) || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
+			if hasAndroid {
 				return nil, errors.New("declare one Android emulator with an x86_64 SDK image and omit endpoint and methods")
 			}
 			hasAndroid = true
-			continue
 		}
-		if s.Image != "" {
-			return nil, fmt.Errorf("image is only supported for Android emulators")
+		if err := bindService(s, g.grant); err != nil {
+			return nil, err
 		}
-		if len(s.Methods) == 0 {
-			return nil, fmt.Errorf("service %q needs explicit methods", s.Name)
-		}
-		effective := broker.Grant{Name: s.Name, Kind: s.Kind, Endpoint: g.HostEndpoint, Methods: s.Methods}
-		if err := effective.Validate(); err != nil {
-			return nil, fmt.Errorf("service %q: %w", s.Name, err)
-		}
-		s.Endpoint = g.HostEndpoint
 	}
 	return requests, nil
+}
+
+func bindService(s *Service, g grant) error {
+	expiresAt, err := grantExpiry(g.Expiry)
+	if err != nil {
+		return err
+	}
+	s.ExpiresAt = expiresAt
+	budget, err := resolveRequestBudget(g.RequestLimit, g.RequestWindow)
+	if err != nil {
+		return err
+	}
+	s.RequestBudget = budget
+	if s.Kind == IOSSimulator {
+		if !iosRuntime.MatchString(s.Runtime) || !iosDevice.MatchString(s.Device) ||
+			s.Image != "" || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
+			return errors.New("declare one iOS simulator with an iOS runtime and device type and omit image, endpoint and methods")
+		}
+		if (g.SSHHost == "" && hostOS != "darwin") || (g.SSHHost != "" && !sshAlias.MatchString(g.SSHHost)) {
+			return errors.New("iOS Simulator requires a macOS host or a valid host-granted ssh_host alias")
+		}
+		s.Endpoint = g.SSHHost
+		if g.TemplateID != "" && !iosTemplate.MatchString(g.TemplateID) {
+			return errors.New("simulator_template must be a simulator UUID")
+		}
+		s.Template = g.TemplateID
+		return nil
+	}
+	if s.Runtime != "" || s.Device != "" || g.SSHHost != "" || g.TemplateID != "" {
+		return errors.New("runtime, device_type, ssh_host and simulator_template are only supported for iOS simulators")
+	}
+	if s.Kind == AndroidEmulator {
+		if hostArch != "amd64" || (hostOS != "windows" && hostOS != "linux") {
+			return errors.New("Android emulators require an x64 Windows or Linux host")
+		}
+		if !androidImage.MatchString(s.Image) || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
+			return errors.New("declare one Android emulator with an x86_64 SDK image and omit endpoint and methods")
+		}
+		return nil
+	}
+	if s.Image != "" {
+		return errors.New("image is only supported for Android emulators")
+	}
+	if len(s.Methods) == 0 {
+		return fmt.Errorf("service %q needs explicit methods", s.Name)
+	}
+	effective := broker.Grant{Name: s.Name, Kind: s.Kind, Endpoint: g.HostEndpoint, Methods: s.Methods}
+	if err := effective.Validate(); err != nil {
+		return fmt.Errorf("service %q: %w", s.Name, err)
+	}
+	s.Endpoint = g.HostEndpoint
+	return nil
+}
+
+func grantExpiry(value string) (time.Time, error) {
+	if value == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, value)
+	if err != nil || t.IsZero() || (!strings.HasSuffix(value, "Z") && !strings.HasSuffix(value, "+00:00")) {
+		return time.Time{}, errors.New("host grant expires_at must be UTC in RFC3339 format, for example 2031-01-02T15:04:05Z")
+	}
+	return t.UTC(), nil
 }

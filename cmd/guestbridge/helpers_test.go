@@ -130,6 +130,12 @@ func TestHelperUntarTarAndInstallPacks(t *testing.T) {
 }
 
 func TestHelperImportGitAndRejectsNonEmptyWorkspace(t *testing.T) {
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) { testHelperImportGit(t, format) })
+	}
+}
+
+func testHelperImportGit(t *testing.T, format string) {
 	src := t.TempDir()
 	runSrcGit := func(args ...string) string {
 		t.Helper()
@@ -140,7 +146,7 @@ func TestHelperImportGitAndRejectsNonEmptyWorkspace(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	runSrcGit("init", "-b", "main")
+	runSrcGit("init", "-b", "main", "--object-format="+format)
 	if err := os.WriteFile(filepath.Join(src, "app.txt"), []byte("v1\n"), 0644); err != nil {
 		t.Fatal(err)
 	}

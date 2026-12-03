@@ -4,6 +4,8 @@ package vm
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -66,5 +68,79 @@ func TestBackgroundTaskResultPreservesInterruptedOutput(t *testing.T) {
 	saved, err := readTaskRecord(dir, sp, id)
 	if err != nil || saved.State != "running" {
 		t.Fatalf("read-only check changed the state: %+v err=%v", saved, err)
+	}
+}
+
+func TestBackgroundTaskTerminalResultWaitsForWorkerRelease(t *testing.T) {
+	for _, tc := range []struct {
+		state   string
+		version int
+	}{
+		{"completed", firstTaskFormatVersion},
+		{"cancelled", cancellableTaskVersion},
+		{"failed", taskFormatVersion},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			s := Store{Home: t.TempDir()}
+			sp := Spec{Name: "box", ID: newID()}
+			id := newID()
+			root, err := s.Dir(sp.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(root, "runs", id)
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "stdout"), []byte("retained output"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			worker, err := acquire(filepath.Join(dir, "worker.lock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer worker.Close()
+			record := taskRecord{
+				taskStatus: taskStatus{Version: tc.version, ID: id, Task: "build", State: tc.state},
+				InstanceID: sp.ID,
+			}
+			exitCode := 7
+			if tc.state != "cancelled" {
+				record.ExitCode = &exitCode
+			}
+			if tc.state == "failed" {
+				record.Error = "test failure"
+			}
+			if err := writeTaskRecord(dir, record); err != nil {
+				t.Fatal(err)
+			}
+
+			active, err := s.BackgroundTaskResult(sp, id)
+			if err != nil || active.State != "running" || active.ExitCode != nil || active.Error != "" || active.Stdout != "retained output" {
+				t.Errorf("result before worker release = %+v, err = %v", active, err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			if err := s.CancelBackgroundTask(ctx, sp, id); !errors.Is(err, context.Canceled) {
+				t.Errorf("cancel before worker release = %v, want context.Canceled", err)
+			}
+			if _, err := os.Lstat(filepath.Join(dir, taskCancelRequest)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("finishing task received a cancellation request: %v", err)
+			}
+
+			if err := worker.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.CancelBackgroundTask(ctx, sp, id); err != nil {
+				t.Fatalf("cancel after worker release = %v", err)
+			}
+			result, err := s.BackgroundTaskResult(sp, id)
+			if err != nil || result.State != tc.state || result.Version != tc.version || result.Error != record.Error || result.Stdout != "retained output" {
+				t.Fatalf("result after worker release = %+v, err = %v", result, err)
+			}
+			if tc.state == "cancelled" && result.ExitCode != nil || tc.state != "cancelled" && (result.ExitCode == nil || *result.ExitCode != exitCode) {
+				t.Fatalf("unexpected exit code after worker release: %+v", result)
+			}
+		})
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/junzhengca/karibako/internal/gitformat"
 	"github.com/junzhengca/karibako/internal/lfs"
 )
 
@@ -125,7 +126,7 @@ func lfsPointers(dir, commit string) ([]lfsFile, error) {
 			continue
 		}
 		size, err := strconv.ParseInt(fields[3], 10, 64)
-		if err != nil || !oid.MatchString(fields[2]) {
+		if err != nil || !gitformat.ValidOID(fields[2]) {
 			return nil, fmt.Errorf("invalid Git blob entry for %q", name)
 		}
 		if size <= lfs.MaxPointer {
