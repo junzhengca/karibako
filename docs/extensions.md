@@ -10,6 +10,9 @@ iOS projects can grant a per-sandbox simulator and build or test through a local
 
 For Git imports, `karibako plan --repo CHECKOUT --ref REF` also shows `manifest_comparison`. Its `differences` lists the active and selected commit declarations for any changed setup hooks, tasks, packs, and services. The checkout manifest or explicit `--config` still supplies the configuration that will run. The comparison reads the committed manifest as data. If that version cannot be compared, the plan explains why under `unavailable`.
 
+If a setup hook fails, inspect the retained guest and run `karibako resume-setup NAME`. Karibako keeps the original hook order and continues at the failed command. If a supervisor interruption left a hook's completion uncertain, inspect the guest and choose `--retry-uncertain` or `--skip-uncertain`. Completed hooks stay recorded after a reboot.
+
+
 ## Install a reusable guest recipe
 
 Place a `pack.toml` and its payloads in `$KARIBAKO_HOME/packs/<name>/<version>/` on the host. The default home is `%LOCALAPPDATA%\Karibako`. For example, put the official Linux amd64 Go 1.27.4 archive alongside this manifest under `packs/go/1.27.4/`, named `go.tar.gz`. The host verifies the bytes copied into the guest against the declared digest. The guest can compile offline. [Go downloads and checksums](https://go.dev/dl/)

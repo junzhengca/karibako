@@ -45,6 +45,7 @@ const usage = `Karibako · local coding sandboxes
   karibako verify-export NAME GENERATION
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
+  karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako list | inspect NAME | logs NAME
 
 Create copies a committed Git ref, or initializes an empty guest repository.
@@ -327,10 +328,13 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if err = workspace.InstallPackFilesFor(remote(ctx, s, sp), o.config.Files, guestOS); err != nil {
 		return sp, fmt.Errorf("install pack files: %w", err)
 	}
-	for i, argv := range o.config.Hooks {
-		if err = s.Run(ctx, sp, argv, nil, progressOut, progressOut); err != nil {
-			return sp, fmt.Errorf("guest setup command %d failed: %w", i+1, err)
-		}
+	if err = s.InitSetup(sp, o.config.Hooks); err != nil {
+		return sp, err
+	}
+	if err = s.ResumeSetup(sp, "", nil, func(argv []string) error {
+		return s.Run(ctx, sp, argv, nil, progressOut, progressOut)
+	}); err != nil {
+		return sp, err
 	}
 	report("setup")
 	result, err := s.Read(name)
@@ -568,7 +572,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return nil
 	}
 	switch op {
-	case "exec", "task", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy":
+	case "exec", "task", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup":
 	default:
 		return fmt.Errorf("unknown command %q", op)
 	}
@@ -671,6 +675,25 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	sp = current
 	switch op {
+	case "resume-setup":
+		var choice string
+		switch {
+		case len(a) == 0:
+		case len(a) == 1 && a[0] == "--retry-uncertain":
+			choice = "retry"
+		case len(a) == 1 && a[0] == "--skip-uncertain":
+			choice = "skip"
+		default:
+			return errors.New("usage: resume-setup NAME [--retry-uncertain|--skip-uncertain]")
+		}
+		err := s.ResumeSetup(sp, choice, func() error { return boot(ctx, s, sp) }, func(argv []string) error {
+			return s.Run(ctx, sp, argv, nil, out, errout)
+		})
+		if err != nil {
+			return fmt.Errorf("sandbox %s retained: %w", sp.Name, err)
+		}
+		fmt.Fprintf(errout, "sandbox %s: setup complete\n", sp.Name)
+		return nil
 	case "start":
 		if len(a) == 2 && a[0] == "--image-sha256" && a[1] != "" {
 			if err := s.PinLegacyWindowsBase(sp, a[1]); err != nil {
