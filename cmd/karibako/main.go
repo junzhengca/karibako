@@ -69,6 +69,7 @@ const usage = `Karibako · local coding sandboxes
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako checkpoint NAME CHECKPOINT
+  karibako restore CHECKPOINT NAME
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
   karibako list | inspect NAME
@@ -944,6 +945,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New("usage: service revoke INSTANCE_ID BINDING")
 		}
 		return s.RevokeService(a[1], a[2])
+	case "restore":
+		if len(a) != 2 {
+			return errors.New("usage: restore CHECKPOINT NAME")
+		}
+		sp, err := s.Restore(ctx, a[0], a[1])
+		if err == nil {
+			return jsonOut(out, sp)
+		}
+		return err
 	case "cleanup":
 		if len(a) > 0 && a[0] == "preview" {
 			return cleanupPreview(s, a[1:], out, errout)
