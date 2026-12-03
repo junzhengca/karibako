@@ -1,4 +1,4 @@
-//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
+//go:build ((linux || darwin) && (amd64 || arm64)) || (windows && amd64)
 
 package vm
 
@@ -47,6 +47,9 @@ func qemuRemedy() string {
 	case "darwin":
 		return "Install native QEMU with brew install qemu and check KARIBAKO_QEMU_DIR."
 	default:
+		if GuestArch == "arm64" {
+			return "Install qemu-system-arm and qemu-utils on Ubuntu or Debian. Check KARIBAKO_QEMU_DIR."
+		}
 		return "Install qemu-system-x86 and qemu-utils on Ubuntu, or qemu-system-x86-core and qemu-img on Fedora. Check KARIBAKO_QEMU_DIR."
 	}
 }
@@ -58,6 +61,9 @@ func uefiRemedy() string {
 	case "darwin":
 		return "Reinstall native QEMU with Homebrew to restore matching EDK2 firmware."
 	default:
+		if GuestArch == "arm64" {
+			return "Install qemu-efi-aarch64 on Ubuntu or Debian, and use the matching QEMU installation."
+		}
 		return "Install ovmf on Ubuntu or edk2-ovmf on Fedora, and use the matching QEMU installation."
 	}
 }

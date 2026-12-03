@@ -1,4 +1,4 @@
-//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
+//go:build ((linux || darwin) && (amd64 || arm64)) || (windows && amd64)
 
 package main
 

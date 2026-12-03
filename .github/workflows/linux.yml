@@ -78,6 +78,45 @@ jobs:
           path: build/linux-amd64/karibako-linux-amd64.tar.gz*
           if-no-files-found: error
 
+  linux-arm64-package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      BUILD_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - name: Test Linux arm64 packages
+        run: |
+          go test -mod=readonly -count=1 ./...
+          go vet ./...
+          go mod verify
+      - name: Build and run the Linux arm64 release candidate
+        run: |
+          sh scripts/build-linux.sh --arch arm64 --version "$BUILD_VERSION"
+          candidate=build/linux-arm64
+          archive=karibako-linux-arm64.tar.gz
+          (cd "$candidate" && sha256sum -c "$archive.sha256")
+          unpacked=$(mktemp -d)
+          tar -xzf "$candidate/$archive" -C "$unpacked"
+          cmp "$unpacked/apks.sha256" internal/seed/apks_arm64.sha256
+          test -x "$unpacked/guestbridge"
+          test "$("$unpacked/karibako" version)" = "$BUILD_VERSION"
+          python3 scripts/qualify-host.py "$unpacked/karibako" --build-only --output "$candidate/qualification.json"
+      - name: Upload arm64 candidate and build-only evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: karibako-linux-arm64
+          path: |
+            build/linux-arm64/karibako-linux-arm64.tar.gz*
+            build/linux-arm64/qualification.json
+          if-no-files-found: error
+
   ubuntu-kvm:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

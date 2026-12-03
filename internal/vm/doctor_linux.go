@@ -1,3 +1,5 @@
+//go:build linux && (amd64 || arm64)
+
 package vm
 
 import (
@@ -32,6 +34,9 @@ func describeHypervisorProblem(err error) (check, detail, remedy string) {
 	}
 	if isWSL2() {
 		return "kvm", detail, "Check WSL2 nested virtualization and read/write access to /dev/kvm for the current user (usually the kvm group)."
+	}
+	if GuestArch == "arm64" {
+		return "kvm", detail, "Use an arm64 Linux host with hardware virtualization and an ARM64 KVM-enabled kernel. Check read/write access to /dev/kvm."
 	}
 	return "kvm", detail, "Enable hardware virtualization (AMD-V / Intel VT-x) in firmware, load kvm_amd or kvm_intel, and check read/write access to /dev/kvm."
 }

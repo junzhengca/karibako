@@ -1,6 +1,5 @@
 #!/bin/sh
-# Install the Karibako release on Linux x86-64 (Ubuntu, Fedora, or Alpine 3.23)
-# or macOS (Apple Silicon arm64 or Intel x86_64).
+# Install Karibako on Linux x86-64, Linux arm64 Debian/Ubuntu, or macOS.
 set -eu
 release=v0.1-alpha
 archive=karibako-linux-amd64.tar.gz
@@ -293,12 +292,17 @@ done
 case "$(uname -s)" in
     Darwin) install_macos; exit 0 ;;
     Linux) ;;
-    *) die "this installer requires Linux x86-64 or macOS (arm64 or x86_64)" ;;
+    *) die "this installer requires Linux or macOS on arm64 or x86-64" ;;
 esac
 
-[ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] || die "this installer requires Linux x86-64"
+case "$(uname -m)" in
+    x86_64) arch=amd64; apk_arch=x86_64; debian_qemu='qemu-system-x86 qemu-utils' ;;
+    aarch64|arm64) arch=arm64; apk_arch=aarch64; debian_qemu='qemu-system-arm qemu-efi-aarch64 qemu-utils' ;;
+    *) die "this installer requires Linux on arm64 or x86-64" ;;
+esac
+archive="karibako-linux-$arch.tar.gz"
 is_wsl2=false
-if [ -r /proc/sys/kernel/osrelease ] && grep -iq 'microsoft.*wsl2' /proc/sys/kernel/osrelease; then
+if [ "$arch" = amd64 ] && [ -r /proc/sys/kernel/osrelease ] && grep -iq 'microsoft.*wsl2' /proc/sys/kernel/osrelease; then
     is_wsl2=true
 fi
 
@@ -318,7 +322,10 @@ elif [ "$os_id" = fedora ] || echo " $os_like " | grep -Eq ' fedora '; then
     command -v dnf >/dev/null 2>&1 || die "dnf is required on Fedora"
     distro=fedora
 else
-    die "this installer supports Ubuntu, Fedora, and Alpine 3.23 x86-64"
+    die "this installer supports Ubuntu, Debian, Fedora, and Alpine 3.23"
+fi
+if [ "$arch" = arm64 ] && [ "$distro" != debian ]; then
+    die "the Linux arm64 installer requires Ubuntu or Debian"
 fi
 
 state=${KARIBAKO_HOME:-${XDG_CACHE_HOME:+$XDG_CACHE_HOME/Karibako}}
@@ -392,7 +399,7 @@ case "$distro" in
         ;;
     debian)
         missing=
-        for pkg in qemu-system-x86 qemu-utils git openssh-client ca-certificates kmod diffutils tar gzip; do
+        for pkg in $debian_qemu git openssh-client ca-certificates kmod diffutils tar gzip; do
             if ! dpkg-query -W -f='${Status}\n' "$pkg" 2>/dev/null | grep -qx 'install ok installed'; then
                 missing="$missing $pkg"
             fi
@@ -451,7 +458,7 @@ while read -r hash name; do
         [ "$(sha256sum "$active/apks/$name" | cut -d ' ' -f 1)" = "$hash" ]; then
         cp "$active/apks/$name" "$dest"
     else
-        download "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/$name" "$dest"
+        download "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$apk_arch/$name" "$dest"
     fi
 done < "$candidate/apks.sha256"
 (cd "$candidate/apks" && sha256sum -c ../apks.sha256) || die "guest APK checksums failed"
@@ -534,12 +541,21 @@ EOF
     fi
 else
     if [ ! -c /dev/kvm ] && command -v modprobe >/dev/null 2>&1; then
-        case "$(awk '/^vendor_id/{print $3; exit}' /proc/cpuinfo)" in
-            AuthenticAMD) modprobe kvm_amd || true ;;
-            GenuineIntel) modprobe kvm_intel || true ;;
-        esac
+        if [ "$arch" = arm64 ]; then
+            modprobe kvm || true
+        else
+            case "$(awk '/^vendor_id/{print $3; exit}' /proc/cpuinfo)" in
+                AuthenticAMD) modprobe kvm_amd || true ;;
+                GenuineIntel) modprobe kvm_intel || true ;;
+            esac
+        fi
     fi
-    [ -c /dev/kvm ] || die "KVM device /dev/kvm is unavailable; enable hardware virtualization (AMD-V / Intel VT-x) in firmware"
+    if [ ! -c /dev/kvm ]; then
+        if [ "$arch" = arm64 ]; then
+            die "KVM device /dev/kvm is unavailable; use an arm64 host with hardware virtualization and a KVM-enabled Linux kernel"
+        fi
+        die "KVM device /dev/kvm is unavailable; enable hardware virtualization (AMD-V / Intel VT-x) in firmware"
+    fi
     chgrp kvm /dev/kvm
     chmod 0660 /dev/kvm
 fi
