@@ -39,8 +39,8 @@ const usage = `Karibako · local coding sandboxes
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
-  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
-  karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
+  karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
@@ -244,6 +244,7 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	guestOS := fs.String("guest", "", "guest OS (linux or windows)")
 	image := fs.String("image", "", "base qcow2 filename in KARIBAKO_HOME/images")
 	imageSHA256 := fs.String("image-sha256", "", "SHA-256 digest of --image")
+	imageAlias := fs.String("image-alias", "", "owner-managed Windows image alias")
 	firmware := fs.String("firmware", "", "guest firmware (bios or uefi)")
 	if receiptPath != nil {
 		fs.Func("receipt", "write a JSON run receipt to a new file", func(path string) error {
@@ -336,6 +337,20 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 			}
 		}
 		cfg.Guest = defaults.Guest
+	}
+	if visited["image-alias"] {
+		if *imageAlias == "" || visited["image"] || visited["image-sha256"] {
+			return o, errors.New("--image-alias needs a name and cannot be combined with --image or --image-sha256")
+		}
+		cfg.Guest.ImageAlias, cfg.Guest.Image, cfg.Guest.SHA256 = *imageAlias, "", ""
+		if err := cfg.Guest.ResolveWindowsImage(home, o.repo); err != nil {
+			return o, err
+		}
+	} else if cfg.Guest.ImageAlias != "" && (visited["image"] || visited["image-sha256"]) {
+		if !visited["image"] || !visited["image-sha256"] {
+			return o, errors.New("replacing guest.image_alias requires both --image and --image-sha256")
+		}
+		cfg.Guest.ImageAlias = ""
 	}
 	if (visited["image"] || visited["image-sha256"]) && cfg.Guest.OS == project.GuestLinux && cfg.Guest.Distro == "alpine" {
 		cfg.Guest.Distro, cfg.Guest.Init = "", ""
@@ -833,6 +848,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image
 				plan["base_sha256"] = o.config.Guest.SHA256
+				if o.config.Guest.ImageAlias != "" {
+					plan["base_image_alias"] = o.config.Guest.ImageAlias
+				}
 			} else {
 				image, err := o.config.Guest.LinuxImage()
 				if err != nil {
