@@ -397,3 +397,60 @@ func TestVerifyExportReportsDamagedArtifactsAndRefs(t *testing.T) {
 		t.Fatalf("removed ref: %v", err)
 	}
 }
+
+func TestExportPatchReproducesTrackedWorktree(t *testing.T) {
+	run, dir, _ := guest(t)
+	state := t.TempDir()
+	if _, err := Import(run, "", "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "binary", "before\x00\x01")
+	write(t, dir, "deleted", "remove me")
+	write(t, dir, "mixed", "baseline")
+	git(t, dir, "add", "--", "binary", "deleted", "mixed")
+	git(t, dir, "commit", "-m", "baseline")
+	head := git(t, dir, "rev-parse", "HEAD")
+	clean := t.TempDir()
+	git(t, clean, "clone", "-q", "--", dir, ".")
+	write(t, dir, "binary", "replaced\x00\xff")
+	write(t, dir, "mixed", "staged")
+	git(t, dir, "add", "--", "mixed")
+	write(t, dir, "mixed", "unstaged")
+	if err := os.Remove(filepath.Join(dir, "deleted")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "private", "secret")
+	before := git(t, dir, "status", "--porcelain")
+	index := filepath.Join(dir, ".git", "index")
+	indexBefore, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var patch bytes.Buffer
+	if err := ExportPatchFor(run, GuestLinux, &patch, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(patch.Bytes(), []byte("secret")) {
+		t.Fatal("patch contains an untracked file")
+	}
+	if err := hostGit(clean, []string{"apply", "--binary", "-"}, &patch, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"binary", "mixed"} {
+		want, _ := os.ReadFile(filepath.Join(dir, name))
+		got, err := os.ReadFile(filepath.Join(clean, name))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s = %q, want %q: %v", name, got, want, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(clean, "deleted")); !os.IsNotExist(err) {
+		t.Fatalf("tracked deletion was lost: %v", err)
+	}
+	indexAfter, err := os.ReadFile(index)
+	if err != nil || !bytes.Equal(indexBefore, indexAfter) || before != git(t, dir, "status", "--porcelain") {
+		t.Fatal("export changed the guest state")
+	}
+	if dirty, err := Dirty(run, state, "box", head); err != nil || !dirty {
+		t.Fatalf("guard = %t, %v", dirty, err)
+	}
+}

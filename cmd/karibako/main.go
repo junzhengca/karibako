@@ -42,6 +42,7 @@ const usage = `Karibako · local coding sandboxes
   karibako shell NAME
   karibako export NAME [--commits] [--artifacts]
   karibako verify-export NAME GENERATION
+  karibako export NAME --patch
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard]
   karibako list | inspect NAME | logs NAME
@@ -667,6 +668,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		return halt(ctx, s, sp, len(a) == 1)
 	case "export":
+		if len(a) == 1 && a[0] == "--patch" {
+			if err = boot(ctx, s, sp); err != nil {
+				return err
+			}
+			return workspace.ExportPatchFor(remote(ctx, s, sp), sp.EffectiveGuestOS(), out, errout)
+		}
 		commits, artifacts := len(a) == 0, len(a) == 0
 		for _, v := range a {
 			switch v {
