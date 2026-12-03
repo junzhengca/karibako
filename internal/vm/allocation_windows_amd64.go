@@ -1,8 +1,8 @@
 package vm
 
 import (
-	"encoding/binary"
 	"os"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -17,10 +17,15 @@ func allocatedBytes(path string, info os.FileInfo) (int64, error) {
 	if info.IsDir() {
 		class = windows.FileStandardInfo
 	}
-	var data [24]byte
-	if err := windows.GetFileInformationByHandleEx(windows.Handle(f.Fd()), class, &data[0], uint32(len(data))); err != nil {
+	// Both native records start with an aligned LARGE_INTEGER followed by
+	// fields we do not need. Reserve enough space for the larger record.
+	var data struct {
+		Bytes int64
+		Rest  [16]byte
+	}
+	if err := windows.GetFileInformationByHandleEx(windows.Handle(f.Fd()), class, (*byte)(unsafe.Pointer(&data)), uint32(unsafe.Sizeof(data))); err != nil {
 		return 0, &os.PathError{Op: "read allocation", Path: path, Err: err}
 	}
 	// The first 64 bits are CompressedFileSize for files or AllocationSize for directories.
-	return int64(binary.LittleEndian.Uint64(data[:8])), nil
+	return data.Bytes, nil
 }
