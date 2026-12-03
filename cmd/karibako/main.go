@@ -55,6 +55,7 @@ const usage = `Karibako · local coding sandboxes
   karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
   karibako export NAME --patch
   karibako export-files NAME GENERATION
+  karibako junit NAME GENERATION PATH [NAME GENERATION PATH ...]
   karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
   karibako review NAME
   karibako exports NAME [--instance-id ID]
@@ -628,6 +629,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		// Older exports have no saved baseline. Use the original instance if present.
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
+	case "junit":
+		return summarizeJUnit(s.Home, a, out)
 	case "export-files":
 		if len(a) != 2 {
 			return errors.New("usage: export-files NAME GENERATION")
