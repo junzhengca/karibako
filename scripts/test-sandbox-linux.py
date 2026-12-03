@@ -111,7 +111,7 @@ else:
         [binary, "exec", "one", "--", "sh", "-ec", "cat /proc/interrupts; sleep 1; cat /proc/interrupts"],
         cwd=fixture, env=env, timeout=15,
     )
-    legacy_timer = re.search(rb"^ *0:([ 0-9]+)IO-APIC[^\n]+timer$", interrupts, re.MULTILINE)
+    legacy_timer = re.search(rb"^ *0:([ 0-9]+)(?:IO-APIC|local-APIC)[^\n]+timer$", interrupts, re.MULTILINE)
     assert legacy_timer and sum(map(int, legacy_timer[1].split())) > 0, interrupts
     ticks = [list(map(int, row.split())) for row in re.findall(rb"^LOC:([ 0-9]+)", interrupts, re.MULTILINE)]
     assert len(ticks) == 2 and all(len(row) == spec["cpus"] for row in ticks), interrupts
