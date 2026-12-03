@@ -603,6 +603,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if len(o.submodulePaths) > 0 {
 				plan["submodules"] = o.submodulePaths
 			}
+			if len(o.config.TaskOptions) != 0 {
+				plan["task_options"] = o.config.TaskOptions
+			}
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image
 				plan["base_sha256"] = o.config.Guest.SHA256
