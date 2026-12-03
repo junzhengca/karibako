@@ -5,8 +5,28 @@ mnt=$(mktemp -d)
 mount -t iso9660 -o ro LABEL=CIDATA "$mnt"
 trap 'umount "$mnt"; rmdir "$mnt"' EXIT
 
-apk --repositories-file /dev/null add --no-network "$mnt"/apks/*.apk
-id agent >/dev/null 2>&1 || adduser -D -s /bin/sh agent
+init=$(cat "$mnt/init")
+if [ -d "$mnt/apks" ]; then
+    apk --repositories-file /dev/null add --no-network "$mnt"/apks/*.apk
+fi
+if [ -d "$mnt/debs" ]; then
+    DEBIAN_FRONTEND=noninteractive dpkg -i "$mnt"/debs/*.deb
+fi
+if [ -f "$mnt/bootstrap" ]; then
+    KARIBAKO_SEED="$mnt" /bin/sh "$mnt/bootstrap"
+fi
+for program in git sshd tar; do
+    command -v "$program" >/dev/null || { echo "Karibako requires $program" >&2; exit 1; }
+done
+if id agent >/dev/null 2>&1; then
+    echo "Karibako requires a base image without an existing agent account" >&2
+    exit 1
+fi
+if [ "$init" = openrc ] && ! command -v useradd >/dev/null; then
+    adduser -D -s /bin/sh agent
+else
+    useradd --create-home --user-group --home-dir /home/agent --shell /bin/sh agent
+fi
 # OpenSSH permits pubkey login with an impossible password hash.
 sed -i 's/^agent:[^:]*:/agent:*:/' /etc/shadow
 mkdir -p /home/agent/.ssh /workspace /artifacts
@@ -38,15 +58,56 @@ PermitTunnel no
 MaxStartups 64:30:100
 Subsystem sftp internal-sftp
 EOF
-sshd -t
-rc-update add sshd default
-rc-service sshd restart
 mkdir -p /usr/local/bin
 cp "$mnt/services" /etc/karibako-services.json
 chmod 600 /etc/karibako-services.json
 cp "$mnt/guestbridge" /usr/local/bin/karibako-guestbridge
 chmod 755 /usr/local/bin/karibako-guestbridge
-cat >/etc/init.d/karibako-bridge <<'EOF'
+if [ "$init" = systemd ]; then
+    # A NIC-less VM cannot satisfy the stock wait-online service.
+    systemctl mask systemd-networkd-wait-online.service
+    # Some cloud images default to socket activation for their stock daemon.
+    for unit in ssh.socket sshd.socket ssh.service sshd.service; do
+        if [ "$(systemctl show -p LoadState --value "$unit")" = loaded ]; then
+            systemctl disable --now "$unit"
+        fi
+    done
+    cat >/etc/systemd/system/karibako-ssh.service <<'EOF'
+[Unit]
+Description=Karibako loopback SSH
+After=network.target
+
+[Service]
+RuntimeDirectory=sshd
+ExecStart=/usr/sbin/sshd -D -e
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    cat >/etc/systemd/system/karibako-bridge.service <<'EOF'
+[Unit]
+Description=Karibako virtio-serial bridge
+Requires=karibako-ssh.service
+After=karibako-ssh.service
+
+[Service]
+ExecStartPre=-/sbin/modprobe virtio_console
+ExecStart=/usr/local/bin/karibako-guestbridge
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    chmod 644 /etc/systemd/system/karibako-ssh.service /etc/systemd/system/karibako-bridge.service
+    mkdir -p /run/sshd
+    sshd -t
+    systemctl enable --now karibako-ssh.service karibako-bridge.service
+elif [ "$init" = openrc ]; then
+    sshd -t
+    rc-update add sshd default
+    rc-service sshd restart
+    cat >/etc/init.d/karibako-bridge <<'EOF'
 #!/sbin/openrc-run
 command=/usr/local/bin/karibako-guestbridge
 command_background=true
@@ -54,6 +115,9 @@ pidfile=/run/karibako-bridge.pid
 depend() { need sshd; }
 start_pre() { modprobe virtio_console; }
 EOF
-chmod 755 /etc/init.d/karibako-bridge
-rc-update add karibako-bridge default
-rc-service karibako-bridge start
+    chmod 755 /etc/init.d/karibako-bridge
+    rc-update add karibako-bridge default
+    rc-service karibako-bridge start
+else
+    KARIBAKO_SEED="$mnt" /bin/sh "$mnt/service-setup"
+fi

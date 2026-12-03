@@ -105,7 +105,7 @@ karibako export fix-a --commits --artifacts
 
 ## Supported platforms
 
-All supported hosts run Alpine Linux 3.23.4 guests out of the box (native `arm64` UEFI on Apple Silicon; `x86-64` BIOS on x64 hosts). Windows x64 hosts also support isolated [Windows guest VMs](docs/windows-guests.md) using a user-supplied, checksum-pinned `.qcow2` base image (for example from a Microsoft Windows Evaluation ISO).
+All supported hosts default to Alpine Linux 3.23.4 (native `arm64` UEFI on Apple Silicon and `x86-64` BIOS on x64 hosts). A project can also configure [Ubuntu, Debian, or a custom pinned Linux image](docs/linux-guests.md). Windows x64 hosts also support isolated [Windows guest VMs](docs/windows-guests.md) using a user-supplied, checksum-pinned `.qcow2` base image (for example from a Microsoft Windows Evaluation ISO).
 
 | Run the CLI in | Virtualization | Guests | Setup & offline guide |
 | --- | --- | --- | --- |
@@ -272,7 +272,7 @@ flowchart LR
 - **Host-driven execution:** Agents and orchestrators run on the host and invoke `karibako` over SSH. Because guests have `-nic none`, even a tool or agent run inside the VM has no direct internet access and can only reach endpoints explicitly granted through the host HTTP broker.
 - **Per-VM detached supervisor:** Starting a sandbox spawns `karibako _supervise NAME`, which holds an exclusive `running.lock`, owns QEMU's QMP `stdio` pipe, binds ephemeral `127.0.0.1` listeners for control, SSH proxying, and the `virtio-serial` transport, and ensures QEMU exits if its supervisor dies.
 - **Zero-NIC `virtio-serial` transport:** Inside the guest, `karibako-guestbridge` runs a `yamux` server on `org.karibako.control`, routing host-initiated streams to `sshd` (`127.0.0.1:22`) and guest-initiated service calls (authenticated with a per-VM `service.key`) back to the host broker.
-- **Shared base + NoCloud seed:** Every VM boots from a private `qcow2` overlay backed by a shared SHA-512-verified Alpine base image plus a generated `seed.iso` (`CIDATA`) carrying fresh per-VM Ed25519 client/host SSH keys, verified offline Git APKs, `guestbridge`, and first-boot setup.
+- **Shared base + NoCloud seed:** Every Linux VM boots from a private `qcow2` overlay backed by a shared checksum-verified base image. Its `seed.iso` (`CIDATA`) carries per-VM Ed25519 client and host SSH keys, offline packages when needed, `guestbridge`, and first-boot setup.
 - **Guarded export boundary:** Host Git and artifact transfers enforce size quotas, packfile inflation checks, and cross-platform path validation. Exports write immutable content-addressed generations (`exports/NAME/RECEIPT_SHA256/`) and pin refs in `staging.git`.
 
 ```mermaid

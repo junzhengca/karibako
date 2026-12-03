@@ -38,6 +38,13 @@ func uefiFirmwarePaths() (code, vars string, err error) {
 			return c, v, nil
 		}
 	}
+	if runtime.GOOS == "linux" && GuestArch == "amd64" {
+		const code = "/usr/share/OVMF/OVMF_CODE_4M.fd"
+		const vars = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+		if isRegularFile(code) && isRegularFile(vars) {
+			return code, vars, nil
+		}
+	}
 	return "", "", fmt.Errorf("UEFI firmware (%s and %s) not found beside %s", uefiCodeFilename, uefiVarsFilename, q)
 }
 

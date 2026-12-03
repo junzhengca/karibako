@@ -147,7 +147,7 @@ func TestWindowsBaseRequiresSelfContainedData(t *testing.T) {
 			if out, err := exec.Command(img, append(args, path, "16M")...).CombinedOutput(); err != nil {
 				t.Fatalf("prepare dependent image: %s: %v", out, err)
 			}
-			if err := standaloneWindowsBase(img, path); err == nil {
+			if err := standaloneBase(img, path); err == nil {
 				t.Fatal("accepted a base whose checksum does not cover all its data")
 			}
 		})

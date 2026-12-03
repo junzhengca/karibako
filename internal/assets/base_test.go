@@ -136,3 +136,41 @@ func TestOpenLocalImageChecksDigestAndPathSafety(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomLinuxImageCachesVerifiedLocalBytesByDigest(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "images")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, "custom.qcow2")
+	original := []byte("original image bytes")
+	if err := os.WriteFile(source, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	sum := fmt.Sprintf("%x", sha256.Sum256(original))
+	image := CustomLinuxImage("custom.qcow2", "", sum)
+	cached, err := image.Ensure(home, true)
+	if err != nil || cached == source || filepath.Base(cached) != "linux-"+sum+".qcow2" {
+		t.Fatalf("cache = %q, %v", cached, err)
+	}
+	if err := os.WriteFile(source, []byte("different image"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := image.Ensure(home, true); err != nil {
+		t.Fatalf("original cache depends on the source: %v", err)
+	}
+	bytes, err := os.ReadFile(cached)
+	if err != nil || string(bytes) != string(original) {
+		t.Fatalf("cached image = %q, %v", bytes, err)
+	}
+	if err := os.Remove(cached); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := image.Ensure(home, true); err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
+		t.Fatalf("changed source: %v", err)
+	}
+	if _, err := os.Stat(cached); !os.IsNotExist(err) {
+		t.Fatalf("unverified image was published: %v", err)
+	}
+}

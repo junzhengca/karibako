@@ -65,11 +65,19 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 		}
 		defer pin.Close()
 		base = pin.Name()
-		if err := standaloneWindowsBase(img, base); err != nil {
+		if err := standaloneBase(img, base); err != nil {
 			return sp, err
 		}
 		if err := writeBaseDigest(tmp, config.Guest.SHA256); err != nil {
 			return sp, err
+		}
+	} else if config.Guest.Distro != "alpine" {
+		info, err := inspectStandaloneBase(img, base)
+		if err != nil {
+			return sp, err
+		}
+		if info.VirtualSize > int64(diskGiB)<<30 {
+			return sp, fmt.Errorf("guest disk must be at least %d GiB for %s", (info.VirtualSize+(1<<30)-1)>>30, config.Guest.Distro)
 		}
 	}
 	out, err := exec.Command(img, "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, filepath.Join(tmp, "disk.qcow2"), fmt.Sprintf("%dG", diskGiB)).CombinedOutput()
@@ -105,7 +113,14 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if config.Guest.OS == project.GuestWindows {
 		err = seed.CreateWindows(tmp, bridge, bindings)
 	} else {
-		err = seed.Create(tmp, bridge, bindings)
+		var packages []string
+		if config.Guest.Distro == "debian" {
+			packages, err = assets.EnsureDebianPackages(s.Home, true)
+			if err != nil {
+				return sp, err
+			}
+		}
+		err = seed.CreateLinux(tmp, bridge, config.Guest.Distro, config.Guest.Init, config.Guest.Bootstrap, config.Guest.ServiceSetup, packages, bindings)
 	}
 	if err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)
@@ -116,6 +131,9 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 		sp.Firmware = config.Guest.Firmware
 	} else if config.Guest.Firmware == project.FirmwareUEFI {
 		sp.Firmware = project.FirmwareUEFI
+	}
+	if config.Guest.Init != "openrc" {
+		sp.GuestInit = config.Guest.Init
 	}
 	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err

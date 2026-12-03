@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/broker"
 	"github.com/pelletier/go-toml/v2"
 )
@@ -39,10 +41,15 @@ func defaultLinuxFirmware() string {
 }
 
 type Guest struct {
-	OS       string `toml:"os" json:"os"`
-	Image    string `toml:"image" json:"image,omitempty"`
-	SHA256   string `toml:"sha256" json:"sha256,omitempty"`
-	Firmware string `toml:"firmware" json:"firmware,omitempty"`
+	Distro       string `toml:"distro" json:"distro,omitempty"`
+	URL          string `toml:"url" json:"url,omitempty"`
+	Init         string `toml:"init" json:"init,omitempty"`
+	ServiceSetup string `toml:"service_setup" json:"service_setup,omitempty"`
+	Bootstrap    string `toml:"bootstrap" json:"bootstrap,omitempty"`
+	OS           string `toml:"os" json:"os"`
+	Image        string `toml:"image" json:"image,omitempty"`
+	SHA256       string `toml:"sha256" json:"sha256,omitempty"`
+	Firmware     string `toml:"firmware" json:"firmware,omitempty"`
 }
 
 type Config struct {
@@ -80,8 +87,8 @@ func (c *Config) Validate() error {
 	}
 	switch c.Guest.OS {
 	case GuestLinux:
-		if c.Guest.Image != "" || c.Guest.SHA256 != "" {
-			return errors.New("custom guest image and sha256 are only supported for Windows guests")
+		if _, err := c.Guest.LinuxImage(); err != nil {
+			return err
 		}
 		if c.Guest.Firmware == "" {
 			c.Guest.Firmware = defaultLinuxFirmware()
@@ -96,6 +103,9 @@ func (c *Config) Validate() error {
 			return errors.New("resources require 1–32 vcpus, 512–65536 memory_mib, and 2–128 disk_gib")
 		}
 	case GuestWindows:
+		if c.Guest.Distro != "" || c.Guest.URL != "" || c.Guest.Init != "" || c.Guest.Bootstrap != "" || c.Guest.ServiceSetup != "" {
+			return errors.New("Linux image provisioning settings are only for Linux guests")
+		}
 		if hostOS != "windows" {
 			return errors.New("Windows guest VMs are only supported on Windows hosts")
 		}
@@ -127,6 +137,52 @@ func (c *Config) Validate() error {
 		}
 	}
 	return nil
+}
+
+// LinuxImage resolves validated Linux image settings without accessing the cache.
+func (g *Guest) LinuxImage() (assets.LinuxImage, error) {
+	custom := g.Image != "" || g.URL != "" || g.SHA256 != "" || g.Distro == "custom"
+	var image assets.LinuxImage
+	if custom {
+		if (g.Distro != "" && g.Distro != "custom") || (g.Image == "") == (g.URL == "") || !sha256Hex.MatchString(g.SHA256) {
+			return image, errors.New("custom Linux images require guest.sha256 and exactly one of guest.image or guest.url, without a curated distro")
+		}
+		if g.Image != "" && (strings.Contains(g.Image, "/") || !portablePath(g.Image) || !strings.HasSuffix(strings.ToLower(g.Image), ".qcow2")) {
+			return image, fmt.Errorf("invalid Linux base image filename %q (expected a .qcow2 filename in KARIBAKO_HOME/images)", g.Image)
+		}
+		if g.URL != "" {
+			u, err := url.Parse(g.URL)
+			if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+				return image, errors.New("guest.url must be an HTTPS image URL without credentials or a fragment")
+			}
+		}
+		g.Distro = "custom"
+		g.SHA256 = strings.ToLower(g.SHA256)
+		image = assets.CustomLinuxImage(g.Image, g.URL, g.SHA256)
+	} else {
+		if g.Distro == "" {
+			g.Distro = "alpine"
+		}
+		var err error
+		image, err = assets.LinuxPreset(g.Distro)
+		if err != nil {
+			return image, err
+		}
+	}
+	initSystem := "systemd"
+	if g.Distro == "alpine" {
+		initSystem = "openrc"
+	}
+	if g.Init == "" {
+		g.Init = initSystem
+	}
+	if (g.Init != "openrc" && g.Init != "systemd" && g.Init != "custom") || (!custom && g.Init != initSystem) {
+		return image, fmt.Errorf("unsupported guest.init %q for %s", g.Init, g.Distro)
+	}
+	if (g.Init == "custom") != (strings.TrimSpace(g.ServiceSetup) != "") {
+		return image, errors.New("guest.service_setup is required for guest.init = 'custom' and unavailable for other init systems")
+	}
+	return image, nil
 }
 
 type Service struct {

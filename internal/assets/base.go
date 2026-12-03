@@ -1,4 +1,4 @@
-// Package assets maintains the verified, shared Alpine base image.
+// Package assets maintains verified, shared guest base images.
 package assets
 
 import (
@@ -6,6 +6,7 @@ import (
 	"crypto/sha512"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"os"
@@ -23,12 +24,16 @@ func EnsureBase(home string, offline bool) (string, error) {
 }
 
 func ensureBase(home string, offline bool, url, sum string, limit int64) (string, error) {
+	return cache(home, BaseFilename, url, sum, limit, offline, "")
+}
+
+func cache(home, filename, url, sum string, limit int64, offline bool, local string) (string, error) {
 	if home == "" {
 		return "", errors.New("empty Karibako home")
 	}
 	dir := filepath.Join(home, "images")
-	path := filepath.Join(dir, BaseFilename)
-	if offline {
+	path := filepath.Join(dir, filename)
+	if offline && local == "" {
 		if err := verifyFile(path, sum, limit); err != nil {
 			return "", fmt.Errorf("offline base image %s: %w", path, err)
 		}
@@ -63,21 +68,40 @@ func ensureBase(home string, offline bool, url, sum string, limit int64) (string
 	} else if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errInvalidImage) {
 		return "", err
 	}
-	client := http.Client{Timeout: timeout}
-	res, err := client.Get(url)
-	if err != nil {
-		return "", fmt.Errorf("download base image: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download base image from %s: %s", url, res.Status)
+	var source io.ReadCloser
+	if local != "" {
+		file, err := openImageFile(home, local)
+		if err != nil {
+			return "", err
+		}
+		defer file.Close()
+		source = file
+	} else {
+		client := http.Client{Timeout: timeout, CheckRedirect: func(req *http.Request, previous []*http.Request) error {
+			if len(previous) >= 10 {
+				return errors.New("too many image download redirects")
+			}
+			if previous[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+				return errors.New("image download redirects must use HTTPS")
+			}
+			return nil
+		}}
+		res, err := client.Get(url)
+		if err != nil {
+			return "", fmt.Errorf("download base image: %w", err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return "", fmt.Errorf("download base image from %s: %s", url, res.Status)
+		}
+		source = res.Body
 	}
 	tmp, err := os.CreateTemp(dir, ".base-*")
 	if err != nil {
 		return "", err
 	}
 	defer os.Remove(tmp.Name())
-	err = verifyStream(res.Body, tmp, sum, limit)
+	err = verifyStream(source, tmp, sum, limit)
 	closeErr := tmp.Close()
 	if err != nil {
 		return "", err
@@ -110,7 +134,12 @@ func verifyFile(path, sum string, limit int64) error {
 }
 
 func verifyStream(r io.Reader, dest io.Writer, sum string, limit int64) error {
-	h := sha512.New()
+	var h hash.Hash = sha512.New()
+	algorithm := "SHA-512"
+	if len(sum) == sha256.Size*2 {
+		h = sha256.New()
+		algorithm = "SHA-256"
+	}
 	n, err := io.Copy(io.MultiWriter(h, dest), io.LimitReader(r, limit+1))
 	if err != nil {
 		return err
@@ -119,7 +148,7 @@ func verifyStream(r io.Reader, dest io.Writer, sum string, limit int64) error {
 		return fmt.Errorf("%w: exceeds %d bytes", errInvalidImage, limit)
 	}
 	if fmt.Sprintf("%x", h.Sum(nil)) != sum {
-		return fmt.Errorf("%w: SHA-512 mismatch (expected %s)", errInvalidImage, sum)
+		return fmt.Errorf("%w: %s mismatch (expected %s)", errInvalidImage, algorithm, sum)
 	}
 	return nil
 }
@@ -127,15 +156,35 @@ func verifyStream(r io.Reader, dest io.Writer, sum string, limit int64) error {
 // OpenLocalImage verifies a user-supplied base image inside KARIBAKO_HOME/images
 // against its pinned SHA-256. On Windows the returned handle excludes writers and replacement.
 func OpenLocalImage(home, filename, sum string) (*os.File, error) {
+	sum = strings.ToLower(sum)
+	if !sha256Hex.MatchString(sum) {
+		return nil, errors.New("invalid base image SHA-256 digest")
+	}
+	f, err := openImageFile(home, filename)
+	if err != nil {
+		return nil, err
+	}
+	full := f.Name()
+	h := sha256.New()
+	buf := make([]byte, 1<<20)
+	if _, err := io.CopyBuffer(h, f, buf); err != nil {
+		f.Close()
+		return nil, err
+	}
+	got := fmt.Sprintf("%x", h.Sum(nil))
+	if got != sum {
+		f.Close()
+		return nil, fmt.Errorf("%w: SHA-256 mismatch for %s (got %s, expected %s)", errInvalidImage, full, got, sum)
+	}
+	return f, nil
+}
+
+func openImageFile(home, filename string) (*os.File, error) {
 	if home == "" {
 		return nil, errors.New("empty Karibako home")
 	}
 	if !filepath.IsLocal(filename) || strings.ContainsAny(filename, `/\`) || !strings.HasSuffix(strings.ToLower(filename), ".qcow2") {
 		return nil, fmt.Errorf("invalid base image filename %q", filename)
-	}
-	sum = strings.ToLower(sum)
-	if !sha256Hex.MatchString(sum) {
-		return nil, errors.New("invalid base image SHA-256 digest")
 	}
 	dir := filepath.Join(home, "images")
 	full := filepath.Join(dir, filename)
@@ -174,17 +223,6 @@ func OpenLocalImage(home, filename, sum string) (*os.File, error) {
 	if err != nil || !os.SameFile(info, opened) {
 		f.Close()
 		return nil, fmt.Errorf("base image changed while opening %s", full)
-	}
-	h := sha256.New()
-	buf := make([]byte, 1<<20)
-	if _, err := io.CopyBuffer(h, f, buf); err != nil {
-		f.Close()
-		return nil, err
-	}
-	got := fmt.Sprintf("%x", h.Sum(nil))
-	if got != sum {
-		f.Close()
-		return nil, fmt.Errorf("%w: SHA-256 mismatch for %s (got %s, expected %s)", errInvalidImage, full, got, sum)
 	}
 	return f, nil
 }

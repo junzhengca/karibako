@@ -35,6 +35,18 @@ func Create(dir, guestBridge string, services ...Services) error {
 }
 
 func create(dir, guestBridge, manifest string, services ...Services) (err error) {
+	return createLinux(dir, guestBridge, manifest, "openrc", "", "", nil, services...)
+}
+
+func CreateLinux(dir, guestBridge, distro, initSystem, bootstrap, serviceSetup string, packages []string, services Services) error {
+	manifest := ""
+	if distro == "alpine" {
+		manifest = apkManifest
+	}
+	return createLinux(dir, guestBridge, manifest, initSystem, bootstrap, serviceSetup, packages, services)
+}
+
+func createLinux(dir, guestBridge, manifest, initSystem, bootstrap, serviceSetup string, packages []string, services ...Services) (err error) {
 	writer, err := iso9660.NewWriter()
 	if err != nil {
 		return err
@@ -64,9 +76,30 @@ func create(dir, guestBridge, manifest string, services ...Services) (err error)
 	if err != nil {
 		return err
 	}
-	metadata := fmt.Sprintf("instance-id: kb-%x\nlocal-hostname: karibako\nnetwork-interfaces: |\n  auto lo\n  iface lo inet loopback\n", sha256.Sum256(hostPub))
-	for name, data := range map[string][]byte{"user-data": bytes.ReplaceAll(userData, []byte("\r\n"), []byte("\n")), "meta-data": []byte(metadata), "hostkey": hostPriv, "authorized": clientPub} {
+	metadata := fmt.Sprintf("instance-id: kb-%x\nlocal-hostname: karibako\n", sha256.Sum256(hostPub))
+	if initSystem == "openrc" {
+		metadata += "network-interfaces: |\n  auto lo\n  iface lo inet loopback\n"
+	} else if err = writer.AddFile(strings.NewReader("config: disabled\n"), "network-config"); err != nil {
+		return err
+	}
+	files := map[string][]byte{
+		"user-data": bytes.ReplaceAll(userData, []byte("\r\n"), []byte("\n")),
+		"meta-data": []byte(metadata), "hostkey": hostPriv, "authorized": clientPub,
+		"init": []byte(initSystem),
+	}
+	if bootstrap != "" {
+		files["bootstrap"] = []byte(strings.ReplaceAll(bootstrap, "\r\n", "\n"))
+	}
+	if serviceSetup != "" {
+		files["service-setup"] = []byte(strings.ReplaceAll(serviceSetup, "\r\n", "\n"))
+	}
+	for name, data := range files {
 		if err = writer.AddFile(bytes.NewReader(data), name); err != nil {
+			return err
+		}
+	}
+	for i, file := range packages {
+		if err = writer.AddLocalFile(file, fmt.Sprintf("debs/pkg%d.deb", i)); err != nil {
 			return err
 		}
 	}
@@ -74,6 +107,9 @@ func create(dir, guestBridge, manifest string, services ...Services) (err error)
 		return err
 	}
 	for i, line := range strings.Split(strings.TrimSpace(manifest), "\n") {
+		if manifest == "" {
+			break
+		}
 		fields := strings.Fields(line)
 		if len(fields) != 2 {
 			return fmt.Errorf("invalid APK manifest line %d", i+1)

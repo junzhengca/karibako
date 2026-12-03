@@ -15,6 +15,7 @@ import (
 )
 
 type qcowInfo struct {
+	VirtualSize   int64  `json:"virtual-size"`
 	Backing       string `json:"backing-filename"`
 	BackingFormat string `json:"backing-filename-format"`
 	Specific      struct {
@@ -35,15 +36,20 @@ func inspectQCOW(img, path string) (qcowInfo, error) {
 	return info, err
 }
 
-func standaloneWindowsBase(img, path string) error {
+func standaloneBase(img, path string) error {
+	_, err := inspectStandaloneBase(img, path)
+	return err
+}
+
+func inspectStandaloneBase(img, path string) (qcowInfo, error) {
 	info, err := inspectQCOW(img, path)
 	if err != nil {
-		return err
+		return info, err
 	}
 	if info.Backing != "" || info.Specific.Data.DataFile != "" {
-		return fmt.Errorf("Windows base %s must be a standalone qcow2 without a backing image or external data file", path)
+		return info, fmt.Errorf("base image %s must be a standalone qcow2 without a backing image or external data file", path)
 	}
-	return nil
+	return info, nil
 }
 
 const windowsBaseDigestFile = "windows-base.sha256"
@@ -89,7 +95,7 @@ func (s Store) openWindowsBacking(sp Spec, originalSHA256 string) (*os.File, err
 	if err != nil {
 		return nil, fmt.Errorf("restore the original Windows base for %s: %w", sp.Name, err)
 	}
-	if err = standaloneWindowsBase(img, pin.Name()); err == nil && legacy {
+	if err = standaloneBase(img, pin.Name()); err == nil && legacy {
 		err = writeBaseDigest(dir, digest)
 	}
 	if err != nil {

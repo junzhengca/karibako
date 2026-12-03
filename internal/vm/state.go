@@ -73,6 +73,7 @@ type Spec struct {
 	ConfigPath  string              `json:"config_path,omitempty"`
 	Tasks       map[string][]string `json:"tasks,omitempty"`
 	Services    []project.Service   `json:"services,omitempty"`
+	GuestInit   string              `json:"guest_init,omitempty"`
 	GuestOS     string              `json:"guest_os,omitempty"`
 	Firmware    string              `json:"firmware,omitempty"`
 }
@@ -153,6 +154,11 @@ func (s Store) Read(name string) (Spec, error) {
 		}
 	default:
 		return sp, fmt.Errorf("unsupported guest_os %q in instance record", sp.GuestOS)
+	}
+	switch sp.GuestInit {
+	case "", "systemd", "custom":
+	default:
+		return sp, fmt.Errorf("unsupported guest_init %q in instance record", sp.GuestInit)
 	}
 	switch sp.Firmware {
 	case "", project.FirmwareBIOS, project.FirmwareUEFI:

@@ -139,3 +139,35 @@ jobs:
               python3 /repo/scripts/test-upgrade.py /usr/local/bin/karibako /repo/build/linux-amd64/karibako \"\$base\"
             "
           '
+
+  systemd-guests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu, debian]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - name: Build CLI and install QEMU
+        run: |
+          test -c /dev/kvm
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils openssh-client
+          sudo usermod -aG kvm "$USER"
+          sh scripts/build-linux.sh
+      - name: Test offline lifecycle, packs, and grants
+        env:
+          DISTRO: ${{ matrix.distro }}
+        run: |
+          export KARIBAKO_HOME="$RUNNER_TEMP/guest-images"
+          printf '[guest]\ndistro = "%s"\n' "$DISTRO" > "$RUNNER_TEMP/guest.toml"
+          cli="$PWD/build/linux-amd64/karibako"
+          base=$("$cli" image pull --config "$RUNNER_TEMP/guest.toml")
+          sg kvm -c "python3 scripts/test-sandbox-linux.py '$cli' '$base' --distro '$DISTRO'"
+          sg kvm -c "python3 scripts/test-services.py '$cli' '$base' --distro '$DISTRO'"
