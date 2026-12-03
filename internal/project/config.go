@@ -50,6 +50,7 @@ type Guest struct {
 	Bootstrap     string              `toml:"bootstrap" json:"bootstrap,omitempty"`
 	OS            string              `toml:"os" json:"os"`
 	Image         string              `toml:"image" json:"image,omitempty"`
+	ImageAlias    string              `toml:"image_alias" json:"image_alias,omitempty"`
 	SHA256        string              `toml:"sha256" json:"sha256,omitempty"`
 	Firmware      string              `toml:"firmware" json:"firmware,omitempty"`
 }
@@ -99,6 +100,9 @@ func (c *Config) Validate() error {
 	}
 	switch c.Guest.OS {
 	case GuestLinux:
+		if c.Guest.ImageAlias != "" {
+			return errors.New("image aliases require a Windows guest")
+		}
 		if _, err := c.Guest.LinuxImage(); err != nil {
 			return err
 		}
@@ -366,6 +370,9 @@ func LoadForProfilePlan(repo, home, source, guestOS, profile string, report func
 	}
 	tasks, err := cfg.applyProfile(project, profile)
 	if err != nil {
+		return Config{}, err
+	}
+	if err := cfg.Guest.ResolveWindowsImage(home, repo); err != nil {
 		return Config{}, err
 	}
 	if err := cfg.Validate(); err != nil {
