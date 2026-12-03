@@ -5,6 +5,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 func reviewRef(name, head string) string {
@@ -16,22 +19,15 @@ func ReviewExport(stateDir, name, legacyInitialHEAD string, out io.Writer) error
 	if err := storageOK(stateDir, name); err != nil {
 		return err
 	}
-	stage := filepath.Join(stateDir, "staging.git")
-	if err := checkStaging(stage); err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("no commit export for %s; run karibako export %s --commits", name, name)
-		}
+	stage, head, err := latestReviewStage(stateDir, name)
+	if err != nil {
 		return err
 	}
-	head, err := hostQuery(stage, "rev-parse", "--verify", "refs/heads/"+name+"^{commit}")
-	if err != nil || !oid.MatchString(head) {
-		return fmt.Errorf("no commit export for %s; run karibako export %s --commits", name, name)
-	}
 	initial, err := hostQuery(stage, "rev-parse", "--verify", reviewRef(name, head)+"^{commit}")
-	if err != nil && oid.MatchString(legacyInitialHEAD) {
+	if err != nil && gitformat.FromOID(legacyInitialHEAD) == gitformat.FromOID(head) {
 		initial, err = hostQuery(stage, "rev-parse", "--verify", legacyInitialHEAD+"^{commit}")
 	}
-	if err != nil || !oid.MatchString(initial) {
+	if err != nil || gitformat.FromOID(initial) != gitformat.FromOID(head) {
 		return fmt.Errorf("imported revision unavailable for %s; re-export commits from the original sandbox if it still exists", name)
 	}
 	if _, err := fmt.Fprintln(out, "Commits"); err != nil {
@@ -44,6 +40,42 @@ func ReviewExport(stateDir, name, legacyInitialHEAD string, out io.Writer) error
 		return err
 	}
 	return writeCommitDiff(stage, initial, head, out)
+}
+
+func latestReviewStage(stateDir, name string) (stage, head string, err error) {
+	ref := "refs/heads/" + name
+	var newest time.Time
+	var firstFailure error
+	for _, format := range []gitformat.Format{gitformat.SHA1, gitformat.SHA256} {
+		candidate := stagingPath(stateDir, format)
+		if err := checkStagingFormat(candidate, format); err != nil {
+			if !os.IsNotExist(err) && firstFailure == nil {
+				firstFailure = err
+			}
+			continue
+		}
+		oid, err := hostQuery(candidate, "rev-parse", "--verify", ref+"^{commit}")
+		if err != nil || gitformat.FromOID(oid) != format {
+			continue
+		}
+		var modified time.Time
+		for _, path := range []string{ref, "packed-refs"} {
+			if info, err := os.Stat(filepath.Join(candidate, filepath.FromSlash(path))); err == nil {
+				modified = info.ModTime()
+				break
+			}
+		}
+		if stage == "" || modified.After(newest) {
+			stage, head, newest = candidate, oid, modified
+		}
+	}
+	if stage != "" {
+		return stage, head, nil
+	}
+	if firstFailure != nil {
+		return "", "", firstFailure
+	}
+	return "", "", fmt.Errorf("no commit export for %s; run karibako export %s --commits", name, name)
 }
 
 func writeCommitDiff(stage, initial, head string, out io.Writer) error {
