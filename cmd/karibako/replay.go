@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -51,7 +52,7 @@ func replay(ctx context.Context, s vm.Store, args []string, in io.Reader, out, e
 	return nil
 }
 
-func prepareReplay(s vm.Store, args []string) (replayPlan, error) {
+func prepareReplay(s vm.Store, args []string, registerFlags ...func(*flag.FlagSet)) (replayPlan, error) {
 	var plan replayPlan
 	if len(args) == 0 {
 		return plan, errors.New("usage: replay ORIGINAL.json --repo CHECKOUT --lock FILE --receipt FILE")
@@ -61,7 +62,8 @@ func prepareReplay(s vm.Store, args []string) (replayPlan, error) {
 		return plan, err
 	}
 	var locks projectLockFlags
-	o, err := parseSandboxOptions(args[1:], s.Home, nil, &plan.receiptPath, nil, locks.register)
+	registerFlags = append(registerFlags, locks.register)
+	o, err := parseSandboxOptions(args[1:], s.Home, nil, &plan.receiptPath, nil, registerFlags...)
 	if err != nil {
 		return plan, fmt.Errorf("replay inputs for sandbox %s: %w", original.InstanceID, err)
 	}

@@ -43,6 +43,7 @@ const usage = `Karibako · local coding sandboxes
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
   karibako replay ORIGINAL.json --repo CHECKOUT --lock FILE --receipt FILE [--offline]
+  karibako reproduce ORIGINAL.json --repo CHECKOUT --lock FILE --artifact PATH [--artifact PATH ...]
   Use plan --write-lock FILE to save inputs and create or run --lock FILE to verify them.
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
@@ -580,6 +581,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	switch op {
 	case "replay":
 		return replay(ctx, s, a, in, out, errout)
+	case "reproduce":
+		return reproduce(ctx, s, a, out, errout)
 	case "matrix":
 		return runMatrix(ctx, s, a, out, errout)
 	case "_task-worker":

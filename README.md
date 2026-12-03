@@ -324,6 +324,8 @@ karibako replay original.json --repo . --profile quick --lock karibako.lock.json
 
 A locked run receipt records the exact command arguments. Replay verifies the same lock and starts a fresh sandbox from the recorded commit, even after the original ref moves. The new receipt identifies the original sandbox and receipt digest. Replay uses the current checkout, installed inputs, and host grants.
 
+Use `karibako reproduce original.json --repo . --profile quick --lock karibako.lock.json --artifact build.tar.gz --offline` to replay a command twice and compare selected artifact digests. Repeat `--artifact` for each output path. The JSON result includes both run and export receipts and identifies changed or missing artifacts. Both sandboxes are stopped and kept for inspection.
+
 ### Run tasks across multiple Git refs
 
 ```sh
