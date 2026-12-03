@@ -78,8 +78,7 @@ func supervisorMuxConfig() *yamux.Config {
 // waitBridgeReady waits until the guest's yamux server answers a ping on the
 // virtio-serial channel so boot probes do not queue stale SSH streams in QEMU's
 // socket buffer before guestbridge opens the port.
-func waitBridgeReady(mux *yamux.Session) <-chan struct{} {
-	ready := make(chan struct{})
+func waitBridgeReady(mux *yamux.Session, ready chan struct{}) {
 	go func() {
 		for {
 			if _, err := mux.Ping(); err == nil {
@@ -93,10 +92,9 @@ func waitBridgeReady(mux *yamux.Session) <-chan struct{} {
 			}
 		}
 	}()
-	return ready
 }
 
-func controlHandler(token, id string, shutdown func(bool)) http.Handler {
+func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -105,6 +103,13 @@ func controlHandler(token, id string, shutdown func(bool)) http.Handler {
 		switch {
 		case r.Method == "GET" && r.URL.Path == "/status":
 			fmt.Fprint(w, id)
+		case r.Method == "GET" && r.URL.Path == "/bridge":
+			select {
+			case <-ready:
+				w.WriteHeader(http.StatusNoContent)
+			default:
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
 		case r.Method == "POST" && (r.URL.Path == "/stop" || r.URL.Path == "/force"):
 			shutdown(r.URL.Path == "/force")
 			w.WriteHeader(http.StatusAccepted)
@@ -228,13 +233,14 @@ func (s Store) Supervise(name string) error {
 	}()
 	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096}
 	state := runtimeInfo{Control: management.Addr().String(), SSH: proxy.Addr().String(), Token: newID() + newID(), Instance: sp.ID}
+	ready := make(chan struct{})
 	server.Handler = controlHandler(state.Token, sp.ID, func(force bool) {
 		if force {
 			killVMM(cmd)
 		} else {
 			send("system_powerdown")
 		}
-	})
+	}, ready)
 	go server.Serve(management)
 	defer server.Close()
 	path := filepath.Join(dir, "runtime.json")
@@ -257,7 +263,7 @@ func (s Store) Supervise(name string) error {
 			return
 		}
 		defer mux.Close()
-		ready := waitBridgeReady(mux)
+		waitBridgeReady(mux, ready)
 		if len(sp.Services) != 0 {
 			go serveServices(mux, grants, dir)
 		}

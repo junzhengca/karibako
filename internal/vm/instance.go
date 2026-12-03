@@ -154,6 +154,10 @@ func (s Store) client(sp Spec, timeout time.Duration) (*ssh.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.clientWithRuntime(sp, info, timeout)
+}
+
+func (s Store) clientWithRuntime(sp Spec, info runtimeInfo, timeout time.Duration) (*ssh.Client, error) {
 	dir, _ := s.Dir(sp.Name)
 	priv, err := os.ReadFile(filepath.Join(dir, "identity"))
 	if err != nil {
@@ -205,8 +209,29 @@ func hasIntelHVFTimerPanic(path string) bool {
 }
 
 func (s Store) Start(ctx context.Context, sp Spec) error {
+	return s.StartWithProgress(ctx, sp, nil)
+}
+
+const (
+	bootVMLaunched = iota + 1
+	bootBridgeReady
+	bootSSHReady
+)
+
+// StartWithProgress optionally reports completed boot stages in order.
+func (s Store) StartWithProgress(ctx context.Context, sp Spec, report func(string)) error {
+	stages := []string{"VM launch", "bridge readiness", "SSH"}
+	completed := 0
+	progress := func(count int) {
+		if report != nil && count > completed {
+			for _, stage := range stages[completed:count] {
+				report(stage)
+			}
+			completed = count
+		}
+	}
 	for attempt := 1; ; attempt++ {
-		err := s.startOnce(ctx, sp)
+		err := s.startOnce(ctx, sp, progress, report != nil)
 		if !errors.Is(err, errIntelHVFTimerPanic) {
 			return err
 		}
@@ -220,7 +245,7 @@ func (s Store) Start(ctx context.Context, sp Spec) error {
 	}
 }
 
-func (s Store) startOnce(ctx context.Context, sp Spec) error {
+func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge bool) error {
 	dir, _ := s.Dir(sp.Name)
 	console := filepath.Join(dir, "console.log")
 	var exited <-chan error
@@ -260,10 +285,22 @@ func (s Store) startOnce(ctx context.Context, sp Spec) error {
 	}
 	var last error
 	for {
-		client, err := s.client(sp, 3*time.Second)
+		info, err := s.runtime(sp)
 		if err == nil {
-			client.Close()
-			return nil
+			progress(bootVMLaunched)
+			if probeBridge && callControl(info, "GET", "/bridge") == nil {
+				progress(bootBridgeReady)
+				probeBridge = false
+			}
+			var client *ssh.Client
+			client, err = s.clientWithRuntime(sp, info, 3*time.Second)
+			if err == nil {
+				client.Close()
+				// Supervisors started by earlier versions lack /bridge.
+				// An authenticated SSH connection also proves the bridge is ready.
+				progress(bootSSHReady)
+				return nil
+			}
 		}
 		if exited != nil && Accelerator == "hvf" && GuestArch == "amd64" && s.Running(sp) && hasIntelHVFTimerPanic(console) {
 			fmt.Fprintln(log, errIntelHVFTimerPanic)

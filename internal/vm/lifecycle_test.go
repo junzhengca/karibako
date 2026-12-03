@@ -99,7 +99,7 @@ func TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC(t *testing.T) {
 }
 func TestControlRequiresSecretBeforeShutdown(t *testing.T) {
 	calls := 0
-	h := controlHandler("secret", "instance-id", func(bool) { calls++ })
+	h := controlHandler("secret", "instance-id", func(bool) { calls++ }, nil)
 	for _, token := range []string{"", "wrong", "secret"} {
 		req := httptest.NewRequest(http.MethodPost, "/stop", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -151,7 +151,8 @@ func TestWaitBridgeReadyBlocksUntilGuestMuxStarts(t *testing.T) {
 	}
 	defer clientMux.Close()
 
-	ready := waitBridgeReady(clientMux)
+	ready := make(chan struct{})
+	waitBridgeReady(clientMux, ready)
 	select {
 	case <-ready:
 		t.Fatal("bridge reported ready before guest yamux server started")
@@ -198,4 +199,22 @@ func TestWaitBridgeReadyBlocksUntilGuestMuxStarts(t *testing.T) {
 		}
 		s.Close()
 	}
+}
+
+func TestBridgeStatusRequiresSecretAndReadiness(t *testing.T) {
+	ready := make(chan struct{})
+	h := controlHandler("secret", "instance-id", func(bool) {}, ready)
+	check := func(token string, want int) {
+		req := httptest.NewRequest(http.MethodGet, "/bridge", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		if out.Code != want {
+			t.Fatalf("bridge status %d, want %d", out.Code, want)
+		}
+	}
+	check("wrong", http.StatusForbidden)
+	check("secret", http.StatusServiceUnavailable)
+	close(ready)
+	check("secret", http.StatusNoContent)
 }

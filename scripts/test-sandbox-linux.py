@@ -113,6 +113,9 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
                      "--", "sh", "-ec", "test ! -e tracked.txt; test -f /tmp/custom-config-loaded; cat; exit 41",
                      data=nonce, status=41)
         assert result.stdout == nonce, "run changed guest stdin/stdout"
+        stages = re.findall(rb"^sandbox [a-z0-9-]+ \[[^\]]+\]: completed (.+)$",
+                            result.stderr, re.MULTILINE)
+        assert stages == [b"image verification", b"VM launch", b"bridge readiness", b"SSH", b"import", b"setup"], result.stderr
         task, = json.loads(cli("list", "--json"))
         assert task["running"] and task["imported"]
         cli("destroy", task["name"])
@@ -120,8 +123,21 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
         boots = {}
         boot_id = "/proc/sys/kernel/random/boot_id"
 
+        failure_profile = fixture / "failing profile.toml"
+        failure_profile.write_text(
+            profile.read_text().replace(
+                '"/tmp/custom-config-loaded"]]', '"/tmp/custom-config-loaded"], ["sh", "-c", "exit 37"]]'),
+            encoding="utf-8",
+        )
+
         def verify_fresh(name):
-            cli("create", name, *options)
+            if name == "one":
+                failed = run(binary, "create", name, *options, "--config", failure_profile, status=37)
+                assert b"sandbox one retained" in failed.stderr, failed.stderr
+                assert b"last completed stage: import" in failed.stderr, failed.stderr
+                assert b"guest setup command 2 failed" in failed.stderr, failed.stderr
+            else:
+                cli("create", name, *options)
             guest(name, "test", "-f", "/tmp/custom-config-loaded")
             boots[name] = uuid.UUID(guest(name, "cat", boot_id).decode())
             assert guest(name, "id", "-un") == b"agent"
