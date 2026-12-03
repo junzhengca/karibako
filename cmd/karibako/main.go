@@ -592,11 +592,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		if op == "run" {
-			lock, err := s.SessionLock(sp.Name)
+			release, err := s.SessionOperation(sp.Name, op)
 			if err != nil {
 				return err
 			}
-			defer lock.Close()
+			defer release()
 			return s.Run(ctx, sp, cmd, in, out, errout)
 		}
 		fmt.Fprintln(out, sp.Name)
@@ -648,11 +648,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	switch op {
 	case "exec", "shell", "task", "forward":
-		lock, err := s.SessionLock(a[0])
+		release, err := s.SessionOperation(a[0], op)
 		if err != nil {
 			return err
 		}
-		defer lock.Close()
+		defer release()
 	}
 	sp, err := s.Read(a[0])
 	if err != nil {

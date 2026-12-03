@@ -172,7 +172,11 @@ func (s Store) Lock(name string) (*os.File, error) {
 	if _, err := s.Dir(name); err != nil {
 		return nil, err
 	}
-	return acquire(filepath.Join(s.Home, "locks", name+".lock"))
+	lock, err := acquire(filepath.Join(s.Home, "locks", name+".lock"))
+	if lockBusy(err) {
+		return nil, fmt.Errorf("sandbox %s is busy (%s): %w", name, s.sessionOwners(name), err)
+	}
+	return lock, err
 }
 func acquire(path string) (*os.File, error) {
 	return fileLock(path, true)
