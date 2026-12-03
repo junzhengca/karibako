@@ -226,10 +226,19 @@ var validName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
 var serviceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 var validVersion = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){0,2}(-[A-Za-z0-9][A-Za-z0-9.-]*)?$`)
 
-type pack struct {
-	Name    string `toml:"name"`
-	Version string `toml:"version"`
-	SHA256  string `toml:"sha256"`
+// PackPin identifies the exact recipe a project requests.
+type PackPin struct {
+	Name    string `toml:"name" json:"name"`
+	Version string `toml:"version" json:"version"`
+	SHA256  string `toml:"sha256" json:"sha256"`
+}
+
+func (c Config) PackPins() []PackPin {
+	pins := slices.Clone(c.manifest.Packs)
+	for i := range pins {
+		pins[i].SHA256 = strings.ToLower(pins[i].SHA256)
+	}
+	return pins
 }
 
 type manifest struct {
@@ -244,7 +253,7 @@ type manifest struct {
 		Setup [][]string `toml:"setup"`
 	} `toml:"hooks"`
 	Services []Service `toml:"services"`
-	Packs    []pack    `toml:"packs"`
+	Packs    []PackPin `toml:"packs"`
 }
 
 // Load reads manifests without running commands or contacting services.
@@ -255,16 +264,13 @@ func Load(repo, home string) (Config, error) {
 // LoadFrom uses an explicit project manifest when source is nonempty.
 // Services always use the checkout as their grant scope.
 func LoadFrom(repo, home, source string) (Config, error) {
-	return loadFrom(repo, home, source, nil)
+	return LoadForPlan(repo, home, source, "", nil)
 }
 
-// LoadForOfflineCheck reports pack resolution failures independently and leaves
-// pack payload reads to the caller, so one broken input cannot mask the others.
-func LoadForOfflineCheck(repo, home, source string, report func(error)) (Config, error) {
-	return loadFrom(repo, home, source, report)
-}
-
-func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config, error) {
+// LoadForPlan resolves pack variants for the selected guest OS. An empty OS
+// uses the manifest default. When report is set, pack issues are collected for
+// offline checks without opening payload files.
+func LoadForPlan(repo, home, source, guestOS string, report func(error)) (Config, error) {
 	cfg := DefaultConfig(GuestLinux)
 	if repo != "" {
 		abs, err := filepath.Abs(repo)
@@ -300,11 +306,11 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 		}
 		return Config{}, err
 	}
-	guestOS := project.Guest.OS
-	if guestOS == "" {
-		guestOS = GuestLinux
+	manifestOS := project.Guest.OS
+	if manifestOS == "" {
+		manifestOS = GuestLinux
 	}
-	cfg = DefaultConfig(guestOS)
+	cfg = DefaultConfig(manifestOS)
 	cfg.Source = source
 	cfg.manifest = project
 	cfg.Guest = project.Guest
@@ -330,7 +336,10 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 	if err != nil {
 		return Config{}, err
 	}
-	if err := resolvePacks(home, project.Packs, &cfg, reportPackProblem); err != nil {
+	if guestOS == "" {
+		guestOS = cfg.Guest.OS
+	}
+	if err := resolvePacks(home, project.Packs, &cfg, guestOS, report); err != nil {
 		return Config{}, err
 	}
 	cfg.Hooks = append(cfg.Hooks, project.Hooks.Setup...)
@@ -365,30 +374,38 @@ func readManifest(dir, name, digest string, v any) error {
 }
 
 func readManifestAt(root *os.Root, name, digest string, v any) error {
-	info, err := root.Lstat(name)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s must be a regular file", name)
-	}
-	f, err := root.Open(name)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	opened, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return fmt.Errorf("%s must remain the same regular file while opening", name)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxManifestBytes+1))
+	data, err := readManifestDataAt(root, name)
 	if err != nil {
 		return err
 	}
 	return decodeManifest(name, data, digest, v)
+}
+
+func readManifestDataAt(root *os.Root, name string) ([]byte, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s must be a regular file", name)
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, fmt.Errorf("%s must remain the same regular file while opening", name)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxManifestBytes+1))
+	if err == nil && len(data) > MaxManifestBytes {
+		err = fmt.Errorf("%s exceeds %d bytes", name, MaxManifestBytes)
+	}
+	return data, err
 }
 
 const MaxManifestBytes = 256 << 10

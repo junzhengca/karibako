@@ -60,6 +60,9 @@ func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.R
 				return err
 			}
 		}
+		if wait.receiptPath != "" {
+			return runTimedTask(ctx, s, sp, args, wait.receiptPath, in, out, errout)
+		}
 		return s.RunTask(ctx, sp, args[0], args[1:], in, out, errout)
 	}
 	id, err := s.StartBackgroundTask(ctx, sp, args[0], args[1:])

@@ -26,6 +26,7 @@ type File struct {
 
 type packRecipe struct {
 	Requires *packRequirements `toml:"requires,omitempty"`
+	Variants []packVariant     `toml:"variants,omitempty"`
 	Setup    [][]string        `toml:"setup,omitempty"`
 	Files    []packFile        `toml:"files"`
 }
@@ -36,7 +37,7 @@ type packFile struct {
 	Executable bool   `toml:"executable"`
 }
 
-func resolvePacks(home string, requested []pack, cfg *Config, report func(error)) error {
+func resolvePacks(home string, requested []PackPin, cfg *Config, guestOS string, report func(error)) error {
 	if len(requested) == 0 {
 		return nil
 	}
@@ -62,7 +63,16 @@ func resolvePacks(home string, requested []pack, cfg *Config, report func(error)
 			report(err)
 			continue
 		}
-		if len(recipe.Files) > MaxPackFiles-len(cfg.Files) {
+		files, err := recipe.filesFor(guestOS, hostArch)
+		if err != nil {
+			err = fmt.Errorf("pack %s/%s: %w", p.Name, p.Version, err)
+			if report == nil {
+				return err
+			}
+			report(err)
+			continue
+		}
+		if len(files) > MaxPackFiles-len(cfg.Files) {
 			err := fmt.Errorf("installed packs exceed %d files", MaxPackFiles)
 			if report == nil {
 				return err
@@ -70,7 +80,7 @@ func resolvePacks(home string, requested []pack, cfg *Config, report func(error)
 			report(err)
 			continue
 		}
-		for _, entry := range recipe.Files {
+		for _, entry := range files {
 			if !portablePath(entry.Path) || !sha256Hex.MatchString(entry.SHA256) {
 				err := fmt.Errorf("invalid file path or SHA-256 in pack %s: %q", p.Name, entry.Path)
 				if report == nil {
@@ -119,7 +129,7 @@ func resolvePacks(home string, requested []pack, cfg *Config, report func(error)
 	return nil
 }
 
-func loadPackRecipe(home string, p pack) (recipe packRecipe, err error) {
+func loadPackRecipe(home string, p PackPin) (recipe packRecipe, err error) {
 	if !validName.MatchString(p.Name) || !validVersion.MatchString(p.Version) || !sha256Hex.MatchString(p.SHA256) {
 		return recipe, fmt.Errorf("invalid installed pack %q version %q (name, version and SHA-256 required)", p.Name, p.Version)
 	}

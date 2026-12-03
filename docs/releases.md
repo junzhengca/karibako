@@ -15,6 +15,8 @@ New background runs use task status version 3 to store the requested task and it
 
 Local disk checkpoints use a versioned `checkpoint.json` under `KARIBAKO_HOME/checkpoints`. Creation reads existing stopped sandbox state and publishes a separate copy. Existing instances need no migration.
 
+New sandboxes that request packs record their recipe pins in a versioned `packs.json` alongside `instance.json`. The inventory includes these pins even when a pack has been removed from the local cache. Older sandbox records remain readable and have no recorded pack references. The guest and existing supervisors need no migration or restart.
+
 ## Build and test
 
 Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Shared changes run natively on Intel and cross-build for Apple Silicon. Apple Silicon-specific changes also run on a native Apple Silicon runner. Dispatch the macOS workflow manually for the full qualification and its release artifacts.

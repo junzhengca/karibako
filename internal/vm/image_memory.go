@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -17,6 +18,10 @@ const (
 
 // The helper has a lifetime lock but no public sandbox record.
 func (s Store) reserveImageMemory(ctx context.Context) (func(), error) {
+	return s.reserveTemporaryMemory(ctx, Spec{Name: "image preparation", MemoryMiB: imagePreparationMemory})
+}
+
+func (s Store) reserveTemporaryMemory(ctx context.Context, request Spec) (func(), error) {
 	gate, err := s.memoryGate(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("lock host memory admission: %w", err)
@@ -26,7 +31,7 @@ func (s Store) reserveImageMemory(ctx context.Context) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := capacity.check(Spec{Name: "image preparation", MemoryMiB: imagePreparationMemory}); err != nil {
+	if err := capacity.check(request); err != nil {
 		return nil, err
 	}
 	if capacity.budget > 0 {
@@ -38,7 +43,7 @@ func (s Store) reserveImageMemory(ctx context.Context) (func(), error) {
 			return nil, fmt.Errorf("host memory admission is queued for sandbox %s", first.name)
 		}
 	}
-	file, err := os.CreateTemp(filepath.Join(s.Home, "locks"), imageMemoryPrefix)
+	file, err := os.CreateTemp(filepath.Join(s.Home, "locks"), fmt.Sprintf("%s%d-mib-", imageMemoryPrefix, request.MemoryMiB))
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +75,13 @@ func (s Store) reservedImageMemory() (int64, error) {
 			return 0, fmt.Errorf("check image preparation memory reservation: %w", err)
 		}
 		if busy {
-			reserved += imagePreparationMemory
+			mib := int64(imagePreparationMemory)
+			if saved, _, ok := strings.Cut(strings.TrimPrefix(entry.Name(), imageMemoryPrefix), "-mib-"); ok {
+				if size, err := strconv.ParseInt(saved, 10, 64); err == nil && size > 0 && size <= 65536 {
+					mib = size
+				}
+			}
+			reserved += mib
 		} else {
 			// A killed CLI releases its lock before the next admission.
 			_ = os.Remove(path)
