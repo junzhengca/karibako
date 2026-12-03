@@ -161,6 +161,7 @@ karibako shell fix-parser
   - `--repo PATH --tracked-worktree`: starts from HEAD and imports the current versions of tracked files, including staged additions and tracked deletions. Untracked and ignored files stay on the host. Karibako commits the imported edits on top of HEAD inside the guest.
   - `--repo PATH --snapshot`: copies a directory including uncommitted, untracked, and ignored files (skipping `.git`), so pick the directory deliberately. Repeat `--exclude PATH` to omit literal, case-sensitive paths relative to the snapshot root, for example `--exclude build/ --exclude .env`. A trailing slash selects a directory and its contents. Pass the same flags to `karibako plan` to preview the selection.
   - Omit `--repo` for a clean, empty `/workspace`.
+- For a committed checkout import, repeat `--submodule PATH` to populate selected submodules from their local checkouts at the revisions pinned by the selected superproject commit. Karibako checks that each revision is available before boot and does not fetch submodules.
 - Commit code changes inside `/workspace` and write build outputs, logs, or test reports you want back to `/artifacts`.
 
 Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.

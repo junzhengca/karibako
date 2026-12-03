@@ -57,6 +57,7 @@ const usage = `Karibako · local coding sandboxes
 Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
 Repeat --exclude PATH with --snapshot to omit literal paths from preview and import.
+Repeat --submodule PATH with --repo to materialize locally available pinned submodules.
 Export copies both commits and artifacts by default. Each flag selects its own output.
 Run retains the VM for export and recovery. Use destroy to remove it.
 `
@@ -144,6 +145,7 @@ type options struct {
 	snapshotExclusions []workspace.SnapshotExclusion
 	config             project.Config
 	trackedWorktree    bool
+	submodulePaths     []string
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -168,6 +170,13 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 		return nil
 	})
 	fs.BoolVar(&o.trackedWorktree, "tracked-worktree", false, "copy current tracked files on top of HEAD")
+	fs.Func("submodule", "import the local submodule at the committed gitlink; repeat for each path", func(path string) error {
+		if err := workspace.ValidateSubmodulePath(path); err != nil {
+			return err
+		}
+		o.submodulePaths = append(o.submodulePaths, path)
+		return nil
+	})
 	memory := fs.Int("memory", 1024, "guest RAM in MiB")
 	cpus := fs.Int("cpus", 2, "guest cores")
 	disk := fs.Int("disk", 12, "guest disk GiB")
@@ -189,6 +198,9 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 	}
 	if o.trackedWorktree && (o.repo == "" || o.ref != "HEAD" || o.snapshot) {
 		return o, errors.New("--tracked-worktree needs --repo and cannot be combined with --snapshot or a non-HEAD ref")
+	}
+	if len(o.submodulePaths) > 0 && (o.repo == "" || o.snapshot || o.trackedWorktree) {
+		return o, errors.New("--submodule requires a committed --repo import without --snapshot or --tracked-worktree")
 	}
 	if o.repo != "" {
 		abs, err := filepath.Abs(o.repo)
@@ -295,6 +307,15 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 			err = fmt.Errorf("sandbox %s failed after %s (last completed stage: %s): %w", name, elapsed(), stage, err)
 		}
 	}()
+	var submodules *workspace.SubmoduleSource
+	if len(o.submodulePaths) > 0 {
+		submodules, err = workspace.PrepareSubmodules(o.repo, o.ref, o.submodulePaths)
+		if err != nil {
+			return sp, err
+		}
+		defer submodules.Close()
+		report("submodule verification")
+	}
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
 		return sp, errors.New(strings.Join(problems, "; "))
 	}
@@ -337,7 +358,9 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	}
 	var head string
 	guestOS := sp.EffectiveGuestOS()
-	if o.snapshot {
+	if submodules != nil {
+		head, err = submodules.Import(remote(ctx, s, sp), guestOS)
+	} else if o.snapshot {
 		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS, o.snapshotExclusions...)
 	} else if o.trackedWorktree {
 		head, err = workspace.ImportTrackedFor(remote(ctx, s, sp), o.repo, guestOS)
@@ -565,6 +588,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			if o.trackedWorktree {
 				plan["tracked_worktree"] = true
+			}
+			if len(o.submodulePaths) > 0 {
+				plan["submodules"] = o.submodulePaths
 			}
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image
