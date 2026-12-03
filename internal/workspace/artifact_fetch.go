@@ -73,12 +73,17 @@ func FetchArtifact(state, name, generation, path, dest string, overwrite bool) e
 	if overwrite {
 		return os.Rename(tmp.Name(), dest)
 	}
-	if err := os.Link(tmp.Name(), dest); err == nil || errors.Is(err, os.ErrExist) {
+	return PublishNewFile(tmp.Name(), dest)
+}
+
+// PublishNewFile publishes a completed file without replacing anything at dest.
+func PublishNewFile(src, dest string) error {
+	if err := os.Link(src, dest); err == nil || errors.Is(err, os.ErrExist) {
 		return err
 	}
 	// Some destination filesystems cannot link files. Exclusive creation
 	// preserves no-overwrite semantics on those filesystems too.
-	return copyExclusive(tmp.Name(), dest)
+	return copyExclusive(src, dest)
 }
 
 func copyExclusive(src, dest string) error {

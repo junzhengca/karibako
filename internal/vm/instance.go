@@ -132,7 +132,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 				return sp, err
 			}
 		}
-		err = seed.CreateLinux(tmp, bridge, config.Guest.Distro, config.Guest.Init, config.Guest.Bootstrap, config.Guest.ServiceSetup, packages, bindings)
+		err = seed.CreateLinux(tmp, bridge, s.Home, config.Guest.Distro, config.Guest.Init, config.Guest.Bootstrap, config.Guest.ServiceSetup, packages, bindings)
 	}
 	if err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)

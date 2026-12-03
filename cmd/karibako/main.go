@@ -40,6 +40,8 @@ const usage = `Karibako · local coding sandboxes
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
   karibako pack list
+  karibako kit create FILE --repo CHECKOUT
+  karibako kit import --sha256 DIGEST FILE
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
@@ -535,6 +537,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	if op == "pack" {
 		return packCLI(a, out, errout)
+	}
+	if op == "kit" {
+		return kitCLI(a, out, errout)
 	}
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
