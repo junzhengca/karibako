@@ -91,6 +91,30 @@ function Invoke-KaribakoCompatibility([string]$Cli, [string]$ActiveVersion, [str
     if ($status -ne 0) { throw 'Candidate rejected this data home. Review the compatibility report.' }
 }
 
+function Write-KaribakoInstallHistory([string]$History, [string]$Verification, [string]$Activation) {
+    if (!$History) { return }
+    try {
+        $status = Join-Path $History 'status'
+        $pending = Join-Path $History '.status'
+        [IO.File]::WriteAllText($pending, "verification=$Verification`nactivation=$Activation`n")
+        if ([IO.File]::Exists($status)) { [IO.File]::Replace($pending, $status, $null) }
+        else { [IO.File]::Move($pending, $status) }
+    } catch { Write-Warning 'Could not update Karibako installer history.' }
+}
+
+function New-KaribakoInstallHistory([string]$Root, [string]$Tag, [string]$Previous) {
+    $history = Join-Path (Join-Path $Root 'install-history') ('attempt.' + [guid]::NewGuid().ToString('N'))
+    $dataHome = if ($env:KARIBAKO_HOME) { [IO.Path]::GetFullPath($env:KARIBAKO_HOME) }
+        else { Join-Path $env:LOCALAPPDATA 'Karibako' }
+    New-Item -ItemType Directory -Path $history -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $history 'candidate-version'), "$Tag`n")
+    [IO.File]::WriteAllText((Join-Path $history 'previous-version'), "$Previous`n")
+    [IO.File]::WriteAllText((Join-Path $history 'data-home'), "$dataHome`n")
+    [IO.File]::WriteAllText((Join-Path $history 'started-at'), ([DateTime]::UtcNow.ToString('o') + "`n"))
+    Write-KaribakoInstallHistory $history 'in_progress' 'in_progress'
+    $history
+}
+
 function Install-Karibako([string]$AssetDirectory, [switch]$Check) {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
@@ -106,7 +130,20 @@ function Install-Karibako([string]$AssetDirectory, [switch]$Check) {
     $oldQemu = $env:KARIBAKO_QEMU_DIR
     $oldPath = $env:Path
     $activated = $false
+    $verified = $false
+    $history = $null
+    $root = Join-Path $env:LOCALAPPDATA 'Programs\Karibako'
     try {
+        $activeVersion = ''
+        $activeCli = Find-Application 'karibako.exe'
+        if ($activeCli) {
+            $activeVersion = & $activeCli version
+            if ($LASTEXITCODE -ne 0) { $activeVersion = 'unknown' }
+        }
+        if (!$Check) {
+            try { $history = New-KaribakoInstallHistory $root $tag $activeVersion }
+            catch { Write-Warning 'Could not start Karibako installer history.' }
+        }
         foreach ($file in $name, "$name.sha256") {
             $dest = Join-Path $stage.FullName $file
             if ($AssetDirectory) {
@@ -121,12 +158,6 @@ function Install-Karibako([string]$AssetDirectory, [switch]$Check) {
         if ($sidecar -ne "$hash  $name") { throw "Release SHA-256 mismatch for $name." }
         $bundle = Join-Path $stage.FullName 'bundle'
         Expand-Archive -LiteralPath $archive -DestinationPath $bundle
-        $activeVersion = ''
-        $activeCli = Find-Application 'karibako.exe'
-        if ($activeCli) {
-            $activeVersion = & $activeCli version
-            if ($LASTEXITCODE -ne 0) { $activeVersion = 'unknown' }
-        }
         if ($Check) {
             if (!$env:KARIBAKO_QEMU_DIR) {
                 $existingQemu = Find-Application 'qemu-img.exe' (Join-Path $env:ProgramFiles 'qemu\qemu-img.exe')
@@ -136,7 +167,6 @@ function Install-Karibako([string]$AssetDirectory, [switch]$Check) {
             return
         }
 
-        $root = Join-Path $env:LOCALAPPDATA 'Programs\Karibako'
         $cli = & (Join-Path $bundle 'install.ps1') -InstallRoot $root
         $git = Install-WinGetTool 'git.exe' 'Git.Git' @((Join-Path $env:ProgramFiles 'Git\cmd\git.exe'), (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd\git.exe'))
         $sshLocation = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh.exe'
@@ -185,12 +215,17 @@ function Install-Karibako([string]$AssetDirectory, [switch]$Check) {
         if ($LASTEXITCODE -ne 0) { throw "Karibako image pull failed (exit $LASTEXITCODE)." }
         & $cli doctor --boot-test | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Karibako doctor --boot-test failed (exit $LASTEXITCODE)." }
+        $verified = $true
+        Write-KaribakoInstallHistory $history 'passed' 'in_progress'
         $bin = Split-Path -Parent $cli
         Set-KaribakoUserEnvironment $root $bin $qemu $toolDirs
         $env:Path = Get-KaribakoPath $env:Path $root $bin
         $activated = $true
         Write-Host "Karibako $tag is ready. Run karibako doctor to check this installation."
     } finally {
+        $verification = if ($verified) { 'passed' } else { 'failed' }
+        $activation = if ($activated) { 'activated' } else { 'failed' }
+        Write-KaribakoInstallHistory $history $verification $activation
         if (!$activated) {
             $env:KARIBAKO_QEMU_DIR = $oldQemu
             $env:Path = $oldPath
