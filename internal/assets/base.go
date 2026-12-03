@@ -13,13 +13,23 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/junzhengca/karibako/internal/clierr"
 )
+
+func classifyMissingBase(err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return clierr.With(err, clierr.MissingBase)
+	}
+	return err
+}
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // EnsureBase returns the base disk only after verifying its pinned SHA-512.
 func EnsureBase(home string, offline bool) (string, error) {
-	return ensureBase(home, offline, BaseURL, BaseSHA512, baseLimit)
+	path, err := ensureBase(home, offline, BaseURL, BaseSHA512, baseLimit)
+	return path, classifyMissingBase(err)
 }
 
 func ensureBase(home string, offline bool, url, sum string, limit int64) (string, error) {
@@ -170,7 +180,7 @@ func openImageFile(home, filename string) (*os.File, error) {
 	dirInfo, err := os.Lstat(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("base image %s not found; place the prepared .qcow2 image in %s", full, dir)
+			return nil, clierr.With(fmt.Errorf("base image %s not found; place the prepared .qcow2 image in %s", full, dir), clierr.MissingBase)
 		}
 		return nil, err
 	}
@@ -185,7 +195,7 @@ func openImageFile(home, filename string) (*os.File, error) {
 	info, err := root.Lstat(filename)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("base image %s not found; place the prepared .qcow2 image in %s", full, dir)
+			return nil, clierr.With(fmt.Errorf("base image %s not found; place the prepared .qcow2 image in %s", full, dir), clierr.MissingBase)
 		}
 		return nil, err
 	}

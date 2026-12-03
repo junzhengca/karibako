@@ -129,4 +129,10 @@ rm "$cli"
 setup "$repo/install.sh"
 [ "$("$cli")" = replacement ]
 [ "$(cat "$KARIBAKO_HOME/existing")" = retained ]
+history="$KARIBAKO_INSTALL_ROOT/install-history"
+grep -Fqx "$KARIBAKO_HOME" "$history"/attempt.*/data-home
+grep -Fqx "verification=passed" "$history"/attempt.*/status
+grep -Fqx "verification=failed" "$history"/attempt.*/status
+grep -Fqx "activation=activated" "$history"/attempt.*/status
+grep -Fqx "activation=failed" "$history"/attempt.*/status
 echo 'macOS setup install, upgrade, recovery and rejection checks passed'

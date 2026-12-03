@@ -2,6 +2,8 @@
 
 A release consists of a tagged source revision, matching Windows, Linux, and macOS bundles, and the install scripts that select those bundles. Normal users install and upgrade using the commands in the [README](../README.md#install-or-upgrade).
 
+SHA-256 Git workspaces use a separate `staging-sha256.git` repository and commit export receipts identify their object format. SHA-1 staging and legacy receipts retain their existing paths and format. The guest bridge still accepts the existing SHA-1 import command, and a newly created SHA-256 workspace uses the bridge bundled with its creating CLI.
+
 ## Prepare the candidate
 
 1. Choose the new version. Update the release version used by both top-level installers together. The stable README URLs serve installers from `main`. Each installer must select an explicit release tag so a GitHub prerelease can be installed and its downloads cannot move independently.
@@ -51,6 +53,12 @@ python3 scripts/qualify-host.py /path/to/karibako --image /path/to/base.qcow2 --
 It uses the existing sandbox lifecycle fixture for the host and records the guest type, host architecture, available accelerators, observed boot accelerators, commands, and exit codes. On Linux or macOS, pass `--distro ubuntu` or `--distro debian` with the matching base. The Windows fixture uses Alpine. The report excludes raw command output and local directory paths. A failed run still writes its available evidence. Choose a new output file on retry.
 
 For a native package that only needs its CLI version checked, use `--build-only` in place of `--image`. That report records that a guest boot was not run. A lifecycle report can show both `hvf` and `tcg` if an Intel guest needs software recovery.
+
+### Inspect installer attempts
+
+The public installers record activation attempts under `install-history` in their installation root. On Linux, use administrator access to read `/usr/local/lib/karibako/install-history`. On macOS, look under `~/Library/Application Support/Karibako/releases` or the configured installation root. On Windows, look under `%LOCALAPPDATA%\Programs\Karibako`.
+
+Each attempt directory records the candidate, previous version, selected data home, UTC start time, and verification and activation states. An interrupted attempt can remain `in_progress`. Rerunning the installer creates a separate entry. Read-only compatibility checks skip history.
 
 ## Publish
 
