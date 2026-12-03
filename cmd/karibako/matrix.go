@@ -21,11 +21,13 @@ import (
 type matrixOptions struct {
 	refs, tasks []string
 	workers     int
+	failFast    bool
 	recorded    *matrixManifest
 }
 
 func (m *matrixOptions) registerFlags(fs *flag.FlagSet) {
 	fs.IntVar(&m.workers, "workers", 1, "maximum simultaneous matrix cells")
+	fs.BoolVar(&m.failFast, "fail-fast", false, "after the first failure, skip queued cells and let running cells finish")
 	fs.Func("ref", "Git ref, repeat to add a matrix row", func(ref string) error {
 		if ref == "" {
 			return errors.New("matrix ref cannot be empty")
@@ -108,7 +110,7 @@ func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Wr
 			result.Cells = append(result.Cells, cell)
 		}
 	}
-	runMatrixCells(ctx, s, o, result.Cells, flags.workers, errout)
+	runMatrixCells(ctx, s, o, result.Cells, flags, errout)
 	return writeMatrixManifest(out, result)
 }
 
@@ -149,47 +151,75 @@ func (p *matrixProgress) Write(data []byte) (int, error) {
 	return p.w.Write(data)
 }
 
-func runMatrixCells(ctx context.Context, s vm.Store, o options, cells []matrixCell, workers int, errout io.Writer) {
+var errMatrixFailFast = errors.New("fail-fast stopped scheduling")
+
+func runMatrixCells(ctx context.Context, s vm.Store, o options, cells []matrixCell, flags matrixOptions, errout io.Writer) {
 	var ready []int
 	for i, cell := range cells {
-		if cell.State != "" {
+		if cell.State != "" && !flags.failFast {
 			continue
 		}
-		if len(ready) >= workers {
+		if len(ready) >= flags.workers {
 			fmt.Fprintf(errout, "matrix %s / %s: waiting for a worker\n", cell.Ref, cell.Task)
 		}
 		ready = append(ready, i)
 	}
 	progress := &matrixProgress{w: errout}
-	jobs := make(chan int)
+	var schedule sync.Mutex
+	next := 0
+	var firstFailure error
 	var active sync.WaitGroup
-	o.waitForMemory = true
-	for range min(workers, len(ready)) {
+	queue, cancelQueue := context.WithCancelCause(ctx)
+	defer cancelQueue(nil)
+	o.memoryQueue = queue
+	for range min(flags.workers, len(ready)) {
 		active.Go(func() {
 			opts := o
-			for i := range jobs {
+			for {
+				schedule.Lock()
+				if next == len(ready) || firstFailure != nil {
+					schedule.Unlock()
+					return
+				}
+				i := ready[next]
+				next++
+				schedule.Unlock()
 				cell := cells[i]
+				reportFailure := func() {
+					if !flags.failFast || ctx.Err() != nil {
+						return
+					}
+					schedule.Lock()
+					defer schedule.Unlock()
+					if firstFailure == nil {
+						firstFailure = fmt.Errorf("%w after %s / %s", errMatrixFailFast, cell.Ref, cell.Task)
+						cancelQueue(firstFailure)
+					}
+				}
 				if err := ctx.Err(); err != nil {
 					cell.State, cell.Error = "interrupted", err.Error()
+				} else if cell.State != "" {
+					reportFailure()
 				} else {
 					opts.ref = cell.Commit
-					cell = runMatrixCell(ctx, s, opts, cell, progress)
+					cell = runMatrixCell(ctx, s, opts, cell, progress, reportFailure)
 				}
 				cells[i] = cell
 			}
 		})
 	}
-	for _, i := range ready {
-		jobs <- i
-	}
-	close(jobs)
 	active.Wait()
+	for _, i := range ready[next:] {
+		cells[i].State = "skipped"
+		cells[i].Error = firstFailure.Error()
+	}
 }
 
-func runMatrixCell(ctx context.Context, s vm.Store, o options, cell matrixCell, progress io.Writer) matrixCell {
+func runMatrixCell(ctx context.Context, s vm.Store, o options, cell matrixCell, progress io.Writer, reportFailure func()) matrixCell {
 	started := time.Now()
 	if _, exists := o.config.Tasks[cell.Task]; !exists {
 		cell.State, cell.Error = "setup_failed", fmt.Sprintf("unknown task %q", cell.Task)
+		reportFailure()
 		return cell
 	}
 	fmt.Fprintf(progress, "matrix %s / %s: sandbox %s\n", cell.Ref, cell.Task, cell.Name)
@@ -211,6 +241,13 @@ func runMatrixCell(ctx context.Context, s vm.Store, o options, cell matrixCell, 
 			}
 		}
 	}
+	if err != nil {
+		if errors.Is(err, errMatrixFailFast) {
+			state = "skipped"
+		} else {
+			reportFailure()
+		}
+	}
 	if sp.ID != "" {
 		stored, stopErr := stopMatrixCell(s, sp)
 		if stored.ID == sp.ID {
@@ -221,6 +258,7 @@ func runMatrixCell(ctx context.Context, s vm.Store, o options, cell matrixCell, 
 		if stopErr != nil {
 			if err == nil {
 				state, status = "stop_failed", 125
+				reportFailure()
 			}
 			err = errors.Join(err, fmt.Errorf("stop retained sandbox: %w", stopErr))
 		}

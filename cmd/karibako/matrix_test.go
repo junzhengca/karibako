@@ -145,3 +145,34 @@ func TestMatrixRetryRetainsOriginalReceipts(t *testing.T) {
 		t.Fatalf("retry altered original receipts: %#v != %#v", cells, before)
 	}
 }
+
+func TestMatrixFailFastRecordsEverySkippedCell(t *testing.T) {
+	repo := t.TempDir()
+	t.Setenv("KARIBAKO_HOME", filepath.Join(t.TempDir(), "state"))
+	t.Setenv("KARIBAKO_QEMU_DIR", filepath.Join(t.TempDir(), "no-qemu"))
+	if output, err := exec.Command("git", "init", repo).CombinedOutput(); err != nil {
+		t.Fatalf("initialize fixture: %v\n%s", err, output)
+	}
+	var out bytes.Buffer
+	args := []string{"matrix", "--repo", repo, "--fail-fast", "--ref", "missing", "--task", "check", "--task", "build", "--task", "lint"}
+	if err := cli(context.Background(), args, nil, &out, io.Discard); err == nil {
+		t.Fatal("failed matrix must exit nonzero")
+	}
+	var manifest struct {
+		Cells []struct {
+			Task, State, Error string
+			InstanceID         string `json:"instance_id"`
+		}
+	}
+	if err := json.Unmarshal(out.Bytes(), &manifest); err != nil {
+		t.Fatalf("decode manifest: %v\n%s", err, out.Bytes())
+	}
+	if len(manifest.Cells) != 3 || manifest.Cells[0].State != "setup_failed" {
+		t.Fatalf("missing first failure: %s", out.Bytes())
+	}
+	for _, cell := range manifest.Cells[1:] {
+		if cell.State != "skipped" || cell.Error == "" || cell.InstanceID != "" {
+			t.Errorf("expected queued %s to have a final skipped state: %+v", cell.Task, cell)
+		}
+	}
+}

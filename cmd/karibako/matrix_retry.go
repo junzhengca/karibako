@@ -104,7 +104,7 @@ func retryMatrix(ctx context.Context, s vm.Store, path string, out, errout io.Wr
 		attempts = append(attempts, attempt)
 	}
 
-	runMatrixCells(ctx, s, o, attempts, flags.workers, errout)
+	runMatrixCells(ctx, s, o, attempts, flags, errout)
 	for i, attempt := range attempts {
 		cell := &result.Cells[indices[i]]
 		cell.Retries = append(cell.Retries, matrixRetry{runReceipt: attempt.runReceipt, State: attempt.State, Error: attempt.Error})
