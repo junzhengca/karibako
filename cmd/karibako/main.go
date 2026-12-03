@@ -68,6 +68,8 @@ const usage = `Karibako · local coding sandboxes
   karibako ssh-config NAME
   karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
+  karibako provenance record TASK RUN.json GENERATION ARTIFACT_PATH
+  karibako provenance find FILE
   karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
   karibako export NAME --patch
   karibako export-files NAME GENERATION
@@ -628,6 +630,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	switch op {
 	case "matrix":
 		return runMatrix(ctx, s, a, out, errout)
+	case "provenance":
+		return provenance(s, a, out)
 	case "_task-worker":
 		if len(a) != 2 {
 			return errors.New("missing background task sandbox or run ID")
