@@ -25,7 +25,7 @@ func (c Config) CompareManifest(data []byte) (map[string]declarationDifference, 
 	if !slices.EqualFunc(active.Hooks.Setup, ref.Hooks.Setup, slices.Equal[[]string]) {
 		diff["setup"] = declarationDifference{active.Hooks.Setup, ref.Hooks.Setup}
 	}
-	if !maps.EqualFunc(active.Tasks, ref.Tasks, slices.Equal[[]string]) {
+	if !maps.EqualFunc(active.Tasks, ref.Tasks, reflect.DeepEqual) {
 		diff["tasks"] = declarationDifference{active.Tasks, ref.Tasks}
 	}
 	if !slices.Equal(active.Packs, ref.Packs) {

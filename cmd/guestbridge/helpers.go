@@ -26,7 +26,9 @@ var helperOID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 func isHelperCommand(name string) bool {
 	switch name {
-	case "exec", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs", "install-lfs", "lfs-clean", "lfs-smudge":
+	case "exec", "exec-in", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs":
+		return true
+	case "install-lfs", "lfs-clean", "lfs-smudge":
 		return true
 	default:
 		return false
@@ -40,6 +42,8 @@ func runHelper(args []string, paths guestPaths, stdin io.Reader, stdout, stderr 
 	switch args[0] {
 	case "exec":
 		return helperExec(args[1:], paths.workspace, stdin, stdout, stderr)
+	case "exec-in":
+		return helperExecIn(args[1:], paths.workspace, stdin, stdout, stderr)
 	case "init-empty":
 		if len(args) != 1 {
 			return 1, errors.New("usage: guestbridge init-empty")
@@ -95,6 +99,10 @@ func helperExec(args []string, workspace string, stdin io.Reader, stdout, stderr
 	if err := json.Unmarshal(raw, &argv); err != nil {
 		return 1, fmt.Errorf("parse argv: %w", err)
 	}
+	return runGuestArgv(argv, workspace, "", stdin, stdout, stderr)
+}
+
+func runGuestArgv(argv []string, workspace, pwd string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if len(argv) == 0 || argv[0] == "" {
 		return 1, errors.New("missing guest command")
 	}
@@ -105,6 +113,9 @@ func helperExec(args []string, workspace string, stdin io.Reader, stdout, stderr
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = workspace
+	if pwd != "" {
+		cmd.Env = append(os.Environ(), "PWD="+pwd)
+	}
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

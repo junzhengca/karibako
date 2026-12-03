@@ -742,6 +742,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				"cpus":          o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
 				"tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "pack_files": o.config.Files,
 			}
+			if len(o.config.TaskOptions) != 0 {
+				plan["task_options"] = o.config.TaskOptions
+			}
 			if o.repo != "" && !o.snapshot {
 				plan["manifest_comparison"] = comparePlanManifest(o)
 			}
