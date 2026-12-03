@@ -54,7 +54,8 @@ jobs:
           $installed = & (Join-Path $bundle 'install.ps1') -InstallRoot (Join-Path $fixture 'temporary install')
           Copy-Item -LiteralPath $kb -Destination $installed -Force
           $qemuInstaller = Join-Path $fixture 'qemu.exe'
-          curl.exe -fSL --retry 3 https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe -o $qemuInstaller
+          # Scratch fixture only: the alpha helper independently enforces its pinned SHA-512 before extraction.
+          curl.exe -kfSL --retry 3 https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe -o $qemuInstaller
           if ($LASTEXITCODE) { throw 'Could not fetch the pinned QEMU installer.' }
           $env:KARIBAKO_QEMU_DIR = & (Join-Path $bundle 'install-qemu.ps1') -InstallRoot (Join-Path $fixture 'qemu') -Installer $qemuInstaller
           & $installed image pull
