@@ -30,10 +30,15 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 }
 
 // PrepareWindowsCheck creates an isolated overlay using the ordinary Windows boot path.
-func (s Store) PrepareWindowsCheck(name, bridge string, config project.Config) (Spec, error) {
+func (s Store) PrepareWindowsCheck(ctx context.Context, name, bridge string, config project.Config) (Spec, error) {
 	if config.Guest.OS != project.GuestWindows {
 		return Spec{}, errors.New("Windows image check requires a Windows guest")
 	}
+	images, err := s.LockImages(ctx)
+	if err != nil {
+		return Spec{}, err
+	}
+	defer images.Close()
 	return s.prepare(name, "", bridge, "", "", config, nil, true)
 }
 

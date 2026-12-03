@@ -57,7 +57,7 @@ func checkWindowsImage(ctx context.Context, s vm.Store, args []string, out io.Wr
 		return err
 	}
 	defer lock.Close()
-	sp, err := s.PrepareWindowsCheck(name, filepath.Join(filepath.Dir(exe), "guestbridge.exe"), config)
+	sp, err := s.PrepareWindowsCheck(ctx, name, filepath.Join(filepath.Dir(exe), "guestbridge.exe"), config)
 	if err != nil {
 		return err
 	}
