@@ -13,17 +13,19 @@ import (
 
 // LinuxImage describes a host-native Linux base image.
 type LinuxImage struct {
-	Filename string
-	URL      string
-	Digest   string
-	Local    string
+	Filename   string
+	URL        string
+	Digest     string
+	Local      string
+	Libc       string
+	GitVersion string
 }
 
 func LinuxPreset(distro string) (LinuxImage, error) {
 	arch := runtime.GOARCH
 	switch distro {
 	case "", "alpine":
-		return LinuxImage{Filename: BaseFilename, URL: BaseURL, Digest: BaseSHA512}, nil
+		return LinuxImage{Filename: BaseFilename, URL: BaseURL, Digest: BaseSHA512, Libc: "musl", GitVersion: "2.52.1"}, nil
 	case "ubuntu":
 		digest := "04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94"
 		if arch == "arm64" {
@@ -31,8 +33,9 @@ func LinuxPreset(distro string) (LinuxImage, error) {
 		}
 		return LinuxImage{
 			Filename: "ubuntu-24.04-20261017-" + arch + ".qcow2",
-			URL:      "https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-" + arch + ".img",
-			Digest:   digest,
+			Libc:     "glibc", GitVersion: "2.43.0",
+			URL:    "https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-" + arch + ".img",
+			Digest: digest,
 		}, nil
 	case "debian":
 		digest := "2be00f35e3004397f884aa62727c6e5821a4e1977ea11fd6d981b9478c9b33244251fa9fed664b2801407757459ec6f34f48b677c602adb84facbb0b243e6159"
@@ -41,7 +44,7 @@ func LinuxPreset(distro string) (LinuxImage, error) {
 		}
 		filename := "debian-12-generic-" + arch + "-20261130-2678.qcow2"
 		return LinuxImage{
-			Filename: filename, Digest: digest,
+			Filename: filename, Digest: digest, Libc: "glibc", GitVersion: "2.39.5",
 			URL: "https://cloud.debian.org/images/cloud/bookworm/20261130-2678/" + filename,
 		}, nil
 	default:

@@ -25,8 +25,9 @@ type File struct {
 }
 
 type packRecipe struct {
-	Setup [][]string `toml:"setup,omitempty"`
-	Files []packFile `toml:"files"`
+	Requires *packRequirements `toml:"requires,omitempty"`
+	Setup    [][]string        `toml:"setup,omitempty"`
+	Files    []packFile        `toml:"files"`
 }
 
 type packFile struct {
@@ -107,6 +108,11 @@ func resolvePacks(home string, requested []pack, cfg *Config, report func(error)
 				remaining -= info.Size()
 			}
 			cfg.Files = append(cfg.Files, f)
+		}
+		if recipe.Requires != nil {
+			cfg.packRequirements = append(cfg.packRequirements, resolvedPackRequirements{
+				name: p.Name + "/" + p.Version, requirements: *recipe.Requires,
+			})
 		}
 		cfg.Hooks = append(cfg.Hooks, recipe.Setup...)
 	}

@@ -29,6 +29,9 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if err := config.Validate(); err != nil {
 		return sp, err
 	}
+	if err := config.CheckPackCompatibility(); err != nil {
+		return sp, err
+	}
 	if config.Guest.OS == project.GuestWindows && hostOS != "windows" {
 		return sp, errors.New("Windows guest VMs are only supported on Windows hosts")
 	}
