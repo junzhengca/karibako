@@ -236,13 +236,14 @@ Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox 
 
 
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
+- Watch guest startup with `karibako logs fix-parser --source console --tail 25 --follow`. Choose `supervisor` for host-side logs or `android` for an emulator log. Use `--tail 0` for new entries only and Ctrl-C to exit.
 - Run `karibako idle NAME 30m` to have an idle sandbox shut down gracefully. Shells, forwards, commands, and background tasks keep the sandbox active. Its disk and task results are available when you start it again. Run `karibako idle NAME` to show the policy or `karibako idle NAME off` to disable it.
 - `karibako destroy fix-parser` verifies that all Git commits and `/artifacts` files have been exported before deleting the VM.
 - If destroy reports an older Git stash, run the printed `git tag` command in the sandbox, then run `karibako export fix-parser --commits` again to preserve it on the host.
 - Run `karibako destroy fix-parser --check` to check for working tree changes, unexported Git commits or refs, and unexported artifacts. The check requires an already running sandbox and leaves it running.
 - Pass `karibako destroy fix-parser --discard` when you intentionally want to wipe the entire disk, including unexported work.
 - If a lifecycle command reports a busy sandbox, close the named Karibako session and retry. An unknown owner can occur when an older CLI or a starting or ending session holds the lock.
-- Save a local checkpoint with `karibako stop NAME` followed by `karibako checkpoint NAME CHECKPOINT`. Checkpoint names are unique within `KARIBAKO_HOME`. Each checkpoint keeps an independent copy of the sandbox overlay, identifies its cached backing image by SHA-256, and saves the firmware files required by UEFI guests. Keep the recorded backing image with the checkpoint.
+- Save a local checkpoint with `karibako stop NAME` followed by `karibako checkpoint NAME CHECKPOINT`. Checkpoint names are unique within `KARIBAKO_HOME`. Each checkpoint keeps an independent copy of the sandbox overlay, identifies its cached backing image by SHA-256, and saves the firmware files required by UEFI guests. Keep the recorded backing image with the checkpoint. Run `karibako inspect-checkpoint CHECKPOINT` or `karibako compare-checkpoints LEFT RIGHT` to see allocation, the recorded import HEAD, and backing identity.
 - Create a portable package with `karibako archive NAME FILE` after stopping the sandbox. `karibako verify-archive FILE` checks the package and its required base image in the selected `KARIBAKO_HOME`. The package contains the sandbox disk and UEFI firmware, plus the filename and SHA-256 of the required qcow2 backing image.
 - Run `karibako disk-usage` to see host filesystem allocation for sandbox overlays, export directories, and backing images. The JSON total counts each referenced backing file once, even across several sandboxes. The total covers those paths, excluding unrelated cached images and the staging Git repository. Allocation can change while a guest is running.
 
@@ -287,6 +288,18 @@ test = ["sh", "scripts/test.sh"]
 - **Host service grants** let you expose a specific host HTTP endpoint (such as a read-only Bazel cache or local sidecar) to one checkout without giving the VM general network access. To withdraw a binding from a running sandbox, get its instance ID from `karibako inspect NAME` and run `karibako service revoke INSTANCE_ID BINDING`. This denies new calls immediately and stays in effect when the sandbox restarts. Calls already admitted can finish. If the sandbox is still running under a previous supervisor version, restart it with the current CLI before revoking.
 
 See [Extensions and examples](docs/extensions.md) for working offline Go pack, Bazel cache, HTTP sidecar, and port-forwarding setups.
+
+### Run tasks across multiple Git refs
+
+```sh
+karibako matrix --repo . --ref main --ref topic --task test --task lint --offline > matrix.json
+```
+
+The matrix uses the configured tasks from the same host project configuration for each ref. Each ref and task pair gets a fresh sandbox. The JSON manifest records the resolved commits, sandbox names and IDs, and outcomes, including failures before sandbox creation. Progress and task output go to standard error. A failed cell makes the command exit nonzero after the manifest is written.
+
+Karibako stops each sandbox after its cell finishes and retains its disk. Use the sandbox name from the manifest with `karibako inspect` or `karibako logs`. Start the sandbox again to interact with the workspace.
+
+Use `--workers N` to run up to N cells at a time. The default is one. The progress output identifies cells waiting for a worker or for shared host memory. Every worker uses the same memory queue as `start --wait`.
 
 ### Check offline inputs before starting a sandbox
 
@@ -419,6 +432,8 @@ All three hosts share the same guest `yamux` protocol and export model while usi
 | File locking | `LockFileEx` (shared / exclusive, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) |
 | Default `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` | `~/Library/Caches/Karibako` |
 | Detailed guide | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (Native KVM & WSL2) architecture](docs/architecture-linux.md) | [macOS (HVF) architecture](docs/architecture-macos.md) |
+
+Use `karibako support-bundle NAME report.tar.gz --check` to preview a local diagnostic archive. Run the command without `--check` to write it. The archive contains host check codes, component versions, and up to 256 redacted lines per existing log. Log lines are reduced to recognized diagnostic events or a redaction marker. Review the archive before sharing it.
 
 ## Isolation and limits
 
