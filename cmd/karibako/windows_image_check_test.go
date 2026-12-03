@@ -1,3 +1,5 @@
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
+
 package main
 
 import (
