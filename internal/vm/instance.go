@@ -24,7 +24,7 @@ import (
 )
 
 // Prepare publishes the complete disk and seed together. A failed preparation has no public instance name.
-func (s Store) Prepare(name, base, bridge, repo, configPath string, config project.Config) (Spec, error) {
+func (s Store) Prepare(name, base, bridge, repo, configPath string, config project.Config, labels map[string]string) (Spec, error) {
 	var sp Spec
 	if err := config.Validate(); err != nil {
 		return sp, err
@@ -143,6 +143,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if config.Guest.Init != "openrc" {
 		sp.GuestInit = config.Guest.Init
 	}
+	sp.Labels = labels
 	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err
 	}

@@ -62,6 +62,8 @@ func windowsCommand(args []string) (string, error) {
 
 type Store struct{ Home string }
 type Spec struct {
+	Labels map[string]string `json:"labels,omitempty"`
+
 	StateVersion int                 `json:"state_version,omitempty"`
 	Name         string              `json:"name"`
 	ID           string              `json:"id"`

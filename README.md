@@ -221,6 +221,9 @@ Run `karibako exports NAME` to list saved receipt IDs and see which generations 
 
 ### 3. Pause, resume, or destroy
 
+Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox label. Repeat `--label` to set several. Combine `karibako list --repo PATH --label purpose=test --state running` to match all of the supplied filters.
+
+
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
 - Run `karibako idle NAME 30m` to have an idle sandbox shut down gracefully. Shells, forwards, commands, and background tasks keep the sandbox active. Its disk and task results are available when you start it again. Run `karibako idle NAME` to show the policy or `karibako idle NAME off` to disable it.
 - `karibako destroy fix-parser` verifies that all Git commits and `/artifacts` files have been exported before deleting the VM.
