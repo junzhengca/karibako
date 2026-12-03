@@ -13,6 +13,14 @@ function Download ($URL, $Path) {
 $work = Join-Path $env:RUNNER_TEMP 'kb-real-windows'
 $null = New-Item -ItemType Directory -Path $work
 Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free,Root
+$hyperVService = Get-Service -Name vmms -ErrorAction SilentlyContinue
+$hyperVCmdlet = Get-Command Get-VMHost -ErrorAction SilentlyContinue
+if ($hyperVService.Status -eq 'Running' -and $hyperVCmdlet) {
+    $hyperVHost = Get-VMHost -ErrorAction SilentlyContinue
+    Write-Host "Hyper-V fallback preflight: vmms running, Get-VMHost returned $($null -ne $hyperVHost)."
+} else {
+    Write-Host "Hyper-V fallback preflight: vmms status '$($hyperVService.Status)', Get-VMHost available $($null -ne $hyperVCmdlet)."
+}
 $installer = Join-Path $work 'qemu-pinned.exe'
 # Supply the verified immutable archive over HTTPS to the standard checksum checker.
 Run-Command curl.exe @('--proto', '=https', '--proto-redir', '=https', '--fail', '--location', '--retry', '2', '--silent', '--show-error', '--output', $installer, 'https://web.archive.org/web/20261130024255id_/https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe')
