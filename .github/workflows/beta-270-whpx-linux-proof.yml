@@ -39,6 +39,17 @@ jobs:
           '@ -Encoding ASCII
           & $cli image pull --config $profile
           if ($LASTEXITCODE -ne 0) { throw 'Could not verify and cache the Ubuntu preset.' }
-          $result = & $cli run --offline --config $profile '--' sh -ec 'test "$(ls /sys/class/net)" = lo; grep -q ubuntu /etc/os-release; uname -m'
-          if ($LASTEXITCODE -ne 0 -or $result -ne 'x86_64') { throw "Unexpected Ubuntu guest result '$result'." }
+          try {
+            & $cli create ubuntu-regression --offline --config $profile
+            if ($LASTEXITCODE -ne 0) { throw 'Native Ubuntu sandbox did not boot.' }
+            $guestProfile = & $cli exec ubuntu-regression '--' cat /etc/os-release
+            if ($LASTEXITCODE -ne 0 -or 'ID=ubuntu' -notin $guestProfile) { throw 'The guest is not Ubuntu.' }
+            $interfaces = @(& $cli exec ubuntu-regression '--' ls /sys/class/net)
+            if ($LASTEXITCODE -ne 0 -or $interfaces.Count -ne 1 -or $interfaces[0] -ne 'lo') { throw 'Unexpected Ubuntu network adapter.' }
+            $arch = & $cli exec ubuntu-regression '--' uname -m
+            if ($LASTEXITCODE -ne 0 -or $arch -ne 'x86_64') { throw "Unexpected Ubuntu architecture '$arch'." }
+          } finally {
+            & $cli destroy ubuntu-regression --discard
+            if ($LASTEXITCODE -ne 0) { throw 'Native Ubuntu cleanup failed.' }
+          }
           Write-Host 'Native WHPX Linux regression passed with isolated Alpine and Ubuntu guests.'
