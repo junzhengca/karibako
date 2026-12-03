@@ -11,11 +11,19 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // Account for the recipe, tar headers and padding in addition to payload bytes.
-const maxPackArchiveBytes = MaxPackBytes + (4 << 20)
+// One archive may contain the distinct payloads for each OS/architecture.
+const packPlatformCount = 4
+const maxPackArchiveBytes = packPlatformCount*MaxPackBytes + (4 << 20)
+
+type archivedPackFile struct {
+	digest string
+	size   int64
+}
 
 // InstallPackArchive verifies a local tar or tar.gz and returns the installed
 // recipe digest. The caller must hold the store's pack installation lock.
@@ -75,7 +83,7 @@ func InstallPackArchive(home, name, version, filename, archiveSHA string) (strin
 	if err != nil {
 		return "", err
 	}
-	pin := digests["pack.toml"]
+	pin := digests["pack.toml"].digest
 	if pin == "" {
 		return "", errors.New("pack archive must contain pack.toml at its root")
 	}
@@ -97,7 +105,7 @@ func InstallPackArchive(home, name, version, filename, archiveSHA string) (strin
 			return "", err
 		}
 		defer existing.Close()
-		if err := checkInstalledPack(existing, pin, recipe); err != nil {
+		if err := checkInstalledPack(existing, pin, digests); err != nil {
 			return "", fmt.Errorf("installed pack %s/%s conflicts: %w", name, version, err)
 		}
 		return pin, nil
@@ -128,7 +136,7 @@ func ensurePackDir(root *os.Root, name string) (*os.Root, error) {
 	return root.OpenRoot(name)
 }
 
-func extractPackArchive(root *os.Root, src io.Reader, want string) (map[string]string, error) {
+func extractPackArchive(root *os.Root, src io.Reader, want string) (map[string]archivedPackFile, error) {
 	raw := &io.LimitedReader{R: src, N: maxPackArchiveBytes + 1}
 	hash := sha256.New()
 	buffer := bufio.NewReader(io.TeeReader(raw, hash))
@@ -155,9 +163,9 @@ func extractPackArchive(root *os.Root, src io.Reader, want string) (map[string]s
 	return digests, nil
 }
 
-func unpackPackArchive(root *os.Root, data *io.LimitedReader) (map[string]string, error) {
+func unpackPackArchive(root *os.Root, data *io.LimitedReader) (map[string]archivedPackFile, error) {
 	tr := tar.NewReader(data)
-	digests, names := make(map[string]string), make(map[string]string)
+	digests, names := make(map[string]archivedPackFile), make(map[string]string)
 	var expanded int64
 	payloads := 0
 	for {
@@ -186,7 +194,7 @@ func unpackPackArchive(root *os.Root, data *io.LimitedReader) (map[string]string
 				continue
 			}
 		}
-		if !portablePath(name) || len(names) > MaxPackFiles*8 {
+		if !portablePath(name) || len(names) > packPlatformCount*MaxPackFiles*8 {
 			return nil, fmt.Errorf("invalid or excessive pack archive paths at %q", name)
 		}
 		for p := name; p != "."; p = path.Dir(p) {
@@ -210,8 +218,8 @@ func unpackPackArchive(root *os.Root, data *io.LimitedReader) (map[string]string
 		} else {
 			expanded += h.Size
 			payloads++
-			if expanded > MaxPackBytes || payloads > MaxPackFiles {
-				return nil, errors.New("pack archive exceeds 256 payload files or 128 MiB")
+			if expanded > packPlatformCount*MaxPackBytes || payloads > packPlatformCount*MaxPackFiles {
+				return nil, errors.New("pack archive exceeds the combined payload limits")
 			}
 		}
 		if err := root.MkdirAll(filepath.Dir(target), 0700); err != nil {
@@ -229,7 +237,7 @@ func unpackPackArchive(root *os.Root, data *io.LimitedReader) (map[string]string
 		if err := errors.Join(copyErr, f.Close()); err != nil {
 			return nil, fmt.Errorf("extract pack file %s: %w", name, err)
 		}
-		digests[name] = fmt.Sprintf("%x", hash.Sum(nil))
+		digests[name] = archivedPackFile{fmt.Sprintf("%x", hash.Sum(nil)), h.Size}
 	}
 }
 
@@ -248,16 +256,35 @@ func checkPackTarPadding(src io.Reader) error {
 	}
 }
 
-func validateArchivedPack(recipe packRecipe, digests map[string]string) error {
-	if len(recipe.Files) != len(digests) {
-		return errors.New("pack archive must contain exactly the payloads listed in pack.toml")
+func validateArchivedPack(recipe packRecipe, digests map[string]archivedPackFile) error {
+	if err := recipe.validateVariants(); err != nil {
+		return err
 	}
-	for _, file := range recipe.Files {
-		got := digests[file.Path]
-		if got == "" || !strings.EqualFold(got, file.SHA256) {
-			return fmt.Errorf("missing payload or SHA-256 mismatch for pack file %q", file.Path)
+	sets := [][]packFile{recipe.Files}
+	for _, variant := range recipe.Variants {
+		sets = append(sets, slices.Concat(recipe.Files, variant.Files))
+	}
+	declared := make(map[string]bool)
+	for _, files := range sets {
+		seen := make(map[string]bool)
+		var size int64
+		for _, file := range files {
+			got, ok := digests[file.Path]
+			if !ok || !strings.EqualFold(got.digest, file.SHA256) {
+				return fmt.Errorf("missing payload or SHA-256 mismatch for pack file %q", file.Path)
+			}
+			if seen[file.Path] {
+				return fmt.Errorf("duplicate pack file %q", file.Path)
+			}
+			seen[file.Path], declared[file.Path] = true, true
+			size += got.size
 		}
-		delete(digests, file.Path)
+		if len(files) > MaxPackFiles || size > MaxPackBytes {
+			return errors.New("pack payload set exceeds 256 files or 128 MiB")
+		}
+	}
+	if len(declared) != len(digests) {
+		return errors.New("pack archive must contain exactly the payloads listed in pack.toml")
 	}
 	for _, command := range recipe.Setup {
 		if !validArgv(command) {
@@ -267,19 +294,19 @@ func validateArchivedPack(recipe packRecipe, digests map[string]string) error {
 	return nil
 }
 
-func checkInstalledPack(root *os.Root, pin string, recipe packRecipe) error {
+func checkInstalledPack(root *os.Root, pin string, digests map[string]archivedPackFile) error {
 	var installed packRecipe
 	if err := readManifestAt(root, "pack.toml", pin, &installed); err != nil {
 		return err
 	}
-	remaining := MaxPackBytes
-	for _, file := range recipe.Files {
-		actual, size, err := describePackFile(root, filepath.FromSlash(file.Path), remaining)
+	remaining := packPlatformCount * MaxPackBytes
+	for name, file := range digests {
+		actual, size, err := describePackFile(root, filepath.FromSlash(name), remaining)
 		if err != nil {
-			return fmt.Errorf("pack file %q: %w", file.Path, err)
+			return fmt.Errorf("pack file %q: %w", name, err)
 		}
-		if !strings.EqualFold(actual.SHA256, file.SHA256) {
-			return fmt.Errorf("SHA-256 mismatch for pack file %q", file.Path)
+		if actual.SHA256 != file.digest {
+			return fmt.Errorf("SHA-256 mismatch for pack file %q", name)
 		}
 		remaining -= size
 	}

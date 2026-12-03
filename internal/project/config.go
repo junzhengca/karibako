@@ -260,16 +260,13 @@ func Load(repo, home string) (Config, error) {
 // LoadFrom uses an explicit project manifest when source is nonempty.
 // Services always use the checkout as their grant scope.
 func LoadFrom(repo, home, source string) (Config, error) {
-	return loadFrom(repo, home, source, nil)
+	return LoadForPlan(repo, home, source, "", nil)
 }
 
-// LoadForOfflineCheck reports pack resolution failures independently and leaves
-// pack payload reads to the caller, so one broken input cannot mask the others.
-func LoadForOfflineCheck(repo, home, source string, report func(error)) (Config, error) {
-	return loadFrom(repo, home, source, report)
-}
-
-func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config, error) {
+// LoadForPlan resolves pack variants for the selected guest OS. An empty OS
+// uses the manifest default. When report is set, pack issues are collected for
+// offline checks without opening payload files.
+func LoadForPlan(repo, home, source, guestOS string, report func(error)) (Config, error) {
 	cfg := DefaultConfig(GuestLinux)
 	if repo != "" {
 		abs, err := filepath.Abs(repo)
@@ -305,11 +302,11 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 		}
 		return Config{}, err
 	}
-	guestOS := project.Guest.OS
-	if guestOS == "" {
-		guestOS = GuestLinux
+	manifestOS := project.Guest.OS
+	if manifestOS == "" {
+		manifestOS = GuestLinux
 	}
-	cfg = DefaultConfig(guestOS)
+	cfg = DefaultConfig(manifestOS)
 	cfg.Source = source
 	cfg.manifest = project
 	cfg.Guest = project.Guest
@@ -332,7 +329,10 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 	if err != nil {
 		return Config{}, err
 	}
-	if err := resolvePacks(home, project.Packs, &cfg, reportPackProblem); err != nil {
+	if guestOS == "" {
+		guestOS = cfg.Guest.OS
+	}
+	if err := resolvePacks(home, project.Packs, &cfg, guestOS, report); err != nil {
 		return Config{}, err
 	}
 	cfg.Hooks = append(cfg.Hooks, project.Hooks.Setup...)
