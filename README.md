@@ -216,6 +216,8 @@ Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox 
 - If a lifecycle command reports a busy sandbox, close the named Karibako session and retry. An unknown owner can occur when an older CLI or a starting or ending session holds the lock.
 - Run `karibako disk-usage` to see host filesystem allocation for sandbox overlays, export directories, and backing images. The JSON total counts each referenced backing file once, even across several sandboxes. The total covers those paths, excluding unrelated cached images and the staging Git repository. Allocation can change while a guest is running.
 
+Run `karibako cleanup preview --older-than 168h --repo PATH` to see stopped sandboxes whose overlays were last written at least a week ago. Add repeatable `--label KEY=VALUE` filters to narrow the selection. The JSON includes each immutable sandbox ID, allocated overlay bytes, and whether guest work must still be checked. Preview leaves the guests stopped and keeps their exports.
+
 ### Set a shared VM memory budget
 
 Add an optional limit to `KARIBAKO_HOME/limits.toml` on the host:
