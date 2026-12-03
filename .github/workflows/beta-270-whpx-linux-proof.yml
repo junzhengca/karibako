@@ -1,0 +1,44 @@
+name: WHPX Linux guest regression for Windows CPU selection
+on:
+  push:
+    branches: [codex/beta-270-whpx-linux-proof]
+permissions:
+  contents: read
+jobs:
+  windows-linux-guests:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - name: Verify native WHPX argument regression tests
+        shell: powershell
+        run: go test -count=1 ./internal/vm -run 'TestVMStartsWithoutNICAndWithPrivateControl|TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC'
+      - name: Exercise the candidate with Alpine and Ubuntu on WHPX
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\scripts\build.ps1
+          $env:KARIBAKO_HOME = Join-Path $env:RUNNER_TEMP 'kb270-linux'
+          $env:KARIBAKO_QEMU_DIR = & .\scripts\install-qemu.ps1 -InstallRoot (Join-Path $env:RUNNER_TEMP 'kb270-qemu')
+          $cli = (Resolve-Path .\build\karibako.exe).Path
+          $doctor = & $cli doctor --json
+          if ($LASTEXITCODE -ne 0 -or !(($doctor | ConvertFrom-Json).whpx)) { throw 'Native WHPX is unavailable.' }
+          .\scripts\test-sandbox.ps1 -Karibako $cli
+          $profile = Join-Path $env:RUNNER_TEMP 'kb270-ubuntu.toml'
+          Set-Content -LiteralPath $profile -Value @'
+          [guest]
+          distro = 'ubuntu'
+          [resources]
+          memory_mib = 1024
+          disk_gib = 8
+          '@ -Encoding ASCII
+          & $cli image pull --config $profile
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify and cache the Ubuntu preset.' }
+          $result = & $cli run --offline --config $profile '--' sh -ec 'test "$(ls /sys/class/net)" = lo; grep -q ubuntu /etc/os-release; uname -m'
+          if ($LASTEXITCODE -ne 0 -or $result -ne 'x86_64') { throw "Unexpected Ubuntu guest result '$result'." }
+          Write-Host 'Native WHPX Linux regression passed with isolated Alpine and Ubuntu guests.'
