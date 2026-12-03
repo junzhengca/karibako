@@ -239,6 +239,8 @@ Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox 
 
 Run `karibako cleanup preview --older-than 168h --repo PATH` to see stopped sandboxes whose overlays were last written at least a week ago. Add repeatable `--label KEY=VALUE` filters to narrow the selection. The JSON includes each immutable sandbox ID, allocated overlay bytes, and whether guest work must still be checked. Preview leaves the guests stopped and keeps their exports.
 
+Save the preview JSON to a file, review the selection, and run `karibako cleanup apply SELECTION.json`. Apply checks the original instance ID and overlay timestamp, starts each eligible stopped guest to check for unexported work, and uses the same preservation guard as `destroy`. The JSON result explains each skipped sandbox. Exports remain available after cleanup.
+
 ### Set a shared VM memory budget
 
 Add an optional limit to `KARIBAKO_HOME/limits.toml` on the host:

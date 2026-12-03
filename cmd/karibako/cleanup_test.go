@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,5 +82,27 @@ func TestCleanupPreviewSelectsStoppedProjectByOverlayAge(t *testing.T) {
 	disk, err := os.ReadFile(filepath.Join(home, "instances", "older", "disk.qcow2"))
 	if err != nil || !bytes.Equal(disk, bytes.Repeat([]byte{42}, 4096)) {
 		t.Fatal("preview changed disk")
+	}
+}
+
+func TestCleanupApplyRejectsUnsupportedSelection(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "state")
+	t.Setenv("KARIBAKO_HOME", home)
+	for _, tc := range []struct{ name, payload, message string }{
+		{"newer", `{"version":2,"sandboxes":[]}`, "unsupported cleanup selection version 2"},
+		{"absent", `{"version":1}`, "missing sandbox list"},
+		{"malformed", `{"version":1,"sandboxes":[{"name":"box","id":"broken"}]}`, "invalid instance ID"},
+		{"trailing", `{"version":1,"sandboxes":[]}{}`, "trailing data"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "selection.json")
+			if err := os.WriteFile(path, []byte(tc.payload), 0600); err != nil {
+				t.Fatal(err)
+			}
+			err := cli(context.Background(), []string{"cleanup", "apply", path}, nil, io.Discard, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("got %v, want %q", err, tc.message)
+			}
+		})
 	}
 }

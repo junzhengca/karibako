@@ -68,6 +68,7 @@ const usage = `Karibako · local coding sandboxes
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
   karibako disk-usage
   karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
+  karibako cleanup apply SELECTION.json
 
 List accepts --json, --repo PATH, --label KEY=VALUE, and --state running|stopped.
 Create copies a committed Git ref, or initializes an empty guest repository.
@@ -929,10 +930,13 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		return s.RevokeService(a[1], a[2])
 	case "cleanup":
-		if len(a) == 0 || a[0] != "preview" {
-			return errors.New("usage: cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]")
+		if len(a) > 0 && a[0] == "preview" {
+			return cleanupPreview(s, a[1:], out, errout)
 		}
-		return cleanupPreview(s, a[1:], out, errout)
+		if len(a) == 2 && a[0] == "apply" {
+			return cleanupApply(ctx, s, a[1], out)
+		}
+		return errors.New("usage: cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE] | cleanup apply SELECTION.json")
 	case "disk-usage":
 		if len(a) != 0 {
 			return errors.New("usage: disk-usage")
@@ -1157,18 +1161,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		force := len(a) == 1
 		if !force {
-			if !sp.Imported {
-				return errors.New("workspace state unknown; inspect the VM or explicitly discard")
-			}
-			if err = boot(ctx, s, sp); err != nil {
+			if err := guardDestroy(ctx, s, sp); err != nil {
 				return err
-			}
-			dirty, err := workspace.DirtyFor(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD, sp.EffectiveGuestOS(), sp.WorkspacePaths...)
-			if err != nil {
-				return err
-			}
-			if dirty {
-				return errors.New("unexported work; commit and export, or explicitly use --discard")
 			}
 		}
 		if err = halt(ctx, s, sp, force); err != nil {
