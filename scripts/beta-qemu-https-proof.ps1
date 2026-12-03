@@ -56,6 +56,7 @@ try {
     Checked $previous @('create','previous','--offline','--memory','512','--disk','2')
     Checked $previous @('exec','previous','--','sh','-c','echo pinned-https > /artifacts/proof.txt')
     $before = (Checked $previous @('inspect','previous') | Out-String) | ConvertFrom-Json
+    $destroyed = $false
     try {
         & $install -AssetDirectory $assets
         $candidate = (Get-Command karibako.exe -CommandType Application).Source
@@ -66,11 +67,14 @@ try {
         if ($before.id -ne $after.id -or (Checked $candidate @('exec','previous','--','cat','/artifacts/proof.txt')) -ne 'pinned-https') {
             throw 'Candidate could not reconnect to the old live sandbox with its original data.'
         }
+        Write-Host 'KARIBAKO-STRICT-HTTPS-LIVE-UPGRADE-PASSED'
         Checked $candidate @('destroy','previous','--discard')
+        $destroyed = $true
     } finally {
-        & $previous stop previous --force 2>$null | Out-Null
+        if (!$destroyed) {
+            try { & $previous stop previous --force 2>$null | Out-Null } catch {}
+        }
     }
-    Write-Host 'KARIBAKO-STRICT-HTTPS-LIVE-UPGRADE-PASSED'
 } finally {
     foreach ($name in $process.Keys) {
         [Environment]::SetEnvironmentVariable($name, $process[$name], 'Process')
