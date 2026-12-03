@@ -14,13 +14,28 @@ import (
 )
 
 const vmIOS = "internal/vm/ios.go"
+const iosWorkflow = ".github/workflows/ios.yml"
+const hvfSelectionGate = "    needs: ios-selection\n" +
+	"    if: ${{ !cancelled() && (needs.ios-selection.result != 'success' || needs.ios-selection.outputs.hvf != 'false') }}\n"
 
-func needsHVF(paths []string, vmSource func() (string, string)) bool {
+func hvfJob(source string) string {
+	// The final job owns the simulator runner and commands. Ignore only its routing guard.
+	_, job, _ := strings.Cut(source, "\n  ios-hvf:\n")
+	return strings.TrimPrefix(job, hvfSelectionGate)
+}
+
+func needsHVF(paths []string, sources func(string) (string, string)) bool {
 	vmChanged := false
 	for _, path := range paths {
 		switch {
 		case path == vmIOS:
 			vmChanged = true
+		case path == iosWorkflow:
+			before, after := sources(path)
+			oldJob, newJob := hvfJob(before), hvfJob(after)
+			if oldJob == "" || oldJob != newJob {
+				return true
+			}
 		case path == "scripts/test-ios.py", strings.HasPrefix(path, "scripts/ios-test/"):
 			return true
 		case strings.HasPrefix(path, "internal/ios/"):
@@ -33,7 +48,7 @@ func needsHVF(paths []string, vmSource func() (string, string)) bool {
 		return false
 	}
 
-	before, after := vmSource()
+	before, after := sources(vmIOS)
 	oldTag, oldBody, _ := strings.Cut(before, "\n")
 	newTag, newBody, _ := strings.Cut(after, "\n")
 	if oldBody != newBody || !constraint.IsGoBuild(oldTag) || !constraint.IsGoBuild(newTag) {
@@ -68,11 +83,11 @@ func main() {
 		fmt.Println("hvf=true")
 		return
 	}
-	selected := needsHVF(strings.Split(string(paths), "\x00"), func() (string, string) {
-		before, oldErr := exec.Command("git", "show", base+":"+vmIOS).Output()
-		after, newErr := exec.Command("git", "show", "HEAD:"+vmIOS).Output()
+	selected := needsHVF(strings.Split(string(paths), "\x00"), func(path string) (string, string) {
+		before, oldErr := exec.Command("git", "show", base+":"+path).Output()
+		after, newErr := exec.Command("git", "show", "HEAD:"+path).Output()
 		if oldErr != nil || newErr != nil {
-			log.Print("unable to read both versions of the VM iOS source, selecting iOS Simulator HVF")
+			log.Printf("unable to read both versions of %s, selecting iOS Simulator HVF", path)
 			return "", ""
 		}
 		return string(before), string(after)
