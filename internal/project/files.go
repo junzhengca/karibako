@@ -33,7 +33,7 @@ type packRecipe struct {
 	} `toml:"files"`
 }
 
-func resolvePacks(home string, requested []pack, cfg *Config) error {
+func resolvePacks(home string, requested []pack, cfg *Config, report func(error)) error {
 	if len(requested) == 0 {
 		return nil
 	}
@@ -51,52 +51,82 @@ func resolvePacks(home string, requested []pack, cfg *Config) error {
 	seen := make(map[string]bool)
 	remaining := MaxPackBytes
 	for _, p := range requested {
-		if !validName.MatchString(p.Name) || !validVersion.MatchString(p.Version) || !sha256Hex.MatchString(p.SHA256) {
-			return fmt.Errorf("invalid installed pack %q version %q (name, version and SHA-256 required)", p.Name, p.Version)
-		}
-		root, err := packRoot(home, p.Name, p.Version)
+		recipe, err := loadPackRecipe(home, p)
 		if err != nil {
-			return err
-		}
-		var recipe packRecipe
-		err = readManifestAt(root, "pack.toml", p.SHA256, &recipe)
-		root.Close()
-		if err != nil {
-			return err
+			if report == nil {
+				return err
+			}
+			report(err)
+			continue
 		}
 		if len(recipe.Files) > MaxPackFiles-len(cfg.Files) {
-			return fmt.Errorf("installed packs exceed %d files", MaxPackFiles)
+			err := fmt.Errorf("installed packs exceed %d files", MaxPackFiles)
+			if report == nil {
+				return err
+			}
+			report(err)
+			continue
 		}
 		for _, entry := range recipe.Files {
 			if !portablePath(entry.Path) || !sha256Hex.MatchString(entry.SHA256) {
-				return fmt.Errorf("invalid file path or SHA-256 in pack %s: %q", p.Name, entry.Path)
+				err := fmt.Errorf("invalid file path or SHA-256 in pack %s: %q", p.Name, entry.Path)
+				if report == nil {
+					return err
+				}
+				report(err)
+				continue
 			}
 			target := p.Name + "/" + p.Version + "/" + entry.Path
 			key := strings.ToLower(target)
 			if seen[key] {
-				return fmt.Errorf("duplicate pack file path %q", target)
+				err := fmt.Errorf("duplicate pack file path %q", target)
+				if report == nil {
+					return err
+				}
+				report(err)
+				continue
 			}
 			seen[key] = true
 			f := File{Source: filepath.Join(home, "packs", filepath.FromSlash(target)), Target: target,
 				SHA256: strings.ToLower(entry.SHA256), Executable: entry.Executable, home: home, plannedTarget: target}
-			source, err := f.OpenSource()
-			if err != nil {
-				return err
+			if report == nil {
+				source, err := f.OpenSource()
+				if err != nil {
+					return err
+				}
+				info, err := source.Stat()
+				source.Close()
+				if err != nil {
+					return err
+				}
+				if info.Size() > remaining {
+					return errors.New("installed pack files exceed 128 MiB")
+				}
+				remaining -= info.Size()
 			}
-			info, err := source.Stat()
-			source.Close()
-			if err != nil {
-				return err
-			}
-			if info.Size() > remaining {
-				return errors.New("installed pack files exceed 128 MiB")
-			}
-			remaining -= info.Size()
 			cfg.Files = append(cfg.Files, f)
 		}
 		cfg.Hooks = append(cfg.Hooks, recipe.Setup...)
 	}
 	return nil
+}
+
+func loadPackRecipe(home string, p pack) (recipe packRecipe, err error) {
+	if !validName.MatchString(p.Name) || !validVersion.MatchString(p.Version) || !sha256Hex.MatchString(p.SHA256) {
+		return recipe, fmt.Errorf("invalid installed pack %q version %q (name, version and SHA-256 required)", p.Name, p.Version)
+	}
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("pack %s/%s/pack.toml (expected SHA-256 %s): %w", p.Name, p.Version, p.SHA256, err)
+		}
+	}()
+	root, err := packRoot(home, p.Name, p.Version)
+	if err != nil {
+		return recipe, err
+	}
+	defer root.Close()
+	err = readManifestAt(root, "pack.toml", p.SHA256, &recipe)
+	return recipe, err
 }
 
 func portablePath(name string) bool {

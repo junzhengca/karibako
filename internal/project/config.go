@@ -232,6 +232,16 @@ func Load(repo, home string) (Config, error) {
 // LoadFrom uses an explicit project manifest when source is nonempty.
 // Services always use the checkout as their grant scope.
 func LoadFrom(repo, home, source string) (Config, error) {
+	return loadFrom(repo, home, source, nil)
+}
+
+// LoadForOfflineCheck reports pack resolution failures independently and leaves
+// pack payload reads to the caller, so one broken input cannot mask the others.
+func LoadForOfflineCheck(repo, home, source string, report func(error)) (Config, error) {
+	return loadFrom(repo, home, source, report)
+}
+
+func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config, error) {
 	cfg := DefaultConfig(GuestLinux)
 	if repo != "" {
 		abs, err := filepath.Abs(repo)
@@ -303,7 +313,7 @@ func LoadFrom(repo, home, source string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Tasks = project.Tasks
-	if err := resolvePacks(home, project.Packs, &cfg); err != nil {
+	if err := resolvePacks(home, project.Packs, &cfg, reportPackProblem); err != nil {
 		return Config{}, err
 	}
 	cfg.Hooks = append(cfg.Hooks, project.Hooks.Setup...)

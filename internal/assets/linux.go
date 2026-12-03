@@ -2,7 +2,10 @@ package assets
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path"
 	"runtime"
 	"strings"
@@ -54,7 +57,32 @@ func (i LinuxImage) Ensure(home string, offline bool) (string, error) {
 	if i.Filename == BaseFilename {
 		return EnsureBase(home, offline)
 	}
-	return cache(home, i.Filename, i.URL, i.Digest, 32<<30, offline, i.Local)
+	return cache(home, i.Filename, i.URL, i.Digest, i.limit(), offline, i.Local)
+}
+
+// CheckOffline checks the verified cache or a named local source without
+// creating the cached copy that Ensure would make.
+func (i LinuxImage) CheckOffline(home string) error {
+	_, err := cache(home, i.Filename, i.URL, i.Digest, i.limit(), true, "")
+	if i.Local == "" || (!errors.Is(err, os.ErrNotExist) && !errors.Is(err, errInvalidImage)) {
+		return err
+	}
+	f, err := openImageFile(home, i.Local)
+	if err != nil {
+		return fmt.Errorf("local base image %s (expected SHA-256 %s): %w", i.Local, i.Digest, err)
+	}
+	defer f.Close()
+	if err := verifyStream(f, io.Discard, i.Digest, i.limit()); err != nil {
+		return fmt.Errorf("local base image %s (expected SHA-256 %s): %w", i.Local, i.Digest, err)
+	}
+	return nil
+}
+
+func (i LinuxImage) limit() int64 {
+	if i.Filename == BaseFilename {
+		return baseLimit
+	}
+	return 32 << 30
 }
 
 //go:embed debian-debs.sha256
@@ -62,6 +90,7 @@ var debianPackages string
 
 func EnsureDebianPackages(home string, offline bool) ([]string, error) {
 	var packages []string
+	var problems []error
 	for _, line := range strings.Split(strings.TrimSpace(debianPackages), "\n") {
 		sum, url, _ := strings.Cut(strings.TrimSpace(line), " ")
 		filename := path.Base(url)
@@ -70,9 +99,14 @@ func EnsureDebianPackages(home string, offline bool) ([]string, error) {
 		}
 		file, err := cache(home, filename, url, sum, 64<<20, offline, "")
 		if err != nil {
-			return nil, fmt.Errorf("Debian offline package %s: %w", filename, err)
+			err = fmt.Errorf("Debian offline package %s: %w", filename, err)
+			if !offline {
+				return nil, err
+			}
+			problems = append(problems, err)
+			continue
 		}
 		packages = append(packages, file)
 	}
-	return packages, nil
+	return packages, errors.Join(problems...)
 }

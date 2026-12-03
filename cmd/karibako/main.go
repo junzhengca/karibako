@@ -32,6 +32,7 @@ var version = "dev"
 const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test]
+  karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako plan [--repo PATH] [--snapshot] [--config PATH] [--ref REF] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
@@ -136,6 +137,10 @@ type options struct {
 }
 
 func parseOptions(args []string, home string) (options, error) {
+	return parseOptionsWithPackReport(args, home, nil)
+}
+
+func parseOptionsWithPackReport(args []string, home string, report func(error)) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -175,7 +180,13 @@ func parseOptions(args []string, home string) (options, error) {
 	if visited["config"] && o.configPath == "" {
 		return o, errors.New("--config requires a nonempty file path")
 	}
-	cfg, err := project.LoadFrom(o.repo, home, o.configPath)
+	var cfg project.Config
+	var err error
+	if report != nil {
+		cfg, err = project.LoadForOfflineCheck(o.repo, home, o.configPath, report)
+	} else {
+		cfg, err = project.LoadFrom(o.repo, home, o.configPath)
+	}
 	if err != nil {
 		return o, err
 	}
@@ -434,6 +445,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			fmt.Fprintln(out, path)
 		}
 		return err
+	case "check":
+		if len(a) == 0 || a[0] != "offline" {
+			return errors.New("usage: check offline [--repo CHECKOUT] [--config FILE]")
+		}
+		return checkOffline(s.Home, a[1:], out)
 	case "plan", "create", "run":
 		var name string
 		var cmd []string
