@@ -260,6 +260,9 @@ func validateArchivedPack(recipe packRecipe, digests map[string]archivedPackFile
 	if err := recipe.validateVariants(); err != nil {
 		return err
 	}
+	if _, err := recipe.componentPaths(); err != nil {
+		return err
+	}
 	sets := [][]packFile{recipe.Files}
 	for _, variant := range recipe.Variants {
 		sets = append(sets, slices.Concat(recipe.Files, variant.Files))
@@ -279,7 +282,7 @@ func validateArchivedPack(recipe packRecipe, digests map[string]archivedPackFile
 			seen[file.Path], declared[file.Path] = true, true
 			size += got.size
 		}
-		if len(files) > MaxPackFiles || size > MaxPackBytes {
+		if len(recipe.Components) == 0 && (len(files) > MaxPackFiles || size > MaxPackBytes) {
 			return errors.New("pack payload set exceeds 256 files or 128 MiB")
 		}
 	}
