@@ -13,17 +13,20 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 var instanceName = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,31}$")
 var exportInstanceID = regexp.MustCompile("^[0-9a-f]{32}$")
 
 type receipt struct {
-	Head        string            `json:"head"`
-	Refs        map[string]string `json:"refs"`
-	Artifacts   string            `json:"artifacts_sha256"`
-	InstanceID  string            `json:"instance_id,omitempty"`
-	InitialHEAD string            `json:"initial_head,omitempty"`
+	Head         string            `json:"head"`
+	Refs         map[string]string `json:"refs"`
+	Artifacts    string            `json:"artifacts_sha256"`
+	InstanceID   string            `json:"instance_id,omitempty"`
+	InitialHEAD  string            `json:"initial_head,omitempty"`
+	ObjectFormat gitformat.Format  `json:"object_format,omitempty"`
 }
 
 func observe(run Remote) (receipt, error) {
@@ -39,11 +42,15 @@ func observeFor(run Remote, guestOS string) (receipt, error) {
 	if err != nil {
 		return receipt{}, err
 	}
+	format := gitformat.FromOID(h)
 	r := receipt{Head: h, Refs: map[string]string{}}
+	if format != gitformat.SHA1 {
+		r.ObjectFormat = format
+	}
 	if list != "" {
 		for line := range strings.SplitSeq(list, "\n") {
 			o, n, ok := strings.Cut(strings.TrimSuffix(line, "\r"), " ")
-			if !ok || !oid.MatchString(o) || !strings.HasPrefix(n, "refs/") || len(n) > 1024 || !utf8Ref(n) || len(r.Refs) >= maxEntries {
+			if !ok || gitformat.FromOID(o) != format || !strings.HasPrefix(n, "refs/") || len(n) > 1024 || !utf8Ref(n) || len(r.Refs) >= maxEntries {
 				return receipt{}, errors.New("invalid or oversized guest ref list")
 			}
 			if _, exists := r.Refs[n]; exists {
@@ -78,6 +85,29 @@ func (r receipt) tips() []string {
 	slices.Sort(tips)
 	return slices.Compact(tips)
 }
+func (r receipt) commitFormat() (gitformat.Format, error) {
+	format := r.ObjectFormat
+	if format == "" {
+		format = gitformat.SHA1
+	}
+	if format.Size() == 0 {
+		return "", fmt.Errorf("unsupported export Git object format %q", format)
+	}
+	for _, oid := range r.tips() {
+		if gitformat.FromOID(oid) != format {
+			return "", errors.New("export commit or ref does not match its Git object format")
+		}
+	}
+	return format, nil
+}
+
+func stagingPath(root string, format gitformat.Format) string {
+	if format == gitformat.SHA256 {
+		return filepath.Join(root, "staging-sha256.git")
+	}
+	return filepath.Join(root, "staging.git")
+}
+
 func storageOK(dir, name string) error {
 	if !instanceName.MatchString(name) || !component(name) {
 		return errors.New("invalid instance name")
@@ -91,15 +121,15 @@ func storageOK(dir, name string) error {
 	}
 	return nil
 }
-func bareDir(root string) (string, error) {
-	p := filepath.Join(root, "staging.git")
+func bareDir(root string, format gitformat.Format) (string, error) {
+	p := stagingPath(root, format)
 	if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
 		tmp, err := os.MkdirTemp(root, ".staging-")
 		if err != nil {
 			return "", err
 		}
 		defer os.RemoveAll(tmp)
-		if err := hostGit(tmp, []string{"init", "-q", "--bare", "--template="}, nil, io.Discard); err != nil {
+		if err := hostGit(tmp, []string{"init", "-q", "--bare", "--template=", "--object-format=" + string(format)}, nil, io.Discard); err != nil {
 			return "", err
 		}
 		if err := os.Rename(tmp, p); err != nil {
@@ -108,7 +138,7 @@ func bareDir(root string) (string, error) {
 			}
 		}
 	}
-	return p, checkStaging(p)
+	return p, checkStagingFormat(p, format)
 }
 
 func checkStaging(path string) error {
@@ -129,7 +159,25 @@ func checkStaging(path string) error {
 	return nil
 }
 
+func checkStagingFormat(stage string, want gitformat.Format) error {
+	if err := checkStaging(stage); err != nil {
+		return err
+	}
+	format, err := hostObjectFormat(stage)
+	if err != nil {
+		return err
+	}
+	if format != want {
+		return fmt.Errorf("staging repository has Git object format %s, expected %s", format, want)
+	}
+	return nil
+}
+
 func stageCommitsFor(run Remote, stage string, r receipt, guestOS string) error {
+	format, err := r.commitFormat()
+	if err != nil {
+		return err
+	}
 	f, err := os.CreateTemp("", "karibako-pack-")
 	if err != nil {
 		return err
@@ -143,7 +191,7 @@ func stageCommitsFor(run Remote, stage string, r receipt, guestOS string) error 
 	if _, err := f.Seek(0, 0); err != nil {
 		return err
 	}
-	if err := checkPack(f); err != nil {
+	if err := checkPack(f, format); err != nil {
 		return err
 	}
 	if _, err := f.Seek(0, 0); err != nil {
@@ -204,6 +252,11 @@ func readReceipt(dir string) (receipt, error) {
 	if r.InstanceID != "" && !exportInstanceID.MatchString(r.InstanceID) {
 		return r, errors.New("invalid export receipt instance ID")
 	}
+	if r.Head != "" || r.ObjectFormat != "" {
+		if _, err := r.commitFormat(); err != nil {
+			return r, err
+		}
+	}
 	return r, nil
 }
 func verifyArtifacts(dir, want string) error {
@@ -250,9 +303,10 @@ func ExportSelectedFor(run Remote, stateDir, name string, commits, artifacts boo
 }
 
 type ExportResult struct {
-	Generation string `json:"generation"`
-	Directory  string `json:"directory"`
-	CommitRef  string `json:"commit_ref,omitempty"`
+	Generation   string           `json:"generation"`
+	Directory    string           `json:"directory"`
+	CommitRef    string           `json:"commit_ref,omitempty"`
+	ObjectFormat gitformat.Format `json:"object_format,omitempty"`
 }
 
 // PublishExport returns the immutable receipt and ref published by this call.
@@ -290,7 +344,7 @@ func PublishExportForInstance(run Remote, stateDir, name, instanceID string, com
 		if err != nil {
 			return ExportResult{}, err
 		}
-		if oid.MatchString(initialHEAD) {
+		if gitformat.FromOID(initialHEAD) == gitformat.FromOID(r.Head) {
 			// A rewritten history can lose its original import. Preserve the export.
 			if _, err := query(run, "git", "--no-replace-objects", "-C", workspaceDir(guestOS), "cat-file", "-e", initialHEAD+"^{commit}"); err == nil {
 				r.InitialHEAD = initialHEAD
@@ -325,7 +379,11 @@ func PublishExportForInstance(run Remote, stateDir, name, instanceID string, com
 	}
 	var stage string
 	if commits {
-		stage, err = bareDir(stateDir)
+		format, err := r.commitFormat()
+		if err != nil {
+			return ExportResult{}, err
+		}
+		stage, err = bareDir(stateDir, format)
 		if err != nil {
 			return ExportResult{}, err
 		}
@@ -344,7 +402,7 @@ func PublishExportForInstance(run Remote, stateDir, name, instanceID string, com
 			}
 		}
 	}
-	result := ExportResult{Generation: id, Directory: final}
+	result := ExportResult{Generation: id, Directory: final, ObjectFormat: r.ObjectFormat}
 	if commits {
 		if err := pinRefs(stage, name, id, r); err != nil {
 			return ExportResult{}, err
@@ -402,7 +460,7 @@ func destroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string,
 		tips := r.tips()
 		for line := range strings.SplitSeq(stashes, "\n") {
 			stash := strings.TrimSuffix(line, "\r")
-			if !oid.MatchString(stash) {
+			if !gitformat.ValidOID(stash) {
 				return blockers, errors.New("invalid Git stash reflog entry")
 			}
 			if _, found := slices.BinarySearch(tips, stash); !found {
@@ -484,16 +542,13 @@ func destroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string,
 }
 
 func verifyCommits(stateDir, name, id string, r receipt) error {
-	if r.InitialHEAD != "" && !oid.MatchString(r.InitialHEAD) {
-		return errors.New("invalid recorded input commit")
-	}
-	stage := filepath.Join(stateDir, "staging.git")
-	fi, err := os.Lstat(stage)
+	format, err := r.commitFormat()
 	if err != nil {
 		return err
 	}
-	if fi.Mode().Type() != os.ModeDir {
-		return errors.New("unsafe staging repository")
+	stage := stagingPath(stateDir, format)
+	if err := checkStagingFormat(stage, format); err != nil {
+		return err
 	}
 	refs, err := hostQuery(stage, "for-each-ref", "--format=%(objectname)", "refs/karibako/exports/"+name+"/"+id+"/")
 	if err != nil {

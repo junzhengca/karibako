@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -23,7 +22,6 @@ import (
 	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/ios"
 	"github.com/junzhengca/karibako/internal/project"
-	"github.com/junzhengca/karibako/internal/task"
 	"github.com/junzhengca/karibako/internal/vm"
 	"github.com/junzhengca/karibako/internal/workspace"
 	"golang.org/x/crypto/ssh"
@@ -33,6 +31,8 @@ var version = "dev"
 
 const usage = `Karibako · local coding sandboxes
 
+  karibako [--error-format json] COMMAND
+
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako support-bundle NAME OUTPUT.tar.gz [--check]
   karibako check offline [--repo CHECKOUT] [--config FILE]
@@ -40,6 +40,7 @@ const usage = `Karibako · local coding sandboxes
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako image refs SHA256
+  karibako init [--dir DIRECTORY] [--guest linux|windows] --task TASK -- COMMAND [ARG...]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako pack receipt NAME
   karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
@@ -60,6 +61,10 @@ const usage = `Karibako · local coding sandboxes
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
+  karibako forward NAME --project LABEL
+  karibako forward NAME --list
+  karibako forward NAME --stop HANDLE
+  karibako forward NAME --background LABEL HOST_PORT GUEST_PORT
   karibako ssh-config NAME
   karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
@@ -67,6 +72,7 @@ const usage = `Karibako · local coding sandboxes
   karibako export NAME --patch
   karibako export-files NAME GENERATION
   karibako junit NAME GENERATION PATH [NAME GENERATION PATH ...]
+  karibako compare-junit TASK NAME GENERATION PATH [TASK NAME GENERATION PATH ...]
   karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
   karibako compare-timings --before FILE --after FILE [--before FILE] [--after FILE]
   karibako review NAME
@@ -74,6 +80,8 @@ const usage = `Karibako · local coding sandboxes
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
   karibako inspect-checkpoint CHECKPOINT
   karibako compare-checkpoints LEFT RIGHT
+  karibako review-packet create NAME GENERATION FILE [--artifact PATH ...]
+  karibako review-packet verify FILE
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
@@ -87,6 +95,9 @@ const usage = `Karibako · local coding sandboxes
   karibako disk-usage
   karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
   karibako cleanup apply SELECTION.json
+  karibako archive NAME FILE
+  karibako verify-archive FILE
+  karibako import-archive FILE NAME
 
 List accepts --json, --repo PATH, --label KEY=VALUE, and --state running|stopped.
 Create copies a committed Git ref, or initializes an empty guest repository.
@@ -104,32 +115,9 @@ Review a saved commit with karibako review-worktree NAME GENERATION DEST. Remove
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	err := cli(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	code := runCLI(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	cancel()
-	if err == nil {
-		return
-	}
-	var taskTimeout *task.TimeoutError
-	if errors.As(err, &taskTimeout) {
-		fmt.Fprintln(os.Stderr, "karibako:", err)
-		os.Exit(task.TimeoutExitCode)
-	}
-	var guestExit *ssh.ExitError
-	if errors.As(err, &guestExit) {
-		code := guestExit.ExitStatus()
-		if code >= 0 && code <= 255 {
-			if err != guestExit {
-				fmt.Fprintln(os.Stderr, "karibako:", err)
-			}
-			os.Exit(code)
-		}
-	}
-	var childExit *exec.ExitError
-	if errors.As(err, &childExit) && len(os.Args) > 1 && (os.Args[1] == "shell" || os.Args[1] == "_guard") {
-		os.Exit(childExit.ExitCode())
-	}
-	fmt.Fprintln(os.Stderr, "karibako:", err)
-	os.Exit(125)
+	os.Exit(code)
 }
 func jsonOut(w io.Writer, value any) error {
 	e := json.NewEncoder(w)
@@ -584,11 +572,24 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if op == "pack" {
 		return packCLI(a, out, errout)
 	}
+	if op == "init" {
+		return initProject(a, out, errout)
+	}
 	if op == "kit" {
 		return kitCLI(a, out, errout)
 	}
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
+	}
+	if op == "review-packet" && len(a) > 0 && a[0] == "verify" {
+		if len(a) != 2 {
+			return errors.New("usage: review-packet verify FILE")
+		}
+		manifest, err := workspace.VerifyReviewPacket(a[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, manifest)
 	}
 	if op == "_ssh-proxy" {
 		if len(a) != 3 {
@@ -639,6 +640,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintln(out, a[2])
 		return nil
+	case "review-packet":
+		return createReviewPacket(s.Home, a, out)
 	case "verify-export":
 		if len(a) != 2 {
 			return errors.New("usage: verify-export NAME GENERATION")
@@ -690,6 +693,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
 	case "junit":
 		return summarizeJUnit(s.Home, a, out)
+	case "compare-junit":
+		return compareJUnit(s.Home, a, out)
 	case "export-files":
 		if len(a) != 2 {
 			return errors.New("usage: export-files NAME GENERATION")
@@ -956,6 +961,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 					plan["snapshot_excludes"] = o.snapshotExclusions
 				}
 			}
+			if len(o.config.Forwards) > 0 {
+				plan["forwards"] = o.config.Forwards
+			}
 			return jsonOut(out, plan)
 		}
 		var receiptFile *os.File
@@ -1030,6 +1038,24 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return cleanupApply(ctx, s, a[1], out)
 		}
 		return errors.New("usage: cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE] | cleanup apply SELECTION.json")
+	case "import-archive":
+		if len(a) != 2 {
+			return errors.New("usage: import-archive FILE NAME")
+		}
+		sp, err := s.ImportArchive(ctx, a[0], a[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, sp)
+	case "verify-archive":
+		if len(a) != 1 {
+			return errors.New("usage: verify-archive FILE")
+		}
+		manifest, err := s.VerifyArchive(ctx, a[0])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, manifest)
 	case "disk-usage":
 		if len(a) != 0 {
 			return errors.New("usage: disk-usage")
@@ -1043,7 +1069,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return listSandboxes(s, a, out, errout)
 	}
 	switch op {
-	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "archive":
 	default:
 		return fmt.Errorf("unknown command %q", op)
 	}
@@ -1069,18 +1095,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "task":
 		return runTask(ctx, s, sp, a, in, out, errout)
 	case "forward":
-		if len(a) != 2 {
-			return errors.New("usage: forward NAME HOST_PORT GUEST_PORT")
-		}
-		hostPort, err := strconv.ParseUint(a[0], 10, 16)
-		if err != nil {
-			return errors.New("invalid host port")
-		}
-		guestPort, err := strconv.ParseUint(a[1], 10, 16)
-		if err != nil || guestPort == 0 {
-			return errors.New("invalid guest port")
-		}
-		return s.Forward(ctx, sp, int(hostPort), int(guestPort), out)
+		return forwardCLI(ctx, s, sp, a, out)
 	case "exec":
 		if len(a) > 0 && a[0] == "--" {
 			a = a[1:]
@@ -1127,6 +1142,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			fmt.Fprintln(out, path)
 		}
 		return err
+	case "archive":
+		if len(a) != 1 {
+			return errors.New("usage: archive NAME FILE")
+		}
+		return s.Archive(ctx, sp, a[0])
 	case "resume-setup":
 		var choice string
 		switch {
