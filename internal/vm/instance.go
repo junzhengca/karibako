@@ -176,8 +176,7 @@ func (s Store) clientWithRuntime(sp Spec, info runtimeInfo, timeout time.Duratio
 	return s.clientWithContext(ctx, sp, info)
 }
 
-func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo) (*ssh.Client, error) {
-	dir, _ := s.Dir(sp.Name)
+func sandboxSSHConfig(dir string) (*ssh.ClientConfig, error) {
 	priv, err := os.ReadFile(filepath.Join(dir, "identity"))
 	if err != nil {
 		return nil, err
@@ -197,6 +196,15 @@ func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo)
 	if len(hosts) != 1 || hosts[0] != "karibako" {
 		return nil, errors.New("invalid host key alias")
 	}
+	return &ssh.ClientConfig{User: "agent", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(hostKey)}, nil
+}
+
+func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo) (*ssh.Client, error) {
+	dir, _ := s.Dir(sp.Name)
+	config, err := sandboxSSHConfig(dir)
+	if err != nil {
+		return nil, err
+	}
 	host, _, err := net.SplitHostPort(info.SSH)
 	if err != nil || host != "127.0.0.1" {
 		return nil, errors.New("invalid guest proxy endpoint")
@@ -206,7 +214,7 @@ func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo)
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	c, ch, r, err := ssh.NewClientConn(conn, "karibako", &ssh.ClientConfig{User: "agent", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(hostKey)})
+	c, ch, r, err := ssh.NewClientConn(conn, "karibako", config)
 	stop()
 	if ctx.Err() != nil {
 		conn.Close()

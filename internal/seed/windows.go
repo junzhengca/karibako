@@ -16,7 +16,16 @@ import (
 var windowsUserData []byte
 
 // CreateWindows writes a Windows guest VM's CIDATA ISO, SSH identity, and host key pin.
-func CreateWindows(dir, guestBridgeExe string, services ...Services) (err error) {
+func CreateWindows(dir, guestBridgeExe string, services ...Services) error {
+	return createWindows(dir, guestBridgeExe, false, services...)
+}
+
+// CreateWindowsRestore renews access without interrupting the private provisioning transport.
+func CreateWindowsRestore(dir string) error {
+	return createWindows(dir, "", true)
+}
+
+func createWindows(dir, guestBridgeExe string, restore bool, services ...Services) (err error) {
 	writer, err := iso9660.NewWriter()
 	if err != nil {
 		return err
@@ -57,7 +66,12 @@ func CreateWindows(dir, guestBridgeExe string, services ...Services) (err error)
 			return err
 		}
 	}
-	if err = writer.AddLocalFile(guestBridgeExe, "guestbridge.exe"); err != nil {
+	if restore {
+		err = writer.AddFile(bytes.NewReader([]byte("rekey\n")), "restore")
+	} else {
+		err = writer.AddLocalFile(guestBridgeExe, "guestbridge.exe")
+	}
+	if err != nil {
 		return err
 	}
 

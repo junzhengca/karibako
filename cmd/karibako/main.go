@@ -33,6 +33,7 @@ var version = "dev"
 const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
+  karibako support-bundle NAME OUTPUT.tar.gz [--check]
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako upgrade-check [--active-version VERSION]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
@@ -48,6 +49,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
+  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
   karibako service revoke INSTANCE_ID BINDING
@@ -57,14 +59,18 @@ const usage = `Karibako · local coding sandboxes
   karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
   karibako export NAME --patch
   karibako export-files NAME GENERATION
+  karibako junit NAME GENERATION PATH [NAME GENERATION PATH ...]
   karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
   karibako review NAME
   karibako exports NAME [--instance-id ID]
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
+  karibako inspect-checkpoint CHECKPOINT
+  karibako compare-checkpoints LEFT RIGHT
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako checkpoint NAME CHECKPOINT
+  karibako restore CHECKPOINT NAME
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
   karibako list | inspect NAME
@@ -180,17 +186,18 @@ type options struct {
 	lfs                    bool
 	workspacePaths         []string
 	bundle                 string
+	waitForMemory          bool
 }
 
 func parseOptions(args []string, home string) (options, error) {
-	return parseSandboxOptions(args, home, nil, nil)
+	return parseSandboxOptions(args, home, nil, nil, nil)
 }
 
 func parseOptionsWithPackReport(args []string, home string, report func(error)) (options, error) {
-	return parseSandboxOptions(args, home, report, nil)
+	return parseSandboxOptions(args, home, report, nil, nil)
 }
 
-func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string) (options, error) {
+func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -198,7 +205,12 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	fs.StringVar(&o.repo, "repo", "", "host checkout")
 	fs.StringVar(&o.bundle, "bundle", "", "local Git bundle")
 	fs.StringVar(&o.configPath, "config", "", "project TOML file")
-	fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
+	o.ref = "HEAD"
+	if matrix == nil {
+		fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
+	} else {
+		matrix.registerFlags(fs)
+	}
 	fs.BoolVar(&o.offline, "offline", false, "use cached image")
 	fs.BoolVar(&o.snapshot, "snapshot", false, "copy selected directory")
 	fs.Func("exclude", "omit a root-relative path from a snapshot; repeat for each path", func(path string) error {
@@ -470,7 +482,14 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if o.config.Guest.OS == project.GuestWindows {
 		report("image verification")
 	}
-	if err = bootWithProgress(ctx, s, sp, report); err != nil {
+	if o.waitForMemory {
+		err = s.StartWaitingWithProgress(ctx, sp, func() {
+			fmt.Fprintf(progressOut, "sandbox %s: waiting for host memory\n", name)
+		}, report)
+	} else {
+		err = bootWithProgress(ctx, s, sp, report)
+	}
+	if err != nil {
 		return sp, err
 	}
 	var head string
@@ -554,6 +573,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return err
 	}
 	switch op {
+	case "matrix":
+		return runMatrix(ctx, s, a, out, errout)
 	case "_task-worker":
 		if len(a) != 2 {
 			return errors.New("missing background task sandbox or run ID")
@@ -618,6 +639,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		// Older exports have no saved baseline. Use the original instance if present.
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
+	case "junit":
+		return summarizeJUnit(s.Home, a, out)
 	case "export-files":
 		if len(a) != 2 {
 			return errors.New("usage: export-files NAME GENERATION")
@@ -637,6 +660,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintln(out, a[3])
 		return nil
+	case "inspect-checkpoint", "compare-checkpoints":
+		return showCheckpoints(s, a, op == "compare-checkpoints", out)
 	case "exports":
 		var instanceID string
 		if len(a) == 3 && a[1] == "--instance-id" && a[2] != "" {
@@ -665,6 +690,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		default:
 			return errors.New("invalid supervisor arguments")
 		}
+	case "support-bundle":
+		return supportBundle(s, a, out)
 	case "doctor":
 		fs := flag.NewFlagSet(op, flag.ContinueOnError)
 		fs.SetOutput(errout)
@@ -771,7 +798,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if op == "run" {
 			receiptPath = new(string)
 		}
-		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath)
+		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath, nil)
 		if err != nil {
 			return err
 		}
@@ -916,6 +943,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return nil
 	case "service":
 		return serviceCLI(s, a, out, errout)
+	case "restore":
+		if len(a) != 2 {
+			return errors.New("usage: restore CHECKPOINT NAME")
+		}
+		sp, err := s.Restore(ctx, a[0], a[1])
+		if err == nil {
+			return jsonOut(out, sp)
+		}
+		return err
 	case "cleanup":
 		if len(a) > 0 && a[0] == "preview" {
 			return cleanupPreview(s, a[1:], out, errout)
@@ -1146,18 +1182,23 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	return errors.New("unhandled operation")
 }
 
-func writeRunReceipt(f *os.File, sp vm.Spec, status int, elapsed time.Duration) error {
-	receipt := struct {
-		InstanceID     string `json:"instance_id"`
-		Name           string `json:"name"`
-		ImportedCommit string `json:"imported_commit"`
-		ExitStatus     int    `json:"exit_status"`
-		ElapsedMillis  int64  `json:"elapsed_ms"`
-	}{
+type runReceipt struct {
+	InstanceID     string `json:"instance_id"`
+	Name           string `json:"name"`
+	ImportedCommit string `json:"imported_commit"`
+	ExitStatus     int    `json:"exit_status"`
+	ElapsedMillis  int64  `json:"elapsed_ms"`
+}
+
+func newRunReceipt(sp vm.Spec, status int, elapsed time.Duration) runReceipt {
+	return runReceipt{
 		InstanceID: sp.ID, Name: sp.Name, ImportedCommit: sp.InitialHEAD,
 		ExitStatus: status, ElapsedMillis: elapsed.Milliseconds(),
 	}
-	if err := errors.Join(jsonOut(f, receipt), f.Close()); err != nil {
+}
+
+func writeRunReceipt(f *os.File, sp vm.Spec, status int, elapsed time.Duration) error {
+	if err := errors.Join(jsonOut(f, newRunReceipt(sp, status, elapsed)), f.Close()); err != nil {
 		return fmt.Errorf("write run receipt: %w", err)
 	}
 	return nil
