@@ -133,12 +133,16 @@ func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}
 
 // Supervise runs as a dedicated background process and exclusively owns QMP.
 func (s Store) Supervise(name string) error {
+	return s.SuperviseWithMemoryTicket(name, "")
+}
+
+func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 	sp, err := s.Read(name)
 	if err != nil {
 		return err
 	}
 	dir, _ := s.Dir(name)
-	lock, err := s.admit(sp)
+	lock, err := s.admit(sp, memoryTicket)
 	if err != nil {
 		return err
 	}

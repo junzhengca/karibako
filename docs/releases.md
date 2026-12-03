@@ -11,6 +11,8 @@ A release consists of a tagged source revision, matching Windows, Linux, and mac
 
 Background task runs use a versioned status file in each sandbox's `runs` directory. Existing sandboxes need no conversion. The task worker uses the same SSH connection as foreground tasks, including with a live supervisor from a previous release. A CLI that predates background tasks can still use the sandbox once its active session locks are released.
 
+Queued starts use temporary host lock files. The invoking CLI owns each ticket, and a supervisor reserves memory under the existing host memory gate. Existing sandbox records and running supervisor connections require no conversion.
+
 ## Build and test
 
 Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Shared changes run natively on Intel and cross-build for Apple Silicon. Apple Silicon-specific changes also run on a native Apple Silicon runner. Dispatch the macOS workflow manually for the full qualification and its release artifacts.

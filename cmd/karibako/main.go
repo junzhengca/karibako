@@ -52,6 +52,7 @@ const usage = `Karibako · local coding sandboxes
   karibako export NAME --patch
   karibako review NAME
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
+  karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
@@ -99,12 +100,15 @@ func boot(ctx context.Context, s vm.Store, sp vm.Spec) error {
 	return bootWithProgress(ctx, s, sp, nil)
 }
 
-func bootWithProgress(ctx context.Context, s vm.Store, sp vm.Spec, report func(string)) error {
-	timeout := 150 * time.Second
+func bootTimeout(sp vm.Spec) time.Duration {
 	if sp.IsWindowsGuest() || sp.GuestInit != "" {
-		timeout = 300 * time.Second
+		return 300 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	return 150 * time.Second
+}
+
+func bootWithProgress(ctx context.Context, s vm.Store, sp vm.Spec, report func(string)) error {
+	ctx, cancel := context.WithTimeout(ctx, bootTimeout(sp))
 	defer cancel()
 	return s.StartWithProgress(ctx, sp, report)
 }
@@ -500,10 +504,14 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
 	case "_supervise":
-		if len(a) != 1 {
-			return errors.New("missing sandbox name")
+		switch len(a) {
+		case 1:
+			return s.Supervise(a[0])
+		case 2:
+			return s.SuperviseWithMemoryTicket(a[0], a[1])
+		default:
+			return errors.New("invalid supervisor arguments")
 		}
-		return s.Supervise(a[0])
 	case "doctor":
 		fs := flag.NewFlagSet(op, flag.ContinueOnError)
 		fs.SetOutput(errout)
@@ -876,12 +884,29 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintf(errout, "sandbox %s: setup complete\n", sp.Name)
 		return nil
 	case "start":
-		if len(a) == 2 && a[0] == "--image-sha256" && a[1] != "" {
-			if err := s.PinLegacyWindowsBase(sp, a[1]); err != nil {
+		fs := flag.NewFlagSet("start", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		wait := fs.Bool("wait", false, "wait for a host memory reservation")
+		var baseHash string
+		fs.Func("image-sha256", "trusted SHA-256 of the original Windows base", func(value string) error {
+			if value == "" {
+				return errors.New("missing original SHA-256")
+			}
+			baseHash = value
+			return nil
+		})
+		if err := fs.Parse(a); err != nil || fs.NArg() != 0 {
+			return errors.New("usage: start NAME [--wait] [--image-sha256 ORIGINAL_SHA256]")
+		}
+		if baseHash != "" {
+			if err := s.PinLegacyWindowsBase(sp, baseHash); err != nil {
 				return err
 			}
-		} else if len(a) != 0 {
-			return errors.New("usage: start NAME [--image-sha256 ORIGINAL_SHA256]")
+		}
+		if *wait {
+			return s.StartWaiting(ctx, sp, bootTimeout(sp), func() {
+				fmt.Fprintf(errout, "Waiting for memory to start sandbox %s\n", sp.Name)
+			})
 		}
 		return boot(ctx, s, sp)
 	case "stop":

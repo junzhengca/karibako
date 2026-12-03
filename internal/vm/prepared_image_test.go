@@ -38,14 +38,32 @@ func TestImageHelperAndSandboxesShareMemoryBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(release)
-	if lock, err := s.admit(sp); err == nil {
+	if lock, err := s.admit(sp, ""); err == nil {
 		lock.Close()
 		t.Fatal("admitted sandbox while image helper was using its budget")
 	} else if !strings.Contains(err.Error(), "256 MiB short") {
 		t.Fatalf("unexpected sandbox denial: %v", err)
 	}
+	ctx := context.Background()
+	ticket, err := s.enqueueMemory(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ticket.Close()
+	ticketName := filepath.Base(ticket.Name())
+	if ready, err := s.memoryTicketReady(ctx, sp, ticketName); err != nil || ready {
+		t.Fatalf("queue eligible while helper has its reservation: ready=%t err=%v", ready, err)
+	}
 	release()
-	lock, err := s.admit(sp)
+	for range 3 {
+		if release, err := s.reserveImageMemory(ctx); err == nil {
+			release()
+			t.Fatal("image helper bypassed an already eligible sandbox")
+		} else if !strings.Contains(err.Error(), "host memory admission is queued for sandbox sandbox") {
+			t.Fatalf("unexpected helper priority error: %v", err)
+		}
+	}
+	lock, err := s.admit(sp, ticketName)
 	if err != nil {
 		t.Fatal(err)
 	}

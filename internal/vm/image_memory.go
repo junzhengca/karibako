@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/junzhengca/karibako/internal/project"
 )
 
 const (
@@ -24,14 +22,20 @@ func (s Store) reserveImageMemory(ctx context.Context) (func(), error) {
 		return nil, fmt.Errorf("lock host memory admission: %w", err)
 	}
 	defer gate.Close()
-	budget, err := project.MemoryBudget(s.Home)
+	capacity, err := s.memoryAvailable()
 	if err != nil {
 		return nil, err
 	}
-	if budget > 0 {
-		request := Spec{Name: "image preparation", MemoryMiB: imagePreparationMemory}
-		if err := s.checkAvailableMemory(request, budget); err != nil {
+	if err := capacity.check(Spec{Name: "image preparation", MemoryMiB: imagePreparationMemory}); err != nil {
+		return nil, err
+	}
+	if capacity.budget > 0 {
+		first, err := s.firstEligibleMemoryWaiter(capacity.available)
+		if err != nil {
 			return nil, err
+		}
+		if first.file != "" {
+			return nil, fmt.Errorf("host memory admission is queued for sandbox %s", first.name)
 		}
 	}
 	file, err := os.CreateTemp(filepath.Join(s.Home, "locks"), imageMemoryPrefix)
