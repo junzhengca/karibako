@@ -125,15 +125,15 @@ func Import(run Remote, repo, ref string) (string, error) {
 }
 
 func ImportFor(run Remote, repo, ref, guestOS string) (string, error) {
-	return importFor(run, repo, ref, guestOS, importRef)
+	return importFor(run, repo, ref, guestOS, importRef, nil)
 }
 
 // ImportTrackedFor imports HEAD with the current contents of tracked paths.
-func ImportTrackedFor(run Remote, repo, guestOS string) (string, error) {
+func ImportTrackedFor(run Remote, repo, guestOS string, approved ApprovedFiles) (string, error) {
 	if repo == "" {
 		return "", errors.New("tracked working tree import requires a Git repository")
 	}
-	return importFor(run, repo, "HEAD", guestOS, importWorktree)
+	return importFor(run, repo, "HEAD", guestOS, importWorktree, approved)
 }
 
 // ImportIndexFor imports only the staged contents of a Git checkout.
@@ -141,7 +141,7 @@ func ImportIndexFor(run Remote, repo, guestOS string) (string, error) {
 	if repo == "" {
 		return "", errors.New("index import requires a Git checkout")
 	}
-	return importFor(run, repo, "HEAD", guestOS, importIndex)
+	return importFor(run, repo, "HEAD", guestOS, importIndex, nil)
 }
 
 type importMode uint8
@@ -152,7 +152,7 @@ const (
 	importIndex
 )
 
-func importFor(run Remote, repo, ref, guestOS string, mode importMode) (string, error) {
+func importFor(run Remote, repo, ref, guestOS string, mode importMode, approved ApprovedFiles) (string, error) {
 	if repo == "" {
 		if ref != "" && ref != "HEAD" {
 			return "", errors.New("ref requires a source repository")
@@ -188,7 +188,7 @@ func importFor(run Remote, repo, ref, guestOS string, mode importMode) (string, 
 	}
 	switch mode {
 	case importWorktree:
-		h, err = trackedImportCommit(repo, tmp, h)
+		h, err = trackedImportCommit(repo, tmp, h, approved)
 	case importIndex:
 		h, err = indexImportCommit(repo, tmp, h)
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func trackedImportCommit(repo, stage, base string) (string, error) {
+func trackedImportCommit(repo, stage, base string, approved ApprovedFiles) (string, error) {
 	var entries bytes.Buffer
 	if err := hostGit(repo, []string{"ls-files", "--stage", "-t", "-z"}, nil, &quota{&entries, 16 << 20}); err != nil {
 		return "", err
@@ -39,6 +39,9 @@ func trackedImportCommit(repo, stage, base string) (string, error) {
 		}
 	}
 	if err := hostGit(stage, []string{worktree, "add", "-u", "--", "."}, nil, io.Discard); err != nil {
+		return "", err
+	}
+	if err := approved.stage(stage); err != nil {
 		return "", err
 	}
 	return commitImportIndex(stage, base, "Import tracked working tree")

@@ -69,6 +69,7 @@ Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
 Repeat --exclude PATH with --snapshot to omit literal paths from preview and import.
 Repeat --submodule PATH with --repo to materialize locally available pinned submodules.
+Repeat --include PATH with --tracked-worktree to approve particular untracked files.
 Export copies both commits and artifacts by default. Each flag selects its own output.
 Run retains the VM for export and recovery. Use destroy to remove it. Use --receipt FILE to save a JSON receipt.
 `
@@ -160,6 +161,7 @@ type options struct {
 	config                 project.Config
 	trackedWorktree, index bool
 	submodulePaths         []string
+	approvedPaths          []string
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -196,6 +198,13 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 		return nil
 	})
 	fs.BoolVar(&o.index, "index", false, "import staged contents from the Git index")
+	fs.Func("include", "approve an untracked checkout-relative file; repeat for each file", func(path string) error {
+		if err := workspace.ValidateApprovedPath(path); err != nil {
+			return err
+		}
+		o.approvedPaths = append(o.approvedPaths, path)
+		return nil
+	})
 	memory := fs.Int("memory", 1024, "guest RAM in MiB")
 	cpus := fs.Int("cpus", 2, "guest cores")
 	disk := fs.Int("disk", 12, "guest disk GiB")
@@ -232,6 +241,9 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	}
 	if o.index && (o.repo == "" || o.ref != "HEAD" || o.snapshot || o.trackedWorktree || len(o.submodulePaths) > 0) {
 		return o, errors.New("--index needs --repo and cannot be combined with --snapshot, --tracked-worktree, --submodule, or a non-HEAD ref")
+	}
+	if len(o.approvedPaths) > 0 && !o.trackedWorktree {
+		return o, errors.New("--include requires --tracked-worktree")
 	}
 	if o.repo != "" {
 		abs, err := filepath.Abs(o.repo)
@@ -347,6 +359,11 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		defer submodules.Close()
 		report("submodule verification")
 	}
+	approved, err := workspace.OpenApprovedFiles(o.repo, o.approvedPaths)
+	if err != nil {
+		return sp, err
+	}
+	defer approved.Close()
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
 		return sp, errors.New(strings.Join(problems, "; "))
 	}
@@ -394,7 +411,7 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	} else if o.snapshot {
 		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS, o.snapshotExclusions...)
 	} else if o.trackedWorktree {
-		head, err = workspace.ImportTrackedFor(remote(ctx, s, sp), o.repo, guestOS)
+		head, err = workspace.ImportTrackedFor(remote(ctx, s, sp), o.repo, guestOS, approved)
 	} else if o.index {
 		head, err = workspace.ImportIndexFor(remote(ctx, s, sp), o.repo, guestOS)
 	} else {
@@ -694,6 +711,14 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			if o.index {
 				plan["index"] = true
+			}
+			if len(o.approvedPaths) > 0 {
+				approved, err := workspace.OpenApprovedFiles(o.repo, o.approvedPaths)
+				if err != nil {
+					return err
+				}
+				approved.Close()
+				plan["included_untracked_paths"] = o.approvedPaths
 			}
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image
