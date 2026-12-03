@@ -205,6 +205,16 @@ To keep a named forward after the command or terminal exits, run `karibako forwa
 
 Run `karibako forward NAME --list` for the handles and both endpoints of the current managed forwards. Close an individual listener with `karibako forward NAME --stop HANDLE`. Its host port is released once the command returns.
 
+To name guest ports in a project, add a `[forwards]` table to `karibako.toml`.
+
+```toml
+[forwards]
+web = 8080
+metrics = 9100
+```
+
+Planning shows these named ports, and creation records them with the sandbox. To open one, run `karibako forward NAME --project web`. The supervisor binds an ephemeral loopback port and prints the forward's handle. Sandbox creation leaves all project forwards closed until explicitly opened.
+
 ### Declare what a pack needs from the guest
 
 A pinned `pack.toml` can declare guest requirements:

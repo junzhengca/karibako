@@ -82,6 +82,8 @@ type Spec struct {
 	GuestOS      string              `json:"guest_os,omitempty"`
 	Firmware     string              `json:"firmware,omitempty"`
 
+	Forwards map[string]int `json:"forwards,omitempty"`
+
 	WorkspacePaths []string `json:"workspace_paths,omitempty"`
 }
 

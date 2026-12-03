@@ -148,6 +148,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if config.Guest.Init != "openrc" {
 		sp.GuestInit = config.Guest.Init
 	}
+	sp.Forwards = config.Forwards
 	sp.Labels = labels
 	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err
