@@ -224,7 +224,7 @@ memory_budget_mib = 8192
 
 The limit caps the sum of configured VM RAM for starting and running sandboxes that share this data home. Leave the file absent or use `0` for unlimited starts. Karibako reports the available memory and shortfall when a new start would exceed the limit. Stop an existing sandbox to free its reservation. Leave room outside this budget for the host, QEMU overhead, and any granted host services.
 
-Run `karibako start NAME --wait` to queue for memory. When capacity becomes available, the earliest request that fits starts. Press Ctrl+C to leave the queue. A sandbox configured to use more than the entire budget is rejected immediately.
+Run `karibako start NAME --wait` to queue for memory. When capacity becomes available, the earliest request that fits starts. Press Ctrl+C to leave the queue. A sandbox configured to use more than the entire budget is rejected immediately. A queued CLI holds a temporary filesystem lock, which the OS releases when that CLI exits.
 
 ## Project configuration, packs, and host services
 
