@@ -1,0 +1,81 @@
+name: Beta native Windows retained selection
+on:
+  push:
+    branches: [codex/beta-retained-selection-proof]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - name: Select verified alpha with native PowerShell and preserve user PATH type
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $temp = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'karibako retained selection')).FullName
+          $env:LOCALAPPDATA = $temp
+          $env:KARIBAKO_HOME = Join-Path $temp 'selected state'
+          $root = Join-Path $temp 'Programs\Karibako'
+          $pathKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+          $rawOption = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
+          $priorPath = $pathKey.GetValue('Path', $null, $rawOption)
+          $priorKind = if ($null -ne $priorPath) { $pathKey.GetValueKind('Path') }
+          try {
+            gh release download v0.1-alpha -p 'karibako-windows-amd64.zip*' -D $temp
+            if ($LASTEXITCODE) { throw 'Could not get alpha artifacts.' }
+            $zip = Join-Path $temp 'karibako-windows-amd64.zip'
+            if ((Get-Content -LiteralPath "$zip.sha256") -ne "$((Get-FileHash $zip).Hash)  karibako-windows-amd64.zip") {
+              throw 'Alpha ZIP checksum mismatch.'
+            }
+            $bundle = Join-Path $temp 'bundle'
+            Expand-Archive -LiteralPath $zip -DestinationPath $bundle
+            $alpha = & (Join-Path $bundle 'install.ps1') -InstallRoot $root
+            $alphaDir = Split-Path -Parent $alpha
+
+            $staged = Join-Path $bundle 'karibako.exe'
+            go build -mod=readonly -trimpath -ldflags '-X main.version=v0.2-beta-candidate' -o $staged ./cmd/karibako
+            if ($LASTEXITCODE) { throw 'Candidate build failed.' }
+            $manifest = Join-Path $bundle 'SHA256SUMS'
+            $replacement = (Get-FileHash $staged).Hash.ToLowerInvariant() + '  karibako.exe'
+            $lines = Get-Content -LiteralPath $manifest | ForEach-Object {
+              if ($_ -match '  karibako[.]exe$') { $replacement } else { $_ }
+            }
+            [IO.File]::WriteAllLines($manifest, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
+            $beta = & (Join-Path $bundle 'install.ps1') -InstallRoot $root -Offline -ApkSource (Join-Path $alphaDir 'apks')
+            $betaDir = Split-Path -Parent $beta
+            $unrelated = '%USERPROFILE%\custom-bin'
+            $pathKey.SetValue('Path', "$betaDir;$unrelated", [Microsoft.Win32.RegistryValueKind]::ExpandString)
+
+            .\install.ps1 -SelectVersion v0.1-alpha -Check
+            if ($pathKey.GetValue('Path',$null,$rawOption) -ne "$betaDir;$unrelated") { throw 'Check changed the active PATH.' }
+            $record = [IO.Directory]::CreateDirectory((Join-Path $env:KARIBAKO_HOME 'instances\newer-record')).FullName
+            [IO.File]::WriteAllText((Join-Path $record 'instance.json'), '{"name":"newer-record","id":"12345678901234567890123456789012","state_version":99}')
+            $refused = $false
+            try { .\install.ps1 -SelectVersion v0.1-alpha }
+            catch { if ($_.Exception.Message -notlike '*Candidate rejected this data home*') { throw }; $refused = $true }
+            if (!$refused -or $pathKey.GetValue('Path',$null,$rawOption) -ne "$betaDir;$unrelated") {
+              throw 'The failed selection changed the active PATH.'
+            }
+            Remove-Item -LiteralPath (Join-Path $record 'instance.json')
+            Remove-Item -LiteralPath $record
+            .\install.ps1 -SelectVersion v0.1-alpha
+            if ((Get-Command karibako.exe).Source -ne $alpha -or
+                $pathKey.GetValue('Path',$null,$rawOption) -ne "$alphaDir;$unrelated" -or
+                $pathKey.GetValueKind('Path') -ne [Microsoft.Win32.RegistryValueKind]::ExpandString) {
+              throw 'Selection did not preserve the user PATH or choose alpha.'
+            }
+            Write-Host 'Windows checked both installed versions and rejected newer state without switching. Alpha selection preserved raw unrelated PATH and registry type.'
+          } finally {
+            if ($null -eq $priorPath) { $pathKey.DeleteValue('Path', $false) }
+            else { $pathKey.SetValue('Path', $priorPath, $priorKind) }
+            $pathKey.Dispose()
+          }
