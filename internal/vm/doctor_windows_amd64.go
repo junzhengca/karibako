@@ -1,6 +1,8 @@
 package vm
 
 import (
+	"debug/pe"
+	"errors"
 	"fmt"
 	"unsafe"
 
@@ -12,7 +14,12 @@ const (
 	executableSuffix = ".exe"
 )
 
+var errWindowsOnArm = errors.New("Windows on Arm is unsupported by the Windows x64 Karibako build")
+
 func describeHypervisorProblem(err error) (check, detail, remedy string) {
+	if errors.Is(err, errWindowsOnArm) {
+		return "host-architecture", err.Error(), "Run this build on a native Windows x64 host with WHPX."
+	}
 	return "whpx", fmt.Sprintf("WHPX partition unavailable: %v", err), "Enable firmware virtualization and Windows Hypervisor Platform, then restart Windows."
 }
 
@@ -27,6 +34,10 @@ type acceleratorStatus struct {
 }
 
 func probeHypervisor() error {
+	var processMachine, nativeMachine uint16
+	if err := windows.IsWow64Process2(windows.CurrentProcess(), &processMachine, &nativeMachine); err == nil && nativeMachine == pe.IMAGE_FILE_MACHINE_ARM64 {
+		return errWindowsOnArm
+	}
 	dll := windows.NewLazySystemDLL("WinHvPlatform.dll")
 	create := dll.NewProc("WHvCreatePartition")
 	set := dll.NewProc("WHvSetPartitionProperty")
