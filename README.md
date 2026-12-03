@@ -205,6 +205,8 @@ For scripts, `karibako export NAME --json` returns the immutable generation ID a
 
 To verify a saved generation after destroying its sandbox, run `karibako verify-export NAME GENERATION`. Use the receipt SHA-256 from the generation directory under `exports/NAME/`. The command checks the receipt, any saved artifacts, and any Git objects and refs that the export pins.
 
+Use `karibako export-files NAME GENERATION` to list verified artifact paths, sizes, and SHA-256 digests.
+
 To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
 
 Run `karibako exports NAME` to list saved receipt IDs and see which generations contain commits or artifacts. The catalog is available after the sandbox is destroyed.
