@@ -50,6 +50,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --cancel RUN_ID
   karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK]
   karibako forward NAME HOST_PORT GUEST_PORT
+  karibako forward NAME --background LABEL HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
   karibako export NAME [--commits] [--artifacts] [--json]
@@ -973,18 +974,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "task":
 		return runTask(ctx, s, sp, a, in, out, errout)
 	case "forward":
-		if len(a) != 2 {
-			return errors.New("usage: forward NAME HOST_PORT GUEST_PORT")
-		}
-		hostPort, err := strconv.ParseUint(a[0], 10, 16)
-		if err != nil {
-			return errors.New("invalid host port")
-		}
-		guestPort, err := strconv.ParseUint(a[1], 10, 16)
-		if err != nil || guestPort == 0 {
-			return errors.New("invalid guest port")
-		}
-		return s.Forward(ctx, sp, int(hostPort), int(guestPort), out)
+		return forwardCLI(ctx, s, sp, a, out)
 	case "exec":
 		if len(a) > 0 && a[0] == "--" {
 			a = a[1:]

@@ -124,6 +124,8 @@ To delay a named task until a guest service is ready, run `karibako task NAME --
 
 Start the server on guest loopback, then use `karibako forward NAME 8000 3000` to reach guest port 3000 from Windows at `127.0.0.1:8000`. Use host port `0` to choose an available port and print the address. The listener lives for the duration of the foreground command. Stop it with Ctrl+C before stopping the VM. Forwards use the SSH identity and pinned host key of that sandbox.
 
+To keep a named forward after the command or terminal exits, run `karibako forward NAME --background LABEL HOST_PORT GUEST_PORT`. Use host port `0` for an ephemeral loopback port. The command prints the label, a stable handle, and the bound host and guest endpoints. The supervisor owns the listener and closes it when the sandbox stops.
+
 ### Declare what a pack needs from the guest
 
 A pinned `pack.toml` can declare guest requirements:
