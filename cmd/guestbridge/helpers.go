@@ -13,10 +13,10 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/junzhengca/karibako/internal/gitformat"
 	"github.com/junzhengca/karibako/internal/task"
 )
 
@@ -25,8 +25,6 @@ type guestPaths struct {
 	artifacts string
 	home      string
 }
-
-var helperOID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 func isHelperCommand(name string) bool {
 	switch name {
@@ -62,11 +60,11 @@ func runHelper(args []string, paths guestPaths, stdin io.Reader, stdout, stderr 
 		}
 		return 0, helperInitEmpty(paths.workspace, stderr)
 	case "import-git":
-		if len(args) == 3 && helperOID.MatchString(args[1]) && args[2] == "--defer-checkout" {
-			return 0, helperStageGit(paths.workspace, stdin, stderr)
+		if len(args) == 3 && gitformat.ValidOID(args[1]) && args[2] == "--defer-checkout" {
+			return 0, helperStageGit(paths.workspace, gitformat.FromOID(args[1]), stdin, stderr)
 		}
-		if len(args) != 2 || !helperOID.MatchString(args[1]) {
-			return 1, errors.New("usage: guestbridge import-git <40-hex-oid> [--defer-checkout]")
+		if len(args) != 2 || !gitformat.ValidOID(args[1]) {
+			return 1, errors.New("usage: guestbridge import-git <commit-oid> [--defer-checkout]")
 		}
 		return 0, helperImportGit(paths.workspace, args[1], stdin, stderr)
 	case "untar-workspace":
@@ -85,8 +83,8 @@ func runHelper(args []string, paths guestPaths, stdin io.Reader, stdout, stderr 
 		}
 		return 0, helperInstallPacks(paths.home, stdin)
 	case "install-lfs":
-		if len(args) != 2 || !helperOID.MatchString(args[1]) {
-			return 1, errors.New("usage: guestbridge install-lfs <40-hex-oid>")
+		if len(args) != 2 || !gitformat.ValidOID(args[1]) {
+			return 1, errors.New("usage: guestbridge install-lfs <commit-oid>")
 		}
 		return 0, helperInstallLFS(paths.workspace, args[1], stdin, stderr)
 	case "lfs-clean", "lfs-smudge":
@@ -95,8 +93,8 @@ func runHelper(args []string, paths guestPaths, stdin io.Reader, stdout, stderr 
 		}
 		return 0, helperFilterLFS(paths.workspace, args[0] == "lfs-clean", stdin, stdout)
 	case "checkout-sparse":
-		if len(args) != 2 || !helperOID.MatchString(args[1]) {
-			return 1, errors.New("usage: guestbridge checkout-sparse <40-hex-oid>")
+		if len(args) != 2 || !gitformat.ValidOID(args[1]) {
+			return 1, errors.New("usage: guestbridge checkout-sparse <commit-oid>")
 		}
 		return 0, helperCheckoutSparse(paths.workspace, args[1], stdin, stderr)
 	case "check-sparse-paths":
@@ -180,7 +178,7 @@ func runGit(dir string, stdin io.Reader, stdout, stderr io.Writer, args ...strin
 	return cmd.Run()
 }
 
-func prepareWorkspace(workspace string, stderr io.Writer) error {
+func prepareWorkspace(workspace string, format gitformat.Format, stderr io.Writer) error {
 	entries, err := os.ReadDir(workspace)
 	if err != nil {
 		return err
@@ -188,7 +186,7 @@ func prepareWorkspace(workspace string, stderr io.Writer) error {
 	if len(entries) != 0 {
 		return errors.New("workspace already contains files")
 	}
-	if err := runGit(workspace, nil, io.Discard, stderr, "init", "-q", "-b", "work", "--template=", "."); err != nil {
+	if err := runGit(workspace, nil, io.Discard, stderr, "init", "-q", "-b", "work", "--template=", "--object-format="+string(format), "."); err != nil {
 		return err
 	}
 	if err := runGit(workspace, nil, io.Discard, stderr, "config", "user.name", "Karibako Agent"); err != nil {
@@ -201,28 +199,28 @@ func prepareWorkspace(workspace string, stderr io.Writer) error {
 }
 
 func helperInitEmpty(workspace string, stderr io.Writer) error {
-	if err := prepareWorkspace(workspace, stderr); err != nil {
+	if err := prepareWorkspace(workspace, gitformat.SHA1, stderr); err != nil {
 		return err
 	}
 	return runGit(workspace, nil, io.Discard, stderr, "commit", "-q", "--allow-empty", "-m", "Initialize workspace")
 }
 
-func helperStageGit(workspace string, stdin io.Reader, stderr io.Writer) error {
-	if err := prepareWorkspace(workspace, stderr); err != nil {
+func helperStageGit(workspace string, format gitformat.Format, stdin io.Reader, stderr io.Writer) error {
+	if err := prepareWorkspace(workspace, format, stderr); err != nil {
 		return err
 	}
 	return runGit(workspace, stdin, io.Discard, stderr, "index-pack", "--stdin", "--strict")
 }
 
 func helperImportGit(workspace, commit string, stdin io.Reader, stderr io.Writer) error {
-	if err := helperStageGit(workspace, stdin, stderr); err != nil {
+	if err := helperStageGit(workspace, gitformat.FromOID(commit), stdin, stderr); err != nil {
 		return err
 	}
 	return runGit(workspace, nil, io.Discard, stderr, "-c", "core.hooksPath="+os.DevNull, "reset", "-q", "--hard", commit)
 }
 
 func helperUntarWorkspace(workspace string, stdin io.Reader, stderr io.Writer) error {
-	if err := prepareWorkspace(workspace, stderr); err != nil {
+	if err := prepareWorkspace(workspace, gitformat.SHA1, stderr); err != nil {
 		return err
 	}
 	if err := extractSafeTar(stdin, workspace, true); err != nil {

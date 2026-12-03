@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 func ValidateApprovedPath(name string) error {
@@ -146,7 +148,7 @@ func (files ApprovedFiles) stage(dir string) error {
 			return fmt.Errorf("stage approved file %q: %w", entry.name, err)
 		}
 		object := strings.TrimSpace(output.String())
-		if src.N != 0 || !oid.MatchString(object) {
+		if src.N != 0 || !gitformat.ValidOID(object) {
 			return fmt.Errorf("approved file %q could not be staged at its recorded size", entry.name)
 		}
 		mode := "100644"

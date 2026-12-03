@@ -11,11 +11,19 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 // ExportRef selects one immutable export receipt by sandbox name and digest.
 type ExportRef struct {
 	Name, Generation string
+}
+
+// ExportImportCommit verifies the pinned original Git input for an export.
+func ExportImportCommit(stateDir string, ref ExportRef) (string, error) {
+	saved, err := comparisonReceipt(stateDir, ref)
+	return saved.InitialHEAD, err
 }
 
 // CompareExports shows both patches and their path overlap against the recorded import.
@@ -32,7 +40,7 @@ func CompareExports(stateDir string, left, right ExportRef, out io.Writer) error
 		return fmt.Errorf("exports have different recorded inputs (%s and %s); comparison requires a common input", a.InitialHEAD, b.InitialHEAD)
 	}
 	base := a.InitialHEAD
-	stage := filepath.Join(stateDir, "staging.git")
+	stage := stagingPath(stateDir, gitformat.FromOID(base))
 	for _, side := range []struct {
 		label string
 		head  string
@@ -101,10 +109,10 @@ func comparisonReceipt(stateDir string, ref ExportRef) (receipt, error) {
 	if err != nil {
 		return receipt{}, fmt.Errorf("read export %s/%s: %w", ref.Name, ref.Generation, err)
 	}
-	if !oid.MatchString(saved.Head) {
+	if !gitformat.ValidOID(saved.Head) {
 		return receipt{}, fmt.Errorf("export %s/%s does not contain a commit", ref.Name, ref.Generation)
 	}
-	if !oid.MatchString(saved.InitialHEAD) {
+	if !gitformat.ValidOID(saved.InitialHEAD) {
 		return receipt{}, fmt.Errorf("export %s/%s has no recorded input; re-export commits from the original sandbox", ref.Name, ref.Generation)
 	}
 	if err := verifyCommits(stateDir, ref.Name, ref.Generation, saved); err != nil {
