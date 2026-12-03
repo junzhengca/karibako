@@ -21,6 +21,7 @@ on:
       - 'scripts/test-install-linux.sh'
       - 'scripts/test-sandbox-linux.py'
       - 'scripts/test-services.py'
+      - 'scripts/test-registry-cache.py'
       - 'scripts/test-upgrade.py'
   pull_request:
     paths: *linux-paths
@@ -103,6 +104,7 @@ jobs:
           base=$(sg kvm -c '/usr/local/bin/karibako image pull --offline')
           sg kvm -c "python3 scripts/test-sandbox-linux.py /usr/local/bin/karibako '$base'"
           sg kvm -c "python3 scripts/test-services.py /usr/local/bin/karibako '$base'"
+          sg kvm -c "python3 scripts/test-registry-cache.py /usr/local/bin/karibako '$base' '$(command -v go)'"
           sg kvm -c "python3 scripts/test-upgrade.py /usr/local/bin/karibako '$PWD/build/linux-amd64/karibako' '$base'"
 
   fedora-kvm:
