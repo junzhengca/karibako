@@ -162,6 +162,32 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
             assert json.loads(cli("inspect", "one"))["running"]
 
         disks = home / "instances"
+
+        def verify_disk_usage(names, export=None):
+            def allocated(path):
+                return path.lstat().st_blocks * 512
+
+            overlays = {name: disks / name / "disk.qcow2" for name in names}
+            before = {name: allocated(path) for name, path in overlays.items()}
+            report = json.loads(cli("disk-usage"))
+            assert {row["sandbox"] for row in report["overlays"]} == set(names), report
+            for row in report["overlays"]:
+                name, size = row["sandbox"], row["allocated_bytes"]
+                after = allocated(overlays[name])
+                assert Path(row["path"]) == overlays[name]
+                assert min(before[name], after) <= size <= max(before[name], after), report
+
+            base_size = allocated(cached)
+            assert report["bases"] == [{"path": str(cached), "allocated_bytes": base_size, "sandboxes": names}], report
+            export_size = 0
+            if export is None:
+                assert report["exports"] == [], report
+            else:
+                export_size = allocated(export) + sum(allocated(path) for path in export.rglob("*"))
+                assert report["exports"] == [{"sandbox": "one", "path": str(export), "allocated_bytes": export_size}], report
+            overlay_size = sum(row["allocated_bytes"] for row in report["overlays"])
+            assert report["total_allocated_bytes"] == overlay_size + base_size + export_size, report
+
         if sequential:
             verify_fresh("one")
             shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
@@ -182,6 +208,7 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
             assert {r["name"] for r in rows if r["running"]} == {"two"}, rows
             assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
             assert guest("two", "cat", "tracked.txt") == b"baseline" and tracked.read_bytes() == b"baseline\n"
+            verify_disk_usage(["one", "two"])
             cli("destroy", "two")
             print("Passed binary run, shell, two-VM isolation and guarded destroy (sequential)", flush=True)
         else:
@@ -233,6 +260,7 @@ exit 1""", "echo", echo)
 
         export = Path(os.fsdecode(cli("export", "one", "--commits", "--artifacts")))
         assert export == home / "exports/one"
+        verify_disk_usage(["one"] if sequential else ["one", "two"], export)
         artifact, = export.glob("*/artifacts/result.txt")
         assert artifact.read_bytes() == b"recovered\n"
         assert git(home / "staging.git", "rev-parse", "refs/heads/one") == head

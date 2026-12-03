@@ -47,6 +47,7 @@ const usage = `Karibako · local coding sandboxes
   karibako destroy NAME [--discard | --check]
   karibako list [--json] [--repo PATH] [--label KEY=VALUE] [--state running|stopped]
   karibako inspect NAME | logs NAME
+  karibako disk-usage
 
 Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
@@ -426,6 +427,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New(strings.Join(d.Problems, "; "))
 		}
 		return nil
+	case "disk-usage":
+		if len(a) != 0 {
+			return errors.New("usage: disk-usage")
+		}
+		usage, err := s.DiskUsage()
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, usage)
 	case "image":
 		if len(a) < 1 || a[0] != "pull" {
 			return errors.New("usage: image pull [--repo CHECKOUT] [--config FILE] [--offline]")
