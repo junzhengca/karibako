@@ -54,9 +54,17 @@ func TestSHA256BundleAndExportAlongsideLegacyStaging(t *testing.T) {
 	if err != nil || saved.Head != tip || saved.InitialHEAD != base || saved.Refs["refs/heads/work"] != tip {
 		t.Fatalf("invalid pinned object IDs: %+v, %v", saved, err)
 	}
-	for _, generation := range []string{old.Generation, result.Generation} {
-		if err := VerifyExport(state, "box", generation); err != nil {
+	for _, exported := range []ExportResult{old, result} {
+		if err := VerifyExport(state, "box", exported.Generation); err != nil {
 			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "review.zip")
+		if _, err := CreateReviewPacket(state, "box", exported.Generation, path, nil); err != nil {
+			t.Fatalf("create %s review packet: %v", exported.ObjectFormat, err)
+		}
+		packet, err := VerifyReviewPacket(path)
+		if err != nil || packet.Generation != exported.Generation {
+			t.Fatalf("verify %s review packet: %+v, %v", exported.ObjectFormat, packet, err)
 		}
 	}
 	// Give both refs distinct times even on filesystems with coarse clocks.
