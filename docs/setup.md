@@ -41,7 +41,7 @@ $env:KARIBAKO_QEMU_DIR = 'D:\Tools\qemu'
 karibako doctor --json
 ```
 
-For a fresh per-user installation, install 7-Zip, then run the bundled QEMU setup script. It downloads the Windows build dated 2026-08-11, checks its pinned SHA-512, and extracts it to `%LOCALAPPDATA%\Programs\Karibako-QEMU\11.1.0-20260811`. If 7-Zip is in a custom location, pass `-SevenZip 'D:\Tools\7-Zip\7z.exe'`. [QEMU Windows release and checksum](https://qemu.weilnetz.de/w64/) · [7-Zip downloads](https://www.7-zip.org/download.html)
+For a fresh per-user installation, install 7-Zip, then run the bundled QEMU setup script. It downloads the Windows build dated 2026-08-11, checks its pinned SHA-512, and extracts it to `%LOCALAPPDATA%\Programs\Karibako-QEMU\11.1.0-20260811`. If 7-Zip is in a custom location, pass `-SevenZip 'D:\Tools\7-Zip\7z.exe'`. [QEMU Windows release and checksum](https://qemu.weilnetz.de/w64/2026/) · [7-Zip downloads](https://www.7-zip.org/download.html)
 
 ```powershell
 $env:KARIBAKO_QEMU_DIR = .\install-qemu.ps1
