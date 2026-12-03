@@ -9,6 +9,8 @@ on:
       - '!cmd/**/*_windows*'
       - '!internal/**/*_windows*'
       - '!internal/**/*_linux_amd64*'
+      - '!internal/vm/*_linux.go'
+      - '!internal/vm/*_linux_test.go'
       - '!internal/seed/user-data.ps1'
       - '!internal/seed/windows.go'
       - 'go.*'

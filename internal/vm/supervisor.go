@@ -1,4 +1,4 @@
-//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
+//go:build ((linux || darwin) && (amd64 || arm64)) || (windows && amd64)
 
 package vm
 
@@ -37,6 +37,9 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) 
 	}
 	if GuestArch == "arm64" {
 		machine = "virt,highmem=on"
+		if accel == "kvm" {
+			machine += ",gic-version=host"
+		}
 	} else if accel == "hvf" {
 		switch mode {
 		case bootWithoutHPET:

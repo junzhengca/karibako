@@ -1,4 +1,4 @@
-//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
+//go:build ((linux || darwin) && (amd64 || arm64)) || (windows && amd64)
 
 package vm
 
@@ -42,6 +42,13 @@ func uefiFirmwarePaths() (code, vars string, err error) {
 	if runtime.GOOS == "linux" && GuestArch == "amd64" {
 		const code = "/usr/share/OVMF/OVMF_CODE_4M.fd"
 		const vars = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+		if isRegularFile(code) && isRegularFile(vars) {
+			return code, vars, nil
+		}
+	}
+	if runtime.GOOS == "linux" && GuestArch == "arm64" {
+		const code = "/usr/share/AAVMF/AAVMF_CODE.fd"
+		const vars = "/usr/share/AAVMF/AAVMF_VARS.fd"
 		if isRegularFile(code) && isRegularFile(vars) {
 			return code, vars, nil
 		}
