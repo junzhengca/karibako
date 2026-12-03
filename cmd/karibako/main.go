@@ -52,7 +52,7 @@ const usage = `Karibako · local coding sandboxes
   karibako verify-export NAME GENERATION
   karibako export NAME --patch
   karibako review NAME
-  karibako exports NAME
+  karibako exports NAME [--instance-id ID]
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
@@ -502,10 +502,13 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
 	case "exports":
-		if len(a) != 1 {
-			return errors.New("usage: exports NAME")
+		var instanceID string
+		if len(a) == 3 && a[1] == "--instance-id" && a[2] != "" {
+			instanceID = a[2]
+		} else if len(a) != 1 {
+			return errors.New("usage: exports NAME [--instance-id ID]")
 		}
-		rows, err := workspace.ListExports(s.Home, a[0])
+		rows, err := workspace.ListExportsForInstance(s.Home, a[0], instanceID)
 		if err != nil {
 			return err
 		}
@@ -926,7 +929,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if !commits && !artifacts {
 			commits, artifacts = true, true
 		}
-		result, err := workspace.PublishExport(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD)
+		result, err := workspace.PublishExportForInstance(remote(ctx, s, sp), s.Home, sp.Name, sp.ID, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD)
 		if err != nil {
 			return err
 		}

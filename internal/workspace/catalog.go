@@ -11,10 +11,11 @@ import (
 
 // ExportGeneration describes the content recorded in a saved export receipt.
 type ExportGeneration struct {
-	ID        string `json:"id"`
-	Head      string `json:"head,omitempty"`
-	Commits   bool   `json:"commits"`
-	Artifacts bool   `json:"artifacts"`
+	ID         string `json:"id"`
+	InstanceID string `json:"instance_id"`
+	Head       string `json:"head,omitempty"`
+	Commits    bool   `json:"commits"`
+	Artifacts  bool   `json:"artifacts"`
 }
 
 func existingExportParent(stateDir, name string) (string, error) {
@@ -37,6 +38,15 @@ func existingExportParent(stateDir, name string) (string, error) {
 
 // ListExports reads immutable receipts without requiring a live sandbox.
 func ListExports(stateDir, name string) ([]ExportGeneration, error) {
+	return ListExportsForInstance(stateDir, name, "")
+}
+
+// ListExportsForInstance selects receipts with the recorded immutable ID. An
+// empty ID includes all generations, including unattributed legacy receipts.
+func ListExportsForInstance(stateDir, name, instanceID string) ([]ExportGeneration, error) {
+	if instanceID != "" && !exportInstanceID.MatchString(instanceID) {
+		return nil, errors.New("expected a 32-character lowercase instance ID")
+	}
 	rows := []ExportGeneration{}
 	dir, err := existingExportParent(stateDir, name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -61,8 +71,15 @@ func ListExports(stateDir, name string) ([]ExportGeneration, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read export %s: %w", id, err)
 		}
+		if instanceID != "" && instanceID != saved.InstanceID {
+			continue
+		}
+		origin := saved.InstanceID
+		if origin == "" {
+			origin = "unattributed"
+		}
 		rows = append(rows, ExportGeneration{
-			ID: id, Head: saved.Head, Commits: saved.Head != "", Artifacts: saved.Artifacts != "",
+			ID: id, InstanceID: origin, Head: saved.Head, Commits: saved.Head != "", Artifacts: saved.Artifacts != "",
 		})
 	}
 	return rows, nil

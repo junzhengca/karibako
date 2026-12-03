@@ -16,11 +16,13 @@ import (
 )
 
 var instanceName = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,31}$")
+var exportInstanceID = regexp.MustCompile("^[0-9a-f]{32}$")
 
 type receipt struct {
-	Head      string            `json:"head"`
-	Refs      map[string]string `json:"refs"`
-	Artifacts string            `json:"artifacts_sha256"`
+	Head       string            `json:"head"`
+	Refs       map[string]string `json:"refs"`
+	Artifacts  string            `json:"artifacts_sha256"`
+	InstanceID string            `json:"instance_id,omitempty"`
 }
 
 func observe(run Remote) (receipt, error) {
@@ -195,8 +197,13 @@ func readReceipt(dir string) (receipt, error) {
 	if hex.EncodeToString(sum[:]) != filepath.Base(dir) {
 		return r, errors.New("export receipt mismatch")
 	}
-	err = json.Unmarshal(b, &r)
-	return r, err
+	if err := json.Unmarshal(b, &r); err != nil {
+		return r, err
+	}
+	if r.InstanceID != "" && !exportInstanceID.MatchString(r.InstanceID) {
+		return r, errors.New("invalid export receipt instance ID")
+	}
+	return r, nil
 }
 func verifyArtifacts(dir, want string) error {
 	t, err := snapshotTree(filepath.Join(dir, "artifacts"), io.Discard)
@@ -244,6 +251,14 @@ type ExportResult struct {
 
 // PublishExport returns the immutable receipt and ref published by this call.
 func PublishExport(run Remote, stateDir, name string, commits, artifacts bool, guestOS, initialHEAD string) (ExportResult, error) {
+	return PublishExportForInstance(run, stateDir, name, "", commits, artifacts, guestOS, initialHEAD)
+}
+
+// PublishExportForInstance binds the originating sandbox ID to the saved receipt.
+func PublishExportForInstance(run Remote, stateDir, name, instanceID string, commits, artifacts bool, guestOS, initialHEAD string) (ExportResult, error) {
+	if instanceID != "" && !exportInstanceID.MatchString(instanceID) {
+		return ExportResult{}, errors.New("invalid export instance ID")
+	}
 	if !commits && !artifacts {
 		return ExportResult{}, errors.New("select commits or artifacts to export")
 	}
@@ -281,6 +296,7 @@ func PublishExport(run Remote, stateDir, name string, commits, artifacts bool, g
 		}
 		r.Artifacts = t.digest()
 	}
+	r.InstanceID = instanceID
 	id, data, err := r.format()
 	if err != nil {
 		return ExportResult{}, err
