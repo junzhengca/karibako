@@ -44,7 +44,7 @@ def check_forward(binary, env, fixture, check_active):
                 proc.wait(timeout=5)
 
 
-def check_intel_hvf_timer_recovery(binary, env, fixture, instance):
+def check_intel_hvf_boot_recovery(binary, env, fixture, instance):
     tools_dir = fixture / "hvf recovery tools"
     tools_dir.mkdir()
     configured = env.get("KARIBAKO_QEMU_DIR")
@@ -78,7 +78,7 @@ count = len(attempts.read_text().splitlines()) if attempts.exists() else 0
 with attempts.open("a") as stream:
     print(json.dumps([machine, accel, cpu, icount, str(disk), stat.st_dev, stat.st_ino, spec["id"]]), file=stream)
 if count < 2 and accel == "hvf":
-    Path("console.log").write_text(os.environ["KARIBAKO_TEST_HVF_PANIC"])
+    Path("console.log").write_text(os.environ["KARIBAKO_TEST_HVF_CONSOLE"])
     time.sleep(90)
 else:
     assert (machine, accel, cpu, icount) == ("q35", "tcg,thread=single", "max", "shift=3"), argv
@@ -93,14 +93,14 @@ else:
     boot_env = {**env, "KARIBAKO_QEMU_DIR": str(tools_dir)}
     panic = "[    0.016000] Kernel panic - not syncing: "
     other = subprocess.run([binary, "start", "one"], cwd=fixture, capture_output=True, timeout=35,
-                           env={**boot_env, "KARIBAKO_TEST_HVF_PANIC": panic + "VFS: Unable to mount root fs\n"})
+                           env={**boot_env, "KARIBAKO_TEST_HVF_CONSOLE": panic + "VFS: Unable to mount root fs\n"})
     assert other.returncode == 125 and b"Unable to mount root fs" in other.stderr, other
     assert [json.loads(line) for line in attempts.read_text().splitlines()] == [["q35", "hvf", "host", None, *expected]]
     subprocess.run([binary, "stop", "one", "--force"], cwd=fixture, env=boot_env, check=True, timeout=35)
     attempts.unlink()
 
     recovered = subprocess.run([binary, "start", "one"], cwd=fixture, capture_output=True, timeout=330,
-                               env={**boot_env, "KARIBAKO_TEST_HVF_PANIC": panic + "IO-APIC + timer doesn't work!\n"})
+                               env={**boot_env, "KARIBAKO_TEST_HVF_CONSOLE": panic + "IO-APIC + timer doesn't work!\n"})
     assert recovered.returncode == 0, recovered.stderr
     launches = [json.loads(line) for line in attempts.read_text().splitlines()]
     assert launches == [
@@ -118,6 +118,20 @@ else:
     assert len(ticks) == 2 and all(len(row) == spec["cpus"] for row in ticks), interrupts
     assert sum(ticks[1]) > sum(ticks[0]), ticks
     print("Intel HVF timer recovery booted the same sandbox under instruction-timed TCG with working APIC timer interrupts", flush=True)
+
+    subprocess.run([binary, "stop", "one"], cwd=fixture, env=env, check=True, timeout=130)
+    attempts.unlink()
+    stall = "[    5.040414] Mounting root...\n[    5.323136] virtio_blk virtio1: [vda] 4194304 512-byte logical blocks\n"
+    recovered = subprocess.run([binary, "start", "one"], cwd=fixture, capture_output=True, timeout=370,
+                               env={**boot_env, "KARIBAKO_TEST_HVF_CONSOLE": stall})
+    assert recovered.returncode == 0, recovered.stderr
+    launches = [json.loads(line) for line in attempts.read_text().splitlines()]
+    assert launches == [
+        ["q35", "hvf", "host", None, *expected],
+        ["q35", "tcg,thread=single", "max", "shift=3", *expected],
+    ], launches
+    assert b"Alpine initramfs stalled while mounting the root disk" in (instance / "supervisor.log").read_bytes()
+    print("Intel HVF root mount recovery booted the same sandbox under instruction-timed TCG", flush=True)
 
 
 def smoke(binary, image, cpus=None, sequential=False, distro="alpine"):
@@ -352,7 +366,7 @@ bystander-check = {bystander_argv}
 
         assert json.loads(cli("task", "one", "--result", run_id)) == task_result
         if sys.platform == "darwin" and os.uname().machine == "x86_64" and distro == "alpine":
-            check_intel_hvf_timer_recovery(binary, env, fixture, disks / "one")
+            check_intel_hvf_boot_recovery(binary, env, fixture, disks / "one")
         else:
             cli("start", "one")
         assert json.loads(cli("inspect", "one"))["running"]

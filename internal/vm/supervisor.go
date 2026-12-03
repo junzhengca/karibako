@@ -202,7 +202,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 	mode := bootMode(os.Getenv(bootModeEnv))
 	instructionTimed := Accelerator == "hvf" && GuestArch == "amd64" && mode == bootSoftware
 	if instructionTimed {
-		fmt.Fprintln(os.Stderr, "Intel HVF timer recovery: using QEMU software acceleration (TCG) with instruction-timed interrupts")
+		fmt.Fprintln(os.Stderr, "Intel HVF boot recovery: using QEMU software acceleration (TCG) with instruction-timed interrupts")
 	}
 	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode, windowsBase, mode)...)
 	cmd.Dir = dir
