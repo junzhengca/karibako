@@ -27,7 +27,9 @@ with tempfile.TemporaryDirectory(prefix="kb-windows-alias-") as temporary:
         "[images.dotnet-lts]\nimage = 'windows-lts.qcow2'\nsha256 = '" + digest + "'\n")
 
     def run(*args, check=True):
-        return subprocess.run([cli, *args], cwd=checkout, env=env, check=check, capture_output=True, text=True, timeout=30)
+        result = subprocess.run([cli, *args], cwd=checkout, env=env, capture_output=True, text=True, timeout=30)
+        assert not check or result.returncode == 0, (args, result.returncode, result.stdout, result.stderr)
+        return result
 
     doctor = run("doctor", "--json").stdout
     print(doctor)
@@ -36,13 +38,13 @@ with tempfile.TemporaryDirectory(prefix="kb-windows-alias-") as temporary:
     plans = [line for line in run("--help").stdout.splitlines() if line.startswith("  karibako plan ")]
     assert len(plans) == 1 and "--policy FILE" in plans[0] and "--image-alias NAME" in plans[0], plans
     policy = root / "team-policy.toml"
-    policy.write_text("max_vcpus = 1\nmax_memory_mib = 1024\n")
+    policy.write_text("max_vcpus = 2\nmax_memory_mib = 4096\n")
     for args in (("--guest", "windows", "--image-alias", "dotnet-lts"), ("--repo", checkout)):
-        plan = json.loads(run("plan", "--policy", policy, "--cpus", "1", "--memory", "768", *args).stdout)
+        plan = json.loads(run("plan", "--policy", policy, "--cpus", "2", "--memory", "2048", *args).stdout)
         assert plan["base_image"] == base.name and plan["base_image_alias"] == "dotnet-lts"
         assert plan["base_sha256"] == digest, (plan, digest)
-    denied = run("plan", "--repo", checkout, "--policy", policy, "--cpus", "2", "--memory", "768", check=False)
-    assert denied.returncode and not denied.stdout and "choose at most 1" in denied.stderr, denied.stderr
+    denied = run("plan", "--repo", checkout, "--policy", policy, "--cpus", "3", "--memory", "2048", check=False)
+    assert denied.returncode and not denied.stdout and "choose at most 2" in denied.stderr, denied.stderr
     original = root / "original.qcow2"
     shutil.copyfile(base, original)
     base.unlink()
