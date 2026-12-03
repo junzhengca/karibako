@@ -99,7 +99,7 @@ else:
     subprocess.run([binary, "stop", "one", "--force"], cwd=fixture, env=boot_env, check=True, timeout=35)
     attempts.unlink()
 
-    recovered = subprocess.run([binary, "start", "one"], cwd=fixture, capture_output=True, timeout=180,
+    recovered = subprocess.run([binary, "start", "one"], cwd=fixture, capture_output=True, timeout=330,
                                env={**boot_env, "KARIBAKO_TEST_HVF_PANIC": panic + "IO-APIC + timer doesn't work!\n"})
     assert recovered.returncode == 0, recovered.stderr
     launches = [json.loads(line) for line in attempts.read_text().splitlines()]

@@ -76,6 +76,25 @@ func TestIntelHVFTimerRecoveryOnlyChangesTimingAndAcceleration(t *testing.T) {
 	}
 }
 
+func TestBootTimeoutForSoftwareRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec Spec
+		mode bootMode
+		want time.Duration
+	}{
+		{"native", Spec{}, bootDefault, 150 * time.Second},
+		{"native HPET retry", Spec{}, bootWithoutHPET, 150 * time.Second},
+		{"instruction-timed recovery", Spec{}, bootSoftware, 5 * time.Minute},
+		{"Windows", Spec{GuestOS: project.GuestWindows}, bootDefault, 5 * time.Minute},
+		{"systemd", Spec{GuestInit: "systemd"}, bootDefault, 5 * time.Minute},
+	} {
+		if got := bootTimeout(tc.spec, tc.mode); got != tc.want {
+			t.Errorf("%s boot timeout = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
 	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "/fw/code.fd", "", bootDefault)
 	for _, want := range []string{Accelerator, "none", "-nodefaults", "-no-user-config", "virtserialport,chardev=control,name=org.karibako.control"} {

@@ -268,7 +268,19 @@ func (s Store) StartWithProgress(ctx context.Context, sp Spec, report func(strin
 	return s.startWithProgress(ctx, sp, report, "")
 }
 
+func bootTimeout(sp Spec, mode bootMode) time.Duration {
+	if mode == bootSoftware || sp.IsWindowsGuest() || sp.GuestInit != "" {
+		return 5 * time.Minute
+	}
+	return 150 * time.Second
+}
+
 func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(string), memoryTicket string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	bootCtx, cancelBoot := context.WithTimeout(ctx, bootTimeout(sp, bootDefault))
+	defer cancelBoot()
 	stages := []string{"VM launch", "bridge readiness", "SSH"}
 	completed := 0
 	progress := func(count int) {
@@ -281,15 +293,23 @@ func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(strin
 	}
 	modes := [...]bootMode{bootDefault, bootWithoutHPET, bootSoftware}
 	for attempt := 0; ; attempt++ {
-		err := s.startOnce(ctx, sp, progress, report != nil, modes[attempt], memoryTicket)
+		mode := modes[attempt]
+		if mode == bootSoftware {
+			cancelBoot()
+			// TCG can take longer to set up a fresh guest. Keep the caller's deadline.
+			var cancelSoftware context.CancelFunc
+			bootCtx, cancelSoftware = context.WithTimeout(ctx, bootTimeout(sp, mode))
+			defer cancelSoftware()
+		}
+		err := s.startOnce(bootCtx, sp, progress, report != nil, mode, memoryTicket)
 		if !errors.Is(err, errIntelHVFTimerPanic) {
 			return err
 		}
 		// This panic occurs before Linux mounts the guest disk.
-		if stopErr := s.Stop(ctx, sp, true); stopErr != nil {
+		if stopErr := s.Stop(bootCtx, sp, true); stopErr != nil {
 			return errors.Join(err, stopErr)
 		}
-		if attempt+1 == len(modes) || ctx.Err() != nil {
+		if attempt+1 == len(modes) || bootCtx.Err() != nil {
 			return err
 		}
 	}
