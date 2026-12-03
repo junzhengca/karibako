@@ -330,6 +330,10 @@ Values are applied to that task's guest process and its children. They do not ex
 
 Add `timeout = "30s"` to the task table alongside `argv`. Karibako measures elapsed time in the guest. If the deadline expires, it terminates the task and its process group, reports the timeout on stderr, and returns exit code 124. A program that exits with code 124 on its own keeps its ordinary result without a timeout report.
 
+Use `karibako task NAME --receipt FILE TASK` to record a foreground task's elapsed time and the sandbox resources. The timing includes task prerequisites and excludes sandbox boot and any loopback wait.
+
+Run `karibako compare-timings --before old-1.json --before old-2.json --after new-1.json` to compare sets of successful named-task runs. The report shows sample counts, median elapsed time, and the difference when the recorded host and guest settings and task profiles match. A mismatch identifies the receipt and suppresses the timing comparison.
+
 Use `needs` to run named prerequisites first:
 
 ```toml
