@@ -2,6 +2,7 @@ package vm
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +32,7 @@ type activeForward struct {
 	ManagedForward
 	cancel   context.CancelFunc
 	listener *net.TCPListener
+	done     chan struct{}
 }
 
 type managedForwards struct {
@@ -77,8 +80,10 @@ func (m *managedForwards) open(ctx context.Context, label string, hostPort, gues
 		ID: newID(), Name: label, Host: listener.Addr().String(), HostPort: listener.Addr().(*net.TCPAddr).Port,
 		Guest: net.JoinHostPort("127.0.0.1", strconv.Itoa(guestPort)), GuestPort: guestPort,
 	}
-	m.active[result.ID] = &activeForward{ManagedForward: result, cancel: cancel, listener: listener}
+	entry := &activeForward{ManagedForward: result, cancel: cancel, listener: listener, done: make(chan struct{})}
+	m.active[result.ID] = entry
 	m.relays.Go(func() {
+		defer close(entry.done)
 		defer cancel()
 		_ = serveForward(relay, listener, client, guestPort)
 		m.mu.Lock()
@@ -93,8 +98,7 @@ func (m *managedForwards) stopAll() {
 	defer m.mu.Unlock()
 	m.closed = true
 	for _, entry := range m.active {
-		entry.cancel()
-		_ = entry.listener.Close()
+		entry.stop()
 	}
 }
 
@@ -103,8 +107,57 @@ func (m *managedForwards) close() {
 	m.relays.Wait()
 }
 
+func (f *activeForward) stop() {
+	f.cancel()
+	_ = f.listener.Close()
+}
+
+func (m *managedForwards) list() []ManagedForward {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rows := make([]ManagedForward, 0, len(m.active))
+	for _, entry := range m.active {
+		rows = append(rows, entry.ManagedForward)
+	}
+	slices.SortFunc(rows, func(a, b ManagedForward) int { return strings.Compare(a.Name, b.Name) })
+	return rows
+}
+
+func (m *managedForwards) remove(ctx context.Context, id string) error {
+	if _, err := hex.DecodeString(id); err != nil || len(id) != 32 {
+		return errors.New("managed forward handle must contain 32 hexadecimal characters")
+	}
+	m.mu.Lock()
+	entry := m.active[strings.ToLower(id)]
+	if entry == nil {
+		m.mu.Unlock()
+		return fmt.Errorf("no active managed forward with handle %s", id)
+	}
+	entry.stop()
+	m.mu.Unlock()
+	select {
+	case <-entry.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (m *managedForwards) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	switch r.Method {
+	case http.MethodGet:
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(m.list())
+		return
+	case http.MethodDelete:
+		if err := m.remove(r.Context(), r.URL.Query().Get("id")); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case http.MethodPost:
+	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
@@ -134,6 +187,16 @@ func (s Store) OpenManagedForward(sp Spec, label string, hostPort, guestPort int
 	return result, err
 }
 
+func (s Store) ListManagedForwards(sp Spec) ([]ManagedForward, error) {
+	var result []ManagedForward
+	err := s.managedForwardRequest(sp, http.MethodGet, make(url.Values), &result)
+	return result, err
+}
+
+func (s Store) StopManagedForward(sp Spec, id string) error {
+	return s.managedForwardRequest(sp, http.MethodDelete, url.Values{"id": {id}}, nil)
+}
+
 func (s Store) managedForwardRequest(sp Spec, method string, params url.Values, out any) error {
 	info, err := s.runtime(sp)
 	if err != nil {
@@ -145,12 +208,15 @@ func (s Store) managedForwardRequest(sp Spec, method string, params url.Values, 
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
 		return errors.New("running supervisor does not support managed forwards")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("managed forward: %s (%s)", strings.TrimSpace(string(msg)), resp.Status)
+	}
+	if out == nil {
+		return nil
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out)
 }
