@@ -6,26 +6,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-)
+	"strings"
 
-func reviewStage(state string) (string, error) {
-	dir := filepath.Join(state, "staging.git")
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return "", err
-	}
-	if info.Mode().Type() != os.ModeDir {
-		return "", errors.New("unsafe staging repository")
-	}
-	bare, err := hostQuery(dir, "rev-parse", "--is-bare-repository")
-	if err != nil {
-		return "", err
-	}
-	if bare != "true" {
-		return "", errors.New("staging repository must be bare")
-	}
-	return dir, nil
-}
+	"github.com/junzhengca/karibako/internal/gitformat"
+)
 
 // CreateReviewWorktree checks out an exported commit outside the user's repository.
 func CreateReviewWorktree(state, name, generation, dest string) error {
@@ -36,10 +20,7 @@ func CreateReviewWorktree(state, name, generation, dest string) error {
 	if saved.Head == "" {
 		return errors.New("export generation contains no commit")
 	}
-	stage, err := reviewStage(state)
-	if err != nil {
-		return err
-	}
+	stage := stagingPath(state, gitformat.FromOID(saved.Head))
 	dest, err = filepath.Abs(dest)
 	if err != nil {
 		return err
@@ -63,15 +44,33 @@ func CreateReviewWorktree(state, name, generation, dest string) error {
 	return hostGit(stage, []string{"worktree", "add", "--detach", "--", dest, saved.Head}, nil, io.Discard)
 }
 
-// RemoveReviewWorktree removes only a clean worktree registered to staging.git.
+// RemoveReviewWorktree removes only a clean worktree registered to a staging repository.
 func RemoveReviewWorktree(state, dest string) error {
-	stage, err := reviewStage(state)
+	dest, err := filepath.Abs(dest)
 	if err != nil {
 		return err
 	}
-	dest, err = filepath.Abs(dest)
-	if err != nil {
-		return err
+	for _, format := range []gitformat.Format{gitformat.SHA1, gitformat.SHA256} {
+		stage := stagingPath(state, format)
+		if err := checkStagingFormat(stage, format); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return err
+		}
+		list, err := hostQuery(stage, "worktree", "list", "--porcelain", "-z")
+		if err != nil {
+			return err
+		}
+		for entry := range strings.SplitSeq(list, "\x00") {
+			path, ok := strings.CutPrefix(entry, "worktree ")
+			if !ok {
+				continue
+			}
+			if rel, err := filepath.Rel(dest, filepath.FromSlash(path)); err == nil && rel == "." {
+				return hostGit(stage, []string{"worktree", "remove", "--", dest}, nil, io.Discard)
+			}
+		}
 	}
-	return hostGit(stage, []string{"worktree", "remove", "--", dest}, nil, io.Discard)
+	return fmt.Errorf("no Karibako review worktree at %s", dest)
 }

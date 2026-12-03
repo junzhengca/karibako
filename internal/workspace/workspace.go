@@ -9,8 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 // Remote executes argv as the agent inside the guest, preserving binary streams.
@@ -40,8 +41,6 @@ func guestBridgePath(guestOS string) string {
 	}
 	return "/usr/local/bin/karibako-guestbridge"
 }
-
-var oid = regexp.MustCompile("^[0-9a-f]{40}$")
 
 type quota struct {
 	w    io.Writer
@@ -108,7 +107,7 @@ func hostQuery(dir string, args ...string) (string, error) {
 const prepare = `set -eu
 cd /workspace
 test -z "$(ls -A .)" || { echo 'workspace already contains files' >&2; exit 1; }
-git init -q -b work --template= .
+git init -q -b work --template= --object-format="${2:-sha1}" .
 git config user.name 'Karibako Agent'
 git config user.email 'agent@karibako.local'
 `
@@ -119,8 +118,8 @@ func head(run Remote) (string, error) {
 
 func headFor(run Remote, guestOS string) (string, error) {
 	h, err := query(run, "git", "--no-replace-objects", "-C", workspaceDir(guestOS), "rev-parse", "--verify", "HEAD^{commit}")
-	if err == nil && !oid.MatchString(h) {
-		err = errors.New("expected a SHA-1 commit from the guest")
+	if err == nil && !gitformat.ValidOID(h) {
+		err = errors.New("expected a full Git commit ID from the guest")
 	}
 	return h, err
 }
@@ -222,7 +221,7 @@ func importFor(run Remote, repo, ref, guestOS string, mode importMode, approved 
 		args = []string{windowsBridge, "import-git", h}
 	default:
 		args = []string{"sh", "-c", prepare + `git index-pack --stdin --strict >/dev/null
-git -c core.hooksPath=/dev/null reset -q --hard "$1"`, "import", h}
+git -c core.hooksPath=/dev/null reset -q --hard "$1"`, "import", h, string(gitformat.FromOID(h))}
 	}
 	if err := execute(run, args, pack, io.Discard); err != nil {
 		return "", err
@@ -248,8 +247,8 @@ func resolveImportCommit(repo, ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !oid.MatchString(h) {
-		return "", errors.New("only SHA-1 Git repositories are supported")
+	if !gitformat.ValidOID(h) {
+		return "", errors.New("expected a full Git commit ID from the host")
 	}
 	return h, nil
 }
@@ -265,6 +264,17 @@ func validateImportRoot(repo string) error {
 	return nil
 }
 
+func hostObjectFormat(repo string) (gitformat.Format, error) {
+	format, err := hostQuery(repo, "rev-parse", "--show-object-format")
+	if err != nil {
+		return "", err
+	}
+	if gitformat.Format(format).Size() == 0 {
+		return "", fmt.Errorf("unsupported Git object format %q", format)
+	}
+	return gitformat.Format(format), nil
+}
+
 // Use a fresh repository to keep source config, hooks and filters out of packing.
 func prepareImportObjects(repo, dir string) error {
 	objects, err := hostQuery(repo, "rev-parse", "--path-format=absolute", "--git-path", "objects")
@@ -274,7 +284,11 @@ func prepareImportObjects(repo, dir string) error {
 	if strings.ContainsAny(objects, "\n\r") || !filepath.IsAbs(objects) {
 		return errors.New("invalid Git object directory")
 	}
-	if err := hostGit(dir, []string{"init", "-q", "--bare", "--template="}, nil, io.Discard); err != nil {
+	format, err := hostObjectFormat(repo)
+	if err != nil {
+		return err
+	}
+	if err := hostGit(dir, []string{"init", "-q", "--bare", "--template=", "--object-format=" + string(format)}, nil, io.Discard); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "objects", "info", "alternates"), []byte(filepath.ToSlash(objects)+"\n"), 0600)

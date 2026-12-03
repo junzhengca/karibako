@@ -3,6 +3,8 @@ package workspace
 import (
 	"fmt"
 	"io"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 // ResolveImportCommit pins a Git ref using the same rules as committed imports.
@@ -13,7 +15,7 @@ func ResolveImportCommit(repo, ref string) (string, error) {
 // CheckRecordedCommit verifies that a retained revision and its objects are
 // present in the original local checkout before a new VM is allocated.
 func CheckRecordedCommit(repo, commit string) error {
-	if !oid.MatchString(commit) {
+	if !gitformat.ValidOID(commit) {
 		return fmt.Errorf("invalid recorded Git commit %q", commit)
 	}
 	prefix, err := hostQuery(repo, "rev-parse", "--show-prefix")
