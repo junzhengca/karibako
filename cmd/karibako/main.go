@@ -48,6 +48,7 @@ const usage = `Karibako · local coding sandboxes
   karibako export NAME [--commits] [--artifacts]
   karibako verify-export NAME GENERATION
   karibako export NAME --patch
+  karibako export-files NAME GENERATION
   karibako review NAME
   karibako exports NAME
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
@@ -461,6 +462,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		// Older exports have no saved baseline. Use the original instance if present.
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
+	case "export-files":
+		if len(a) != 2 {
+			return errors.New("usage: export-files NAME GENERATION")
+		}
+		files, err := workspace.ExportArtifacts(s.Home, a[0], a[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, files)
 	case "exports":
 		if len(a) != 1 {
 			return errors.New("usage: exports NAME")

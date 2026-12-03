@@ -3,6 +3,7 @@ package workspace
 import (
 	"archive/tar"
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -452,5 +453,29 @@ func TestExportPatchReproducesTrackedWorktree(t *testing.T) {
 	}
 	if dirty, err := Dirty(run, state, "box", head); err != nil || !dirty {
 		t.Fatalf("guard = %t, %v", dirty, err)
+	}
+}
+
+func TestExportArtifactInventoryMatchesNestedBinary(t *testing.T) {
+	run, _, artifacts := guest(t)
+	state := t.TempDir()
+	if err := os.Mkdir(filepath.Join(artifacts, "nested"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte{0, 1, 255, 0}
+	write(t, filepath.Join(artifacts, "nested"), "data", string(payload))
+	if err := ExportSelected(run, state, "box", false, true); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := ListExports(state, "box")
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("generations: %+v, %v", rows, err)
+	}
+	files, err := ExportArtifacts(state, "box", rows[0].ID)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("artifact list: %+v, %v", files, err)
+	}
+	if f := files[0]; f.Path != "nested/data" || f.SizeBytes != int64(len(payload)) || f.SHA256 != fmt.Sprintf("%x", sha256.Sum256(payload)) {
+		t.Fatalf("unexpected binary metadata: %+v", f)
 	}
 }

@@ -199,14 +199,19 @@ func readReceipt(dir string) (receipt, error) {
 	return r, err
 }
 func verifyArtifacts(dir, want string) error {
+	_, err := verifiedArtifactTree(dir, want)
+	return err
+}
+
+func verifiedArtifactTree(dir, want string) (tree, error) {
 	t, err := snapshotTree(filepath.Join(dir, "artifacts"), io.Discard)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if t.digest() != want {
-		return errors.New("saved artifacts differ from receipt")
+		return nil, errors.New("saved artifacts differ from receipt")
 	}
-	return nil
+	return t, nil
 }
 
 func verifyGeneration(dir string, r receipt) error {
