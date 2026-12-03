@@ -142,7 +142,7 @@ jobs:
 
   systemd-guests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -154,14 +154,18 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.4'
-      - name: Build CLI and install QEMU
+      - name: Install headless QEMU host tools
+        timeout-minutes: 10
         run: |
           test -c /dev/kvm
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils openssh-client
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils openssh-client
           sudo usermod -aG kvm "$USER"
-          sh scripts/build-linux.sh
+      - name: Build CLI
+        timeout-minutes: 3
+        run: sh scripts/build-linux.sh
       - name: Test offline lifecycle, packs, and grants
+        timeout-minutes: 20
         env:
           DISTRO: ${{ matrix.distro }}
         run: |
