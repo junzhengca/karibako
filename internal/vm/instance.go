@@ -35,6 +35,10 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if config.Guest.OS == project.GuestWindows && hostOS != "windows" {
 		return sp, errors.New("Windows guest VMs are only supported on Windows hosts")
 	}
+	tasks, err := savedTaskCommands(config)
+	if err != nil {
+		return sp, err
+	}
 	cpus, mem, diskGiB := config.CPUs, config.MemoryMiB, config.DiskGiB
 	dir, err := s.Dir(name)
 	if err != nil {
@@ -133,7 +137,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)
 	}
-	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem, DiskGiB: diskGiB, Repo: repo, ConfigPath: configPath, Tasks: savedTaskCommands(config), Services: config.Services}
+	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem, DiskGiB: diskGiB, Repo: repo, ConfigPath: configPath, Tasks: tasks, Services: config.Services}
 	if config.Guest.OS == project.GuestWindows {
 		sp.GuestOS = project.GuestWindows
 		sp.Firmware = config.Guest.Firmware

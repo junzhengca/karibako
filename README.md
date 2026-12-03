@@ -287,6 +287,17 @@ cwd = "packages/api"
 
 The directory must be relative to the guest workspace and remain inside it after resolving links. Karibako saves named tasks when creating the sandbox.
 
+Use a task's `env` table for literal, nonsecret settings:
+
+```toml
+[tasks.api_tests.env]
+BUILD_MODE = "local preview"
+LOCALE_LABEL = "雪 and spaces"
+```
+
+Values are applied to that task's guest process and its children. They do not expand shell expressions or host variables, and other tasks keep their own guest environment. Keep secrets out of this table because plans and saved tasks include its literal values.
+
+
 ## Architecture
 
 Your coding agent, IDE, or automation harness stays on the **host**—where your LLM credentials and main checkout live—and uses `karibako` to execute commands, builds, dev servers, and tests inside a dedicated Alpine Linux VM. Each VM runs with its own kernel, private copy-on-write disk, and loopback-only network (`-nic none`). All host-guest control, SSH execution, port forwarding, file transfers, and granted HTTP service traffic flows over a single `virtio-serial` channel (`org.karibako.control`) multiplexed with `yamux`.
