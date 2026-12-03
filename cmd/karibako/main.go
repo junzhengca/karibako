@@ -51,6 +51,7 @@ const usage = `Karibako · local coding sandboxes
   karibako shell NAME
   karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
+  karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
   karibako export NAME --patch
   karibako export-files NAME GENERATION
   karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
@@ -525,6 +526,16 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		return jsonOut(out, files)
+	case "fetch-artifact":
+		overwrite := len(a) == 5 && a[4] == "--overwrite"
+		if len(a) != 4 && !overwrite {
+			return errors.New("usage: fetch-artifact NAME GENERATION PATH DEST [--overwrite]")
+		}
+		if err := workspace.FetchArtifact(s.Home, a[0], a[1], a[2], a[3], overwrite); err != nil {
+			return fmt.Errorf("fetch artifact %q: %w", a[2], err)
+		}
+		fmt.Fprintln(out, a[3])
+		return nil
 	case "exports":
 		if len(a) != 1 {
 			return errors.New("usage: exports NAME")
