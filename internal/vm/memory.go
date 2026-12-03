@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -12,22 +13,36 @@ import (
 	"github.com/junzhengca/karibako/internal/project"
 )
 
+func (s Store) memoryGate(ctx context.Context) (*os.File, error) {
+	path := filepath.Join(s.Home, "locks", ".memory-admission.lock")
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	poll := time.NewTicker(25 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		gate, err := acquire(path)
+		if !lockBusy(err) {
+			return gate, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-poll.C:
+		}
+	}
+}
+
 // admit serializes the budget check with taking the existing running lock.
 // The OS releases a reservation on supervisor exit, including after a crash.
 func (s Store) admit(sp Spec) (*os.File, error) {
-	gatePath := filepath.Join(s.Home, "locks", ".memory-admission.lock")
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		gate, err := acquire(gatePath)
-		if err == nil {
-			defer gate.Close()
-			break
-		}
-		if !lockBusy(err) || time.Now().After(deadline) {
-			return nil, fmt.Errorf("lock host memory admission: %w", err)
-		}
-		time.Sleep(25 * time.Millisecond)
+	gate, err := s.memoryGate(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("lock host memory admission: %w", err)
 	}
+	defer gate.Close()
 	budget, err := project.MemoryBudget(s.Home)
 	if err != nil {
 		return nil, err
@@ -51,7 +66,10 @@ func (s Store) checkAvailableMemory(sp Spec, budget int64) error {
 	if err != nil {
 		return err
 	}
-	var reserved int64
+	reserved, err := s.reservedImageMemory()
+	if err != nil {
+		return err
+	}
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.IsDir() || !ValidName(name) || name == sp.Name {

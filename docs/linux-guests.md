@@ -15,6 +15,8 @@ karibako create dev --repo . --offline
 
 `plan` reports the resolved image filename, source, pinned checksum, firmware, and init system without downloading anything. `image pull` caches the verified image on the host and, for Debian, the verified Git packages for its architecture. Ubuntu ships with Git. Alpine continues to use the signed APKs shipped with Karibako. A new systemd guest can take a few minutes to provision while the stock image's network-online check times out.
 
+On Linux x86-64 with KVM, `karibako image prepare --repo .` can build a local base for the Ubuntu or Debian preset with the network-online wait disabled. Cache the Alpine preset and the target preset with `image pull` first. Preparation uses these cached images offline, reserves 512 MiB for a temporary helper VM, and writes a separate image to disk. A repeat invocation reuses the verified result. `create` and `run` use it when available and can still boot from the stock image when it is absent. Keep prepared images as long as any sandbox uses them.
+
 ## Custom images
 
 Use a trusted, standalone qcow2 cloud image for the host CPU architecture. It must boot from a virtio disk and support cloud-init's NoCloud datasource from a CD-ROM, virtio-serial, OpenSSH, Git, a POSIX shell, and tar. Use a pristine image with cloud-init ready to run first-boot user data. Karibako reserves the `agent` account and its home for sandbox work. It uses either `useradd` or, on OpenRC images, BusyBox `adduser` to create it. Prepare the image with no existing `agent` account and no automatic network or package updates.
