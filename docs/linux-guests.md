@@ -35,4 +35,6 @@ Use `init = "openrc"` for OpenRC images. A custom image can also have a `guest.b
 
 For another init system, use `init = "custom"` and provide a `service_setup` shell script. Karibako runs it as guest root after writing the hardened `/etc/ssh/sshd_config` and installing `/usr/local/bin/karibako-guestbridge`. Set up your init system to start both programs on this boot and on restarts. Start only the SSH daemon using the generated configuration. Ensure the kernel loads `virtio_console` for the bridge.
 
+Rerun `karibako image pull` after an interrupted download. For servers that provide a strong ETag and byte-range support, Karibako resumes when the source and validator still match. It otherwise downloads from the beginning. Partial files cannot be used offline and only a complete image matching the pinned checksum enters the cache.
+
 Each VM boots with zero NICs, its own Ed25519 keys, and SSH bound to loopback. Karibako uses the virtio-serial bridge for commands, forwarding, file transfers, and explicitly granted host services. Keep cached base images while any sandbox uses them. Config changes apply to newly created VMs.
