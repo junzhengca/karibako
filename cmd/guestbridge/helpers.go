@@ -30,7 +30,7 @@ var helperOID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 func isHelperCommand(name string) bool {
 	switch name {
-	case "exec", "exec-in", "exec-task", "exec-task-guard", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs":
+	case "exec", "exec-in", "exec-task", "exec-task-guard", task.ChainGuard, "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs":
 		return true
 	case "install-lfs", "lfs-clean", "lfs-smudge":
 		return true
@@ -54,6 +54,8 @@ func runHelper(args []string, paths guestPaths, stdin io.Reader, stdout, stderr 
 		return helperExecTask(args[1:], paths.workspace, stdin, stdout, stderr)
 	case "exec-task-guard":
 		return helperTaskGuard(args[1:], stdin, stdout, stderr)
+	case task.ChainGuard:
+		return 1, errors.New("task dependencies require a Karibako host CLI that supports task chains")
 	case "init-empty":
 		if len(args) != 1 {
 			return 1, errors.New("usage: guestbridge init-empty")

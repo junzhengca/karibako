@@ -300,6 +300,24 @@ Values are applied to that task's guest process and its children. They do not ex
 
 Add `timeout = "30s"` to the task table alongside `argv`. Karibako measures elapsed time in the guest. If the deadline expires, it terminates the task and its process group, reports the timeout on stderr, and returns exit code 124. A program that exits with code 124 on its own keeps its ordinary result without a timeout report.
 
+Use `needs` to run named prerequisites first:
+
+```toml
+[tasks.prepare]
+argv = ["make", "dependencies"]
+
+[tasks.build]
+argv = ["make", "build"]
+needs = ["prepare"]
+
+[tasks.test]
+argv = ["make", "test"]
+needs = ["build", "prepare"]
+```
+
+`karibako task NAME test` runs `prepare`, then `build`, then `test`. Each task runs once per invocation. Karibako reports a cycle before starting any commands and stops the chain if a prerequisite fails. Extra arguments and stdin go to the requested task.
+
+
 
 
 ## Architecture

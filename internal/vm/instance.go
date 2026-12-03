@@ -137,7 +137,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)
 	}
-	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem, DiskGiB: diskGiB, Repo: repo, ConfigPath: configPath, Tasks: tasks, Services: config.Services}
+	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem, DiskGiB: diskGiB, Repo: repo, ConfigPath: configPath, Tasks: tasks, TaskNeeds: config.TaskNeeds(), Services: config.Services}
 	if config.Guest.OS == project.GuestWindows {
 		sp.GuestOS = project.GuestWindows
 		sp.Firmware = config.Guest.Firmware

@@ -11,7 +11,7 @@ A release consists of a tagged source revision, matching Windows, Linux, and mac
 
 Background task runs use a versioned status file in each sandbox's `runs` directory. Existing sandboxes need no conversion. The task worker uses the same SSH connection as foreground tasks, including with a live supervisor from a previous release. A CLI that predates background tasks can still use the sandbox once its active session locks are released.
 
-New background runs use task status version 2 and accept cancellation. Version 1 results remain readable. An active version 1 worker can finish normally, and cancellation is available on runs started with the new CLI. Cancellation uses the guest's existing OpenSSH session and needs no guest restart or bridge update.
+New background runs use task status version 3 to store the requested task and its arguments. Versions 1 and 2 remain readable. A version 1 worker can finish normally, and versions 2 and 3 accept cancellation. A timed task uses the guest bridge to stop and report cancellation of its process tree.
 
 ## Build and test
 

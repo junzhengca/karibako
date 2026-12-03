@@ -47,11 +47,10 @@ func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.R
 			return errors.New("usage: task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]")
 		}
 	}
-	argv, ok := sp.Tasks[args[0]]
+	_, ok := sp.Tasks[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown task %q", args[0])
 	}
-	argv = append(argv, args[1:]...)
 	if !background {
 		if wait.port != 0 {
 			waitCtx, cancel := context.WithTimeout(ctx, wait.timeout)
@@ -61,9 +60,9 @@ func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.R
 				return err
 			}
 		}
-		return s.Run(ctx, sp, argv, in, out, errout)
+		return s.RunTask(ctx, sp, args[0], args[1:], in, out, errout)
 	}
-	id, err := s.StartBackgroundTask(ctx, sp, args[0], argv)
+	id, err := s.StartBackgroundTask(ctx, sp, args[0], args[1:])
 	if err != nil {
 		return err
 	}

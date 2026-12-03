@@ -22,7 +22,8 @@ import (
 
 const (
 	firstTaskFormatVersion = 1
-	taskFormatVersion      = 2
+	cancellableTaskVersion = 2
+	taskFormatVersion      = 3
 	taskOutputLimit        = 256 << 10
 	taskRecordLimit        = 2 << 20
 )
@@ -47,6 +48,7 @@ type taskRecord struct {
 	taskStatus
 	InstanceID string   `json:"instance_id"`
 	Argv       []string `json:"argv,omitempty"`
+	Args       []string `json:"args,omitempty"`
 }
 
 type BackgroundTaskResult struct {
@@ -106,7 +108,7 @@ func readTaskRecord(dir string, sp Spec, id string) (taskRecord, error) {
 	if err := json.Unmarshal(data, &record); err != nil {
 		return record, err
 	}
-	if record.Version != firstTaskFormatVersion && record.Version != taskFormatVersion {
+	if record.Version < firstTaskFormatVersion || record.Version > taskFormatVersion {
 		return record, fmt.Errorf("unsupported background task format %d", record.Version)
 	}
 	if record.InstanceID != sp.ID || record.ID != id {
@@ -116,7 +118,7 @@ func readTaskRecord(dir string, sp Spec, id string) (taskRecord, error) {
 	case "starting", "running", "completed", "failed":
 		return record, nil
 	case "cancelled":
-		if record.Version == taskFormatVersion {
+		if record.Version >= cancellableTaskVersion {
 			return record, nil
 		}
 	}
@@ -148,7 +150,10 @@ func writeTaskRecord(dir string, record taskRecord) error {
 
 // StartBackgroundTask starts a detached worker. The caller's session lock
 // protects the instance until the worker has published its running status.
-func (s Store) StartBackgroundTask(ctx context.Context, sp Spec, name string, argv []string) (string, error) {
+func (s Store) StartBackgroundTask(ctx context.Context, sp Spec, name string, args []string) (string, error) {
+	if _, err := task.Order(sp.Tasks, sp.TaskNeeds, []string{name}); err != nil {
+		return "", err
+	}
 	if _, err := s.runtime(sp); err != nil {
 		return "", fmt.Errorf("cannot start background task: %w", err)
 	}
@@ -180,7 +185,7 @@ func (s Store) StartBackgroundTask(ctx context.Context, sp Spec, name string, ar
 	}()
 	record := taskRecord{
 		taskStatus: taskStatus{Version: taskFormatVersion, ID: id, Task: name, State: "starting"},
-		InstanceID: sp.ID, Argv: argv,
+		InstanceID: sp.ID, Args: args,
 	}
 	if err := writeTaskRecord(dir, record); err != nil {
 		return "", err
@@ -268,8 +273,8 @@ func (s Store) RunBackgroundTask(name, id string) error {
 	if record.State != "starting" {
 		return errors.New("background task already started")
 	}
-	argv := record.Argv
-	record.Argv = nil
+	argv, args := record.Argv, record.Args
+	record.Argv, record.Args = nil, nil
 	stdout, err := os.OpenFile(filepath.Join(dir, "stdout"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		record.State, record.Error = "failed", err.Error()
@@ -288,21 +293,38 @@ func (s Store) RunBackgroundTask(name, id string) error {
 	}
 	out := &cappedTaskOutput{file: stdout, remaining: taskOutputLimit}
 	errOut := &cappedTaskOutput{file: stderr, remaining: taskOutputLimit}
-	var stopSignal ssh.Signal
-	var runErr error
-	if record.Version == firstTaskFormatVersion {
-		runErr = s.Run(context.Background(), sp, argv, nil, out, errOut)
-	} else {
-		runErr = s.runSession(sp, argv, nil, out, errOut, func(session *ssh.Session, bounded bool) error {
+	run := func(command []string, input io.Reader) error {
+		requested, err := taskCancellationRequested(dir)
+		if err != nil {
+			return err
+		}
+		if requested {
+			return context.Canceled
+		}
+		var stopSignal ssh.Signal
+		err = s.runSession(sp, command, input, out, errOut, func(session *ssh.Session, bounded bool) error {
 			var err error
 			stopSignal, err = waitForBackgroundTask(dir, &record, session, sp.IsWindowsGuest() || bounded)
 			return err
 		})
+		if stopSignal != "" && taskStoppedByCancellation(err, stopSignal, sp.IsWindowsGuest()) {
+			return context.Canceled
+		}
+		return err
+	}
+	var runErr error
+	switch record.Version {
+	case firstTaskFormatVersion:
+		runErr = s.Run(context.Background(), sp, argv, nil, out, errOut)
+	case cancellableTaskVersion:
+		runErr = run(argv, nil)
+	default:
+		runErr = runTaskSteps(sp, record.Task, args, nil, run)
 	}
 	record.StdoutTruncated, record.StderrTruncated = out.truncated, errOut.truncated
 	var exit *ssh.ExitError
 	var expired *task.TimeoutError
-	if stopSignal != "" && taskStoppedByCancellation(runErr, stopSignal, sp.IsWindowsGuest()) {
+	if errors.Is(runErr, context.Canceled) {
 		record.State = "cancelled"
 	} else if runErr == nil {
 		code := 0
@@ -313,6 +335,9 @@ func (s Store) RunBackgroundTask(name, id string) error {
 	} else if errors.As(runErr, &exit) {
 		code := exit.ExitStatus()
 		record.State, record.ExitCode = "completed", &code
+		if runErr != exit {
+			record.Error = runErr.Error()
+		}
 	} else {
 		record.State, record.Error = "failed", runErr.Error()
 	}
