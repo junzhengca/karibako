@@ -23,6 +23,11 @@ def check_forward(binary, env, fixture):
             endpoint = os.read(proc.stdout.fileno(), 128).strip()
             match = re.fullmatch(rb"127\.0\.0\.1:([1-9][0-9]*)", endpoint)
             assert match, f"unexpected forward endpoint {endpoint!r}"
+            stop = subprocess.run([binary, "stop", "one"], cwd=fixture, env=env,
+                                  capture_output=True, timeout=15)
+            assert stop.returncode == 125, (stop.stdout, stop.stderr)
+            assert b"sandbox one" in stop.stderr and b"forward" in stop.stderr, stop.stderr
+            assert f"PID {proc.pid}".encode() in stop.stderr, stop.stderr
             nonce = b"\x00\xff" + os.urandom(64)
             with socket.create_connection(("127.0.0.1", int(match[1])), timeout=10) as sock:
                 sock.sendall(nonce)

@@ -196,6 +196,7 @@ To verify a saved generation after destroying its sandbox, run `karibako verify-
 - `karibako destroy fix-parser` verifies that all Git commits and `/artifacts` files have been exported before deleting the VM.
 - If destroy reports an older Git stash, run the printed `git tag` command in the sandbox, then run `karibako export fix-parser --commits` again to preserve it on the host.
 - Pass `karibako destroy fix-parser --discard` when you intentionally want to wipe the entire disk, including unexported work.
+- If a lifecycle command reports a busy sandbox, close the named Karibako session and retry. An unknown owner can occur when an older CLI or a starting or ending session holds the lock.
 
 ## Project configuration, packs, and host services
 
