@@ -307,52 +307,78 @@ func Dirty(run Remote, stateDir, name, initialHEAD string) (bool, error) {
 }
 
 func DirtyFor(run Remote, stateDir, name, initialHEAD, guestOS string) (bool, error) {
+	blockers, err := destroyBlockersFor(run, stateDir, name, initialHEAD, guestOS, true)
+	return len(blockers) != 0 || err != nil, err
+}
+
+// DestroyBlockersFor reports each kind of unsaved work found by the destruction guard.
+func DestroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string) ([]string, error) {
+	return destroyBlockersFor(run, stateDir, name, initialHEAD, guestOS, false)
+}
+
+func destroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string, stopAtWorkingTree bool) ([]string, error) {
+	var blockers []string
 	if err := storageOK(stateDir, name); err != nil {
-		return true, err
+		return blockers, err
 	}
 	ws := workspaceDir(guestOS)
-	status, err := query(run, "git", "--no-replace-objects", "-C", ws, "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--ignore-submodules=none")
-	if err != nil || status != "" {
-		return true, err
+	status, err := query(run, "git", "--no-optional-locks", "--no-replace-objects", "-C", ws, "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--ignore-submodules=none")
+	if err != nil {
+		return blockers, err
+	}
+	if status != "" {
+		blockers = append(blockers, "working tree changes. Commit the workspace changes you want to keep")
+		if stopAtWorkingTree {
+			return blockers, nil
+		}
 	}
 	list, err := query(run, "git", "-C", ws, "ls-files", "-v", "-z")
 	if err != nil {
-		return true, err
+		return blockers, err
 	}
 	for entry := range strings.SplitSeq(list, "\x00") {
 		if len(entry) != 0 && (entry[0] == 'S' || (entry[0] >= 'a' && entry[0] <= 'z')) {
-			return true, errors.New("Git has skip-worktree or assume-unchanged entries; clear those flags before checking for edits")
+			return blockers, errors.New("Git has skip-worktree or assume-unchanged entries; clear those flags before checking for edits")
 		}
 	}
 	r, err := observeFor(run, guestOS)
 	if err != nil {
-		return true, err
+		return blockers, err
 	}
 	if r.Refs["refs/stash"] != "" {
 		// Older stashes live in the reflog. Export pins only HEAD and ref tips.
 		stashes, err := query(run, "git", "--no-replace-objects", "-C", ws, "rev-list", "--walk-reflogs", "refs/stash", "--")
 		if err != nil {
-			return true, err
+			return blockers, err
 		}
 		tips := r.tips()
 		for line := range strings.SplitSeq(stashes, "\n") {
 			stash := strings.TrimSuffix(line, "\r")
 			if !oid.MatchString(stash) {
-				return true, errors.New("invalid Git stash reflog entry")
+				return blockers, errors.New("invalid Git stash reflog entry")
 			}
 			if _, found := slices.BinarySearch(tips, stash); !found {
-				return true, fmt.Errorf("stash %s needs a ref before cleanup. Run 'git tag --no-sign stash-%s %s' in the sandbox, then 'karibako export %s --commits' on the host", stash, stash[:12], stash, name)
+				return blockers, fmt.Errorf("stash %s needs a ref before cleanup. Run 'git tag --no-sign stash-%s %s' in the sandbox, then 'karibako export %s --commits' on the host", stash, stash[:12], stash, name)
 			}
 		}
 	}
 	t, err := guestTreeFor(run, "", guestOS)
 	if err != nil {
-		return true, err
+		return blockers, err
 	}
 	commitsOK := r.Head == initialHEAD && len(r.Refs) == 1 && r.Refs["refs/heads/work"] == initialHEAD
 	artifactsOK := len(t) == 0
 	if artifactsOK && commitsOK {
-		return false, nil
+		return blockers, nil
+	}
+	unexported := func() []string {
+		if !commitsOK {
+			blockers = append(blockers, "unexported Git commits or refs. Run karibako export "+name+" --commits")
+		}
+		if !artifactsOK {
+			blockers = append(blockers, "unexported artifacts. Run karibako export "+name+" --artifacts")
+		}
+		return blockers
 	}
 	r.Artifacts = t.digest()
 	p := stateDir
@@ -360,18 +386,18 @@ func DirtyFor(run Remote, stateDir, name, initialHEAD, guestOS string) (bool, er
 		p = filepath.Join(p, part)
 		fi, err := os.Lstat(p)
 		if errors.Is(err, os.ErrNotExist) {
-			return true, nil
+			return unexported(), nil
 		}
 		if err != nil {
-			return true, err
+			return blockers, err
 		}
 		if fi.Mode().Type() != os.ModeDir {
-			return true, errors.New("unsafe export path")
+			return blockers, errors.New("unsafe export path")
 		}
 	}
 	dirs, err := os.ReadDir(p)
 	if err != nil {
-		return true, err
+		return blockers, err
 	}
 	var damaged error
 	for _, d := range dirs {
@@ -403,10 +429,10 @@ func DirtyFor(run Remote, stateDir, name, initialHEAD, guestOS string) (bool, er
 			}
 		}
 		if artifactsOK && commitsOK {
-			return false, nil
+			return blockers, nil
 		}
 	}
-	return true, damaged
+	return unexported(), damaged
 }
 
 func verifyCommits(stateDir, name, id string, r receipt) error {

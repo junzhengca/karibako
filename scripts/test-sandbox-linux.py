@@ -136,12 +136,22 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
             minimum = 900_000 if distro == "alpine" else 800_000
             assert disk * minimum <= blocks <= disk * 1024**2, f"unexpected root filesystem capacity: {blocks} KiB"
 
+        def verify_blocked_destroy():
+            guest("one", "git", "branch", "review")
+            result = cli("destroy", "one", "--check")
+            assert b"working tree changes" in result, result
+            assert b"unexported Git commits or refs" in result, result
+            assert b"unexported artifacts" in result, result
+            assert not (home / "exports").exists(), "check unexpectedly exported work"
+            assert json.loads(cli("inspect", "one"))["running"]
+
         disks = home / "instances"
         if sequential:
             verify_fresh("one")
             shell = run(binary, "shell", "one", data=b'printf "shell-%s-%s\\n" "$(id -un)" "$PWD"\nexit 19\n', status=19)
             assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
             guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
+            verify_blocked_destroy()
             guard = run(binary, "destroy", "one", status=125)
             assert b"unexported work" in guard.stderr, guard.stderr
             guest("one", "git", "commit", "-qam", "edited")
@@ -170,6 +180,7 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
             assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
             guest("one", "sh", "-ec", "echo edited > tracked.txt; echo recovered > /artifacts/result.txt")
             assert guest("two", "cat", "tracked.txt") == b"baseline" and tracked.read_bytes() == b"baseline\n"
+            verify_blocked_destroy()
             guard = run(binary, "destroy", "one", status=125)
             assert b"unexported work" in guard.stderr, guard.stderr
             guest("one", "git", "commit", "-qam", "edited")
@@ -178,6 +189,9 @@ setup = [["touch", "/tmp/custom-config-loaded"]]
 
             cli("stop", "one")
             assert not json.loads(cli("inspect", "one"))["running"]
+        stopped = run(binary, "destroy", "one", "--check", status=125)
+        assert b"start one" in stopped.stderr, stopped.stderr
+        assert not json.loads(cli("inspect", "one"))["running"]
         cli("start", "one")
         assert json.loads(cli("inspect", "one"))["running"]
         assert uuid.UUID(guest("one", "cat", boot_id).decode()) != boots["one"]
@@ -206,6 +220,8 @@ exit 1""", "echo", echo)
         artifact, = export.glob("*/artifacts/result.txt")
         assert artifact.read_bytes() == b"recovered\n"
         assert git(home / "staging.git", "rev-parse", "refs/heads/one") == head
+        assert cli("destroy", "one", "--check") == b"Sandbox one can be destroyed."
+        assert json.loads(cli("inspect", "one"))["running"]
         cli("destroy", "one")
         if not sequential:
             cli("destroy", "two")
