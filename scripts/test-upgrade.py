@@ -46,6 +46,27 @@ def verify(previous, candidate, image, install):
 
         if install:
             subprocess.run(install, env=env, check=True, timeout=1200)
+        active = run(previous, "version")
+        report = json.loads(run(candidate, "upgrade-check", "--active-version", active))
+        assert report["home"] == str(state) and report["compatible"], report
+        assert report["active_version"] == active and report["candidate_version"] == run(candidate, "version"), report
+        assert report["instances"] == [{"name": "upgrade", "running": True, "stop_required": False}], report
+
+        future = state / "instances/future"
+        future.mkdir(mode=0o700)
+        record = future / "instance.json"
+        raw = json.dumps({"name": "future", "id": instance["id"], "state_version": 999}).encode()
+        record.write_bytes(raw)
+        try:
+            refusal = json.loads(run(candidate, "upgrade-check", "--active-version", active, expected=125))
+            assert not refusal["compatible"], refusal
+            newer = next(row for row in refusal["instances"] if row["name"] == "future")
+            assert "state_version 999" in newer["problem"], newer
+            assert record.read_bytes() == raw
+            assert run(previous, "version") == active
+        finally:
+            record.unlink()
+            future.rmdir()
         current = json.loads(run(candidate, "inspect", "upgrade"))
         for path, contents in saved_files.items():
             assert path.read_bytes() == contents, path

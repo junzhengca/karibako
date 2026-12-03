@@ -40,6 +40,7 @@ bundle() {
 set -eu
 case "\$*" in
     version) echo "$3" ;;
+    'upgrade-check --active-version'*) [ "\$KARIBAKO_HOME" = "$tmp/custom state" ] && test ! -f "\$KARIBAKO_HOME/future-state" ;;
     'image pull') [ "\$KARIBAKO_HOME" = "$tmp/custom state" ] && test -r "\$(dirname "\$0")/apks/example-1.apk" ;;
     'doctor --json --boot-test') exit $2 ;;
     *) echo "$1" ;;
@@ -62,6 +63,7 @@ old=$(readlink "$cli")
 setup "$tmp/old.sh"
 [ "$(readlink "$cli")" = "$old" ]
 
+
 (
     exec 9>"$KARIBAKO_INSTALL_ROOT/install.lock"
     /usr/bin/perl -MFcntl=:flock -e 'open my $lock, "<&=9" or die $!; flock($lock, LOCK_EX | LOCK_NB) or die $!;'
@@ -69,6 +71,18 @@ setup "$tmp/old.sh"
 )
 setup "$tmp/old.sh"
 [ "$(readlink "$cli")" = "$old" ]
+
+bundle new 0 v0.1.0-preview.1
+sh "$repo/install.sh" --check --asset-directory "$tmp/assets"
+[ "$(readlink "$cli")" = "$old" ]
+touch "$KARIBAKO_HOME/future-state"
+if sh "$repo/install.sh" --check --asset-directory "$tmp/assets"; then
+    echo "expected compatibility refusal" >&2
+    exit 1
+fi
+reject "$repo/install.sh"
+[ "$(readlink "$cli")" = "$old" ]
+rm "$KARIBAKO_HOME/future-state"
 
 bundle failed 1 v0.1.0-preview.1
 reject "$repo/install.sh"

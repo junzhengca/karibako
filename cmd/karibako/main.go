@@ -33,6 +33,7 @@ const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako check offline [--repo CHECKOUT] [--config FILE]
+  karibako upgrade-check [--active-version VERSION]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
@@ -452,6 +453,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		_, err = out.Write(recipe)
 		return err
+	}
+	if op == "upgrade-check" {
+		return upgradeCheck(a, out, errout)
 	}
 	s, err := vm.Open()
 	if err != nil {
