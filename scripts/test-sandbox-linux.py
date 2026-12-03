@@ -1,5 +1,6 @@
 """Run the real KVM CLI lifecycle as a regular Linux user, using a cached base."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -372,11 +373,38 @@ bystander-check = {bystander_argv}
         assert not json.loads(cli("inspect", "one"))["running"]
 
         assert json.loads(cli("task", "one", "--result", run_id)) == task_result
+        checkpoint = home / "checkpoints" / "before-restart"
+        pending = checkpoint.with_name(".before-restart.pending")
+        checkpoint.parent.mkdir(mode=0o700)
+        pending.mkdir(mode=0o700)
+        (pending / "disk.qcow2").write_bytes(b"interrupted checkpoint")
+        assert Path(os.fsdecode(cli("checkpoint", "one", "before-restart"))) == checkpoint
+        assert not pending.exists()
+        manifest = json.loads((checkpoint / "checkpoint.json").read_text())
+        assert manifest["version"] == 1 and manifest["name"] == checkpoint.name, manifest
+        source = json.loads(cli("inspect", "one"))
+        assert manifest["source"]["id"] == source["id"], manifest
+        assert manifest["backing"]["path"] == image.name, manifest
+        with cached.open("rb") as base:
+            assert manifest["backing"]["sha256"] == hashlib.file_digest(base, "sha256").hexdigest(), manifest
+        source_disk = disks / "one/disk.qcow2"
+        saved_disk = checkpoint / "disk.qcow2"
+        assert not source_disk.samefile(saved_disk)
+        with source_disk.open("rb") as original, saved_disk.open("rb") as saved:
+            assert hashlib.file_digest(original, "sha256").digest() == hashlib.file_digest(saved, "sha256").digest()
+        source_vars = disks / "one/efivars.fd"
+        if source_vars.exists():
+            assert (checkpoint / "efivars.fd").read_bytes() == source_vars.read_bytes()
+            assert (checkpoint / "uefi-code.fd").stat().st_size > 0
+        duplicate = run(binary, "checkpoint", "one", "before-restart", status=125)
+        assert b"already exists" in duplicate.stderr, duplicate
         if sys.platform == "darwin" and os.uname().machine == "x86_64" and distro == "alpine":
             check_intel_hvf_boot_recovery(binary, env, fixture, disks / "one")
         else:
             cli("start", "one")
         assert json.loads(cli("inspect", "one"))["running"]
+        live = run(binary, "checkpoint", "one", "during-boot", status=125)
+        assert b"sandbox is running" in live.stderr and not (checkpoint.parent / "during-boot").exists(), live
         assert uuid.UUID(guest("one", "cat", boot_id).decode()) != boots["one"]
         assert guest("one", "git", "rev-parse", "HEAD") == head
         assert cli("logs", "one"), "missing guest logs"
