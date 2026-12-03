@@ -43,7 +43,7 @@ const usage = `Karibako · local coding sandboxes
   karibako export NAME [--commits] [--artifacts]
   karibako verify-export NAME GENERATION
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
-  karibako destroy NAME [--discard]
+  karibako destroy NAME [--discard | --check]
   karibako list | inspect NAME | logs NAME
 
 Create copies a committed Git ref, or initializes an empty guest repository.
@@ -687,8 +687,30 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintln(out, filepath.Join(s.Home, "exports", sp.Name))
 		return nil
 	case "destroy":
-		if len(a) > 1 || (len(a) == 1 && a[0] != "--discard") {
-			return errors.New("usage: destroy NAME [--discard]")
+		if len(a) > 1 || (len(a) == 1 && a[0] != "--discard" && a[0] != "--check") {
+			return errors.New("usage: destroy NAME [--discard | --check]")
+		}
+		if len(a) == 1 && a[0] == "--check" {
+			if !sp.Imported {
+				return errors.New("workspace state unknown; inspect the VM before checking cleanup")
+			}
+			if !s.Running(sp) {
+				return fmt.Errorf("sandbox is not running; run karibako start %s before checking cleanup", sp.Name)
+			}
+			blockers, checkErr := workspace.DestroyBlockersFor(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD, sp.EffectiveGuestOS())
+			if len(blockers) > 0 {
+				fmt.Fprintf(out, "Sandbox %s has unexported work:\n", sp.Name)
+				for _, blocker := range blockers {
+					fmt.Fprintf(out, "- %s.\n", blocker)
+				}
+			}
+			if checkErr != nil {
+				return fmt.Errorf("cannot verify cleanup: %w", checkErr)
+			}
+			if len(blockers) == 0 {
+				fmt.Fprintf(out, "Sandbox %s can be destroyed.\n", sp.Name)
+			}
+			return nil
 		}
 		force := len(a) == 1
 		if !force {

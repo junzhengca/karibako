@@ -85,7 +85,7 @@ func TestUnknownCommandFailsAndHelpNamesLifecycle(t *testing.T) {
 	if err := cli(context.Background(), []string{"help"}, nil, &out, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"create", "exec", "export", "destroy"} {
+	for _, s := range []string{"create", "exec", "export", "destroy NAME [--discard | --check]"} {
 		if !bytes.Contains(out.Bytes(), []byte(s)) {
 			t.Errorf("missing %s", s)
 		}
