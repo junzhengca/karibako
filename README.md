@@ -219,6 +219,10 @@ test = ["sh", "scripts/test.sh"]
 
 See [Extensions and examples](docs/extensions.md) for working offline Go pack, Bazel cache, HTTP sidecar, and port-forwarding setups.
 
+### Check offline inputs before starting a sandbox
+
+Run `karibako check offline --repo .` to verify the local base image, its offline provisioning packages, and the pinned recipes and files for all project packs. Add `--config FILE` to select a separate project manifest. The command reports failed inputs together and exits nonzero if any fail. It uses no network, VM, or project hooks.
+
 ## Architecture
 
 Your coding agent, IDE, or automation harness stays on the **host**—where your LLM credentials and main checkout live—and uses `karibako` to execute commands, builds, dev servers, and tests inside a dedicated Alpine Linux VM. Each VM runs with its own kernel, private copy-on-write disk, and loopback-only network (`-nic none`). All host-guest control, SSH execution, port forwarding, file transfers, and granted HTTP service traffic flows over a single `virtio-serial` channel (`org.karibako.control`) multiplexed with `yamux`.

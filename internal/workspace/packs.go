@@ -75,6 +75,22 @@ func InstallPackFilesFor(run Remote, files []project.File, guestOS string) error
 	return execute(run, args, archive, io.Discard)
 }
 
+// CheckPackFiles verifies the same inputs as a transfer without writing an archive.
+func CheckPackFiles(files []project.File) error {
+	var problems []error
+	names := tree{}
+	remaining := project.MaxPackBytes
+	for _, file := range files {
+		_, treeErr := names.add(file.Target, false)
+		size, fileErr := addPackFile(nil, file, remaining)
+		if err := errors.Join(treeErr, fileErr); err != nil {
+			problems = append(problems, fmt.Errorf("pack file %q (expected SHA-256 %s): %w", file.Target, file.SHA256, err))
+		}
+		remaining -= size
+	}
+	return errors.Join(problems...)
+}
+
 func addPackFile(tw *tar.Writer, file project.File, remaining int64) (int64, error) {
 	src, err := file.OpenSource()
 	if err != nil {
@@ -89,15 +105,19 @@ func addPackFile(tw *tar.Writer, file project.File, remaining int64) (int64, err
 	if size > remaining {
 		return 0, errors.New("pack files exceed 128 MiB")
 	}
-	mode := int64(0644)
-	if file.Executable {
-		mode = 0755
-	}
-	if err := tw.WriteHeader(&tar.Header{Name: file.Target, Typeflag: tar.TypeReg, Mode: mode, Size: size}); err != nil {
-		return 0, err
-	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tw, h), io.LimitReader(src, size+1))
+	var out io.Writer = h
+	if tw != nil {
+		mode := int64(0644)
+		if file.Executable {
+			mode = 0755
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: file.Target, Typeflag: tar.TypeReg, Mode: mode, Size: size}); err != nil {
+			return 0, err
+		}
+		out = io.MultiWriter(tw, h)
+	}
+	n, err := io.Copy(out, io.LimitReader(src, size+1))
 	if err != nil {
 		return 0, err
 	}

@@ -5,7 +5,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -180,5 +182,54 @@ func TestPlanLinuxGuestImages(t *testing.T) {
 				t.Fatalf("unexpected custom image settings: %v", plan)
 			}
 		})
+	}
+}
+
+func TestOfflineReadinessReportsAllMissingAndDamagedInputs(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "state")
+	t.Setenv("KARIBAKO_HOME", home)
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	digest := func(data string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(data))) }
+	const image = "qcow2 test data"
+	const payload = "tools"
+	recipe := fmt.Sprintf("[[files]]\npath='tool'\nsha256='%s'\n", digest(payload))
+	const emptyRecipe = "# No files for this recipe."
+	config := fmt.Sprintf("[guest]\nimage='offline.qcow2'\nsha256='%s'\n[[packs]]\nname='missing'\nversion='1'\nsha256='%s'\n[[packs]]\nname='tools'\nversion='1'\nsha256='%s'\n", digest(image), digest(emptyRecipe), digest(recipe))
+	dir := filepath.Join(home, "packs", "tools", "1")
+	write(filepath.Join(dir, "pack.toml"), recipe)
+	write(filepath.Join(dir, "tool"), "broken")
+	write(filepath.Join(root, "karibako.toml"), config)
+
+	var out bytes.Buffer
+	run := func() error {
+		return cli(context.Background(), []string{"check", "offline", "--repo", root}, nil, &out, io.Discard)
+	}
+	err := run()
+	for _, input := range []string{"offline.qcow2", digest(image), "tools/1/tool", digest(payload), "missing/1/pack.toml", digest(emptyRecipe)} {
+		if err == nil || !strings.Contains(err.Error(), input) {
+			t.Fatalf("expected %q in error, got %v", input, err)
+		}
+	}
+
+	write(filepath.Join(home, "images", "offline.qcow2"), image)
+	write(filepath.Join(dir, "tool"), payload)
+	write(filepath.Join(home, "packs", "missing", "1", "pack.toml"), emptyRecipe)
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "ready") {
+		t.Fatalf("missing success message: %s", out.String())
+	}
+	if entries, err := os.ReadDir(filepath.Join(home, "images")); err != nil || len(entries) != 1 {
+		t.Fatalf("offline check modified the image store: %v, %v", entries, err)
 	}
 }

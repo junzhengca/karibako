@@ -35,7 +35,7 @@ func cache(home, filename, url, sum string, limit int64, offline bool, local str
 	path := filepath.Join(dir, filename)
 	if offline && local == "" {
 		if err := verifyFile(path, sum, limit); err != nil {
-			return "", fmt.Errorf("offline base image %s: %w", path, err)
+			return "", fmt.Errorf("offline input %s (expected digest %s): %w", path, sum, err)
 		}
 		return path, nil
 	}

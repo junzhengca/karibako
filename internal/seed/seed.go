@@ -8,6 +8,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -106,25 +107,11 @@ func createLinux(dir, guestBridge, manifest, initSystem, bootstrap, serviceSetup
 	if err = writer.AddLocalFile(guestBridge, "guestbridge"); err != nil {
 		return err
 	}
-	for i, line := range strings.Split(strings.TrimSpace(manifest), "\n") {
-		if manifest == "" {
-			break
-		}
-		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			return fmt.Errorf("invalid APK manifest line %d", i+1)
-		}
-		data, err := os.ReadFile(filepath.Join(filepath.Dir(guestBridge), "apks", fields[1]))
-		if err != nil {
-			return err
-		}
-		if fmt.Sprintf("%x", sha256.Sum256(data)) != fields[0] {
-			return fmt.Errorf("SHA-256 mismatch for %s", fields[1])
-		}
+	if err = readAlpinePackages(filepath.Dir(guestBridge), manifest, func(i int, data []byte) error {
 		// Short aliases preserve the extension under ISO9660 filename mangling.
-		if err = writer.AddFile(bytes.NewReader(data), fmt.Sprintf("apks/pkg%d.apk", i)); err != nil {
-			return err
-		}
+		return writer.AddFile(bytes.NewReader(data), fmt.Sprintf("apks/pkg%d.apk", i))
+	}); err != nil {
+		return err
 	}
 	var created []string
 	defer func() {
@@ -176,4 +163,39 @@ func keyPair() (private, public []byte, err error) {
 		return nil, nil, err
 	}
 	return pem.EncodeToMemory(block), ssh.MarshalAuthorizedKey(key), nil
+}
+
+// CheckAlpinePackages checks the same offline APKs used during seed creation.
+func CheckAlpinePackages(bundle string) error {
+	return readAlpinePackages(bundle, apkManifest, nil)
+}
+
+func readAlpinePackages(bundle, manifest string, add func(int, []byte) error) error {
+	if manifest == "" {
+		return nil
+	}
+	var problems []error
+	for i, line := range strings.Split(strings.TrimSpace(manifest), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			return fmt.Errorf("invalid APK manifest line %d", i+1)
+		}
+		name := filepath.Join(bundle, "apks", fields[1])
+		data, err := os.ReadFile(name)
+		if err == nil && fmt.Sprintf("%x", sha256.Sum256(data)) != fields[0] {
+			err = errors.New("SHA-256 mismatch")
+		}
+		if err != nil {
+			err = fmt.Errorf("APK %s (expected SHA-256 %s): %w", name, fields[0], err)
+			if add != nil {
+				return err
+			}
+			problems = append(problems, err)
+		} else if add != nil {
+			if err := add(i, data); err != nil {
+				return err
+			}
+		}
+	}
+	return errors.Join(problems...)
 }
