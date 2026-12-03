@@ -153,10 +153,8 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err
 	}
-	if pins := config.PackPins(); len(pins) != 0 {
-		if err := writeJSON(filepath.Join(tmp, "packs.json"), recordedPacks{Version: 1, Packs: pins}); err != nil {
-			return sp, err
-		}
+	if err := writeRecordedPacks(tmp, config.PackPins()); err != nil {
+		return sp, err
 	}
 	if len(config.PackSelections) > 0 {
 		if err := initPackReceipt(tmp, sp, config.PackSelections); err != nil {

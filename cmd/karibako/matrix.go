@@ -21,6 +21,7 @@ import (
 type matrixOptions struct {
 	refs, tasks []string
 	workers     int
+	recorded    *matrixManifest
 }
 
 func (m *matrixOptions) registerFlags(fs *flag.FlagSet) {
@@ -42,33 +43,39 @@ func (m *matrixOptions) registerFlags(fs *flag.FlagSet) {
 }
 
 type matrixManifest struct {
-	Version int          `json:"version"`
-	Repo    string       `json:"repo"`
-	Cells   []matrixCell `json:"cells"`
+	Version int           `json:"version"`
+	Repo    string        `json:"repo"`
+	Inputs  *matrixInputs `json:"inputs,omitempty"`
+	Cells   []matrixCell  `json:"cells"`
 }
 
 type matrixCell struct {
 	runReceipt
-	Ref    string `json:"ref"`
-	Commit string `json:"commit,omitempty"`
-	Task   string `json:"task"`
-	State  string `json:"state"`
-	Error  string `json:"error,omitempty"`
+	Ref     string        `json:"ref"`
+	Commit  string        `json:"commit,omitempty"`
+	Task    string        `json:"task"`
+	State   string        `json:"state"`
+	Error   string        `json:"error,omitempty"`
+	Retries []matrixRetry `json:"retries,omitempty"`
 }
 
 func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Writer) error {
+	if len(args) > 0 && args[0] == "retry" {
+		if len(args) != 2 {
+			return errors.New("usage: matrix retry MATRIX.json")
+		}
+		return retryMatrix(ctx, s, args[1], out, errout)
+	}
 	var flags matrixOptions
 	o, err := parseSandboxOptions(args, s.Home, nil, nil, &flags)
 	if err != nil {
 		return err
 	}
-	if o.repo == "" || o.snapshot || o.index || o.trackedWorktree || len(flags.refs) == 0 || len(flags.tasks) == 0 {
-		return errors.New("matrix needs a committed --repo import, at least one --ref, and at least one --task")
+	if err := checkMatrixOptions(o, flags); err != nil {
+		return err
 	}
-	if flags.workers < 1 {
-		return errors.New("--workers must be positive")
-	}
-	if err := o.config.CheckPackCompatibility(); err != nil {
+	configDigest, err := matrixConfigDigest(o)
+	if err != nil {
 		return err
 	}
 	type revision struct {
@@ -83,7 +90,11 @@ func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Wr
 		}
 	}
 
-	result := matrixManifest{Version: 1, Repo: o.repo}
+	result := matrixManifest{
+		Version: 1,
+		Repo:    o.repo,
+		Inputs:  &matrixInputs{Args: args, ConfigPath: o.configPath, ConfigDigest: configDigest},
+	}
 	for _, ref := range flags.refs {
 		resolved := revisions[ref]
 		for _, name := range flags.tasks {
@@ -98,12 +109,26 @@ func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Wr
 		}
 	}
 	runMatrixCells(ctx, s, o, result.Cells, flags.workers, errout)
+	return writeMatrixManifest(out, result)
+}
+
+func checkMatrixOptions(o options, flags matrixOptions) error {
+	if o.repo == "" || o.snapshot || o.index || o.trackedWorktree || len(flags.refs) == 0 || len(flags.tasks) == 0 {
+		return errors.New("matrix needs a committed --repo import, at least one --ref, and at least one --task")
+	}
+	if flags.workers < 1 {
+		return errors.New("--workers must be positive")
+	}
+	return o.config.CheckPackCompatibility()
+}
+
+func writeMatrixManifest(out io.Writer, result matrixManifest) error {
 	if err := jsonOut(out, result); err != nil {
 		return err
 	}
 	failures := 0
 	for _, cell := range result.Cells {
-		if cell.State != "passed" {
+		if !cell.passed() {
 			failures++
 		}
 	}

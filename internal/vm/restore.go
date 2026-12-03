@@ -76,7 +76,7 @@ func (s Store) Restore(ctx context.Context, checkpoint, name string) (Spec, erro
 			return sp, fmt.Errorf("copy checkpoint %s: %w", file, err)
 		}
 	}
-	return s.publishRestore(ctx, stage, destination, saved.Source, saved.Backing)
+	return s.publishRestore(ctx, stage, destination, saved.Source, saved.Backing, saved.Packs)
 }
 
 func (s Store) restoreDestination(name string) (string, *os.File, error) {
@@ -106,7 +106,7 @@ func prepareRestoreDirectory(destination string) (string, error) {
 	return stage, os.Mkdir(stage, 0700)
 }
 
-func (s Store) publishRestore(ctx context.Context, stage, destination string, sp Spec, backing checkpointBacking) (Spec, error) {
+func (s Store) publishRestore(ctx context.Context, stage, destination string, sp Spec, backing checkpointBacking, packs []project.PackPin) (Spec, error) {
 	sp.Name, sp.ID, sp.Services = filepath.Base(destination), newID(), nil
 	if sp.IsWindowsGuest() {
 		if err := s.rekeyWindowsRestore(ctx, stage, sp, backing); err != nil {
@@ -120,6 +120,9 @@ func (s Store) publishRestore(ctx context.Context, stage, destination string, sp
 		if err := s.rekeyLinuxRestore(ctx, img, stage); err != nil {
 			return Spec{}, err
 		}
+	}
+	if err := writeRecordedPacks(stage, packs); err != nil {
+		return Spec{}, err
 	}
 	if err := writeJSON(filepath.Join(stage, "instance.json"), sp); err != nil {
 		return Spec{}, err
@@ -164,24 +167,30 @@ func (s Store) verifyCheckpointBacking(img, dir string, backing checkpointBackin
 }
 
 func (s Store) rekeyLinuxRestore(ctx context.Context, img, stage string) error {
+	return s.runLinuxDiskHelper(ctx, img, stage, "KARIBAKO-RESTORED-KEYS", false, func(helper string) error {
+		return seed.CreateLinuxRestore(stage, helper)
+	})
+}
+
+func (s Store) runLinuxDiskHelper(ctx context.Context, img, stage, confirmation string, discard bool, createSeed func(string) error) error {
 	image, err := assets.LinuxPreset("alpine")
 	if err != nil {
 		return err
 	}
 	base, err := image.Ensure(s.Home, true)
 	if err != nil {
-		return fmt.Errorf("restoring a Linux sandbox requires the cached Alpine helper image (karibako image pull): %w", err)
+		return fmt.Errorf("this disk operation requires the cached Alpine helper image (karibako image pull): %w", err)
 	}
 	qemu, err := tool(qemuSystemBinary)
 	if err != nil {
 		return err
 	}
-	helper, err := os.MkdirTemp(stage, ".rekey-")
+	helper, err := os.MkdirTemp(stage, ".disk-helper-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(helper)
-	if err := seed.CreateLinuxRestore(stage, helper); err != nil {
+	if err := createSeed(helper); err != nil {
 		return err
 	}
 	if err := prepareImageCommand(ctx, helper, img, "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, "helper.qcow2", "1G"); err != nil {
@@ -193,10 +202,14 @@ func (s Store) rekeyLinuxRestore(ctx context.Context, img, stage string) error {
 	}
 	defer releaseMemory()
 	machine, accel := "q35", Accelerator
+	drive := "file=../disk.qcow2,format=qcow2,if=none,id=target"
+	if discard {
+		drive += ",discard=unmap,detect-zeroes=unmap"
+	}
 	args := []string{"-smp", "1", "-m", strconv.Itoa(imagePreparationMemory), "-display", "none", "-nic", "none", "-no-reboot",
 		"-boot", "strict=on", "-monitor", "none", "-qmp", "stdio", "-serial", "file:console.log",
 		"-drive", "file=helper.qcow2,format=qcow2,if=none,id=helper", "-device", "virtio-blk-pci,drive=helper,bootindex=1",
-		"-drive", "file=../disk.qcow2,format=qcow2,if=none,id=target", "-device", "pcie-root-port,id=restoreport,chassis=1,slot=1"}
+		"-drive", drive, "-device", "pcie-root-port,id=restoreport,chassis=1,slot=1"}
 	if GuestArch == "arm64" {
 		machine = "virt,highmem=on"
 		code, vars, err := uefiFirmwarePaths()
@@ -219,7 +232,7 @@ func (s Store) rekeyLinuxRestore(ctx context.Context, img, stage string) error {
 	}
 	helperCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	args = append([]string{"-name", "karibako-restore-helper", "-machine", machine, "-accel", accel, "-no-user-config", "-nodefaults"}, args...)
+	args = append([]string{"-name", "karibako-disk-helper", "-machine", machine, "-accel", accel, "-no-user-config", "-nodefaults"}, args...)
 	cmd := exec.CommandContext(helperCtx, qemu, args...)
 	cmd.Dir = helper
 	var stderr bytes.Buffer
@@ -243,24 +256,24 @@ func (s Store) rekeyLinuxRestore(ctx context.Context, img, stage string) error {
 	if err := attachRestoreDisk(helperCtx, qmpIn, qmpOut, path, done); err != nil {
 		cancel()
 		<-done
-		return fmt.Errorf("attach cloned disk to isolated rekey helper: %w: %s", err, stderr.Bytes())
+		return fmt.Errorf("attach cloned disk to isolated disk helper: %w: %s", err, stderr.Bytes())
 	}
 	err = <-done
 	if helperCtx.Err() != nil {
-		return fmt.Errorf("run isolated rekey helper: %w", helperCtx.Err())
+		return fmt.Errorf("run isolated disk helper: %w", helperCtx.Err())
 	}
 	if err != nil {
-		return fmt.Errorf("run isolated rekey helper: %w: %s", err, stderr.Bytes())
+		return fmt.Errorf("run isolated disk helper: %w: %s", err, stderr.Bytes())
 	}
 	console, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	if !bytes.Contains(console, []byte("\nKARIBAKO-RESTORED-KEYS\r\n")) {
+	if !bytes.Contains(console, []byte("\n"+confirmation+"\r\n")) {
 		if len(console) > 4096 {
 			console = console[len(console)-4096:]
 		}
-		return fmt.Errorf("isolated rekey helper could not verify a prepared Linux ext4 root filesystem: %s", bytes.TrimSpace(console))
+		return fmt.Errorf("isolated disk helper could not verify a prepared Linux ext4 root filesystem: %s", bytes.TrimSpace(console))
 	}
 	return nil
 }
@@ -271,7 +284,7 @@ func attachRestoreDisk(ctx context.Context, input io.Writer, output io.Reader, c
 	defer poll.Stop()
 	for {
 		contents, _ := os.ReadFile(console)
-		if bytes.Contains(contents, []byte("\nKARIBAKO-REKEY-READY\r\n")) {
+		if bytes.Contains(contents, []byte("\nKARIBAKO-DISK-READY\r\n")) {
 			break
 		}
 		select {
