@@ -28,6 +28,7 @@ type SandboxArchive struct {
 	GuestArch string            `json:"guest_arch"`
 	CreatedAt time.Time         `json:"created_at"`
 	Source    Spec              `json:"source"`
+	Packs     []project.PackPin `json:"packs,omitempty"`
 	Backing   checkpointBacking `json:"backing"`
 	Files     map[string]string `json:"sha256"`
 }
@@ -49,6 +50,10 @@ func (s Store) Archive(ctx context.Context, sp Spec, destination string) error {
 	if _, err := os.Lstat(destination); err == nil {
 		return fmt.Errorf("archive %s already exists", destination)
 	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	pins, err := readRecordedPacks(dir, sp.Name)
+	if err != nil {
 		return err
 	}
 	backing, err := s.recordCheckpointBacking(sp, dir)
@@ -75,7 +80,7 @@ func (s Store) Archive(ctx context.Context, sp Spec, destination string) error {
 	zip := gzip.NewWriter(tmp)
 	archive := tar.NewWriter(zip)
 	sp.Repo, sp.ConfigPath, sp.Services = "", "", nil
-	manifest := SandboxArchive{Version: 1, GuestArch: GuestArch, CreatedAt: time.Now().UTC(), Source: sp, Backing: backing, Files: make(map[string]string, len(files))}
+	manifest := SandboxArchive{Version: 1, GuestArch: GuestArch, CreatedAt: time.Now().UTC(), Source: sp, Packs: pins, Backing: backing, Files: make(map[string]string, len(files))}
 	for _, file := range files {
 		sha, err := addArchiveFile(ctx, archive, file.name, file.path)
 		if err != nil {

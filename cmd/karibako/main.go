@@ -60,7 +60,9 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --cancel RUN_ID
   karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
   karibako forward NAME HOST_PORT GUEST_PORT
+  karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
   karibako service revoke INSTANCE_ID BINDING
+  karibako service usage [NAME]
   karibako shell NAME
   karibako forward NAME --project LABEL
   karibako forward NAME --list
@@ -69,6 +71,8 @@ const usage = `Karibako · local coding sandboxes
   karibako ssh-config NAME
   karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
+  karibako provenance record TASK RUN.json GENERATION ARTIFACT_PATH
+  karibako provenance find FILE
   karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
   karibako export NAME --patch
   karibako export-files NAME GENERATION
@@ -88,12 +92,15 @@ const usage = `Karibako · local coding sandboxes
   karibako destroy NAME [--discard | --check]
   karibako checkpoint NAME CHECKPOINT
   karibako restore CHECKPOINT NAME
+  karibako compact NAME
+  karibako grow NAME SIZE_GIB
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
   karibako list | inspect NAME
   karibako logs NAME [--source console|supervisor|android] [--tail LINES] [--follow]
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
   karibako disk-usage
+  karibako browse
   karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
   karibako cleanup apply SELECTION.json
   karibako archive NAME FILE
@@ -574,6 +581,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	op := args[0]
 	a := args[1:]
+	if op == "browse" {
+		return browseSandboxes(a, in, out)
+	}
 	if op == "version" || op == "--version" {
 		fmt.Fprintln(out, version)
 		return nil
@@ -646,6 +656,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	switch op {
 	case "matrix":
 		return runMatrix(ctx, s, a, out, errout)
+	case "provenance":
+		return provenance(s, a, out)
 	case "_task-worker":
 		if len(a) != 2 {
 			return errors.New("missing background task sandbox or run ID")
@@ -1053,10 +1065,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintln(out, sp.Name)
 		return nil
 	case "service":
-		if len(a) != 3 || a[0] != "revoke" {
-			return errors.New("usage: service revoke INSTANCE_ID BINDING")
-		}
-		return s.RevokeService(a[1], a[2])
+		return serviceCLI(s, a, out, errout)
 	case "restore":
 		if len(a) != 2 {
 			return errors.New("usage: restore CHECKPOINT NAME")
@@ -1105,9 +1114,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return listSandboxes(s, a, out, errout)
 	}
 	switch op {
-	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "archive":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "compact", "grow":
 	default:
 		return fmt.Errorf("unknown command %q", op)
+	case "archive":
 	}
 	if len(a) == 0 {
 		return fmt.Errorf("%s needs a sandbox name", op)
@@ -1169,6 +1179,28 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	sp = current
 	switch op {
+	case "grow":
+		if len(a) != 1 {
+			return errors.New("usage: grow NAME SIZE_GIB")
+		}
+		size, err := strconv.Atoi(a[0])
+		if err != nil {
+			return errors.New("SIZE_GIB must be an integer")
+		}
+		result, err := s.Grow(ctx, sp, size)
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, result)
+	case "compact":
+		if len(a) != 0 {
+			return errors.New("usage: compact NAME")
+		}
+		result, err := s.Compact(ctx, sp)
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, result)
 	case "checkpoint":
 		if len(a) != 1 {
 			return errors.New("usage: checkpoint NAME CHECKPOINT")
