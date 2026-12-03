@@ -47,6 +47,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
+  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK]
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
@@ -179,14 +180,14 @@ type options struct {
 }
 
 func parseOptions(args []string, home string) (options, error) {
-	return parseSandboxOptions(args, home, nil, nil)
+	return parseSandboxOptions(args, home, nil, nil, nil)
 }
 
 func parseOptionsWithPackReport(args []string, home string, report func(error)) (options, error) {
-	return parseSandboxOptions(args, home, report, nil)
+	return parseSandboxOptions(args, home, report, nil, nil)
 }
 
-func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string) (options, error) {
+func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -194,7 +195,12 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	fs.StringVar(&o.repo, "repo", "", "host checkout")
 	fs.StringVar(&o.bundle, "bundle", "", "local Git bundle")
 	fs.StringVar(&o.configPath, "config", "", "project TOML file")
-	fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
+	o.ref = "HEAD"
+	if matrix == nil {
+		fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
+	} else {
+		matrix.registerFlags(fs)
+	}
 	fs.BoolVar(&o.offline, "offline", false, "use cached image")
 	fs.BoolVar(&o.snapshot, "snapshot", false, "copy selected directory")
 	fs.Func("exclude", "omit a root-relative path from a snapshot; repeat for each path", func(path string) error {
@@ -564,6 +570,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return err
 	}
 	switch op {
+	case "matrix":
+		return runMatrix(ctx, s, a, out, errout)
 	case "_task-worker":
 		if len(a) != 2 {
 			return errors.New("missing background task sandbox or run ID")
@@ -781,7 +789,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if op == "run" {
 			receiptPath = new(string)
 		}
-		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath)
+		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath, nil)
 		if err != nil {
 			return err
 		}
@@ -1173,18 +1181,23 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	return errors.New("unhandled operation")
 }
 
-func writeRunReceipt(f *os.File, sp vm.Spec, status int, elapsed time.Duration) error {
-	receipt := struct {
-		InstanceID     string `json:"instance_id"`
-		Name           string `json:"name"`
-		ImportedCommit string `json:"imported_commit"`
-		ExitStatus     int    `json:"exit_status"`
-		ElapsedMillis  int64  `json:"elapsed_ms"`
-	}{
+type runReceipt struct {
+	InstanceID     string `json:"instance_id"`
+	Name           string `json:"name"`
+	ImportedCommit string `json:"imported_commit"`
+	ExitStatus     int    `json:"exit_status"`
+	ElapsedMillis  int64  `json:"elapsed_ms"`
+}
+
+func newRunReceipt(sp vm.Spec, status int, elapsed time.Duration) runReceipt {
+	return runReceipt{
 		InstanceID: sp.ID, Name: sp.Name, ImportedCommit: sp.InitialHEAD,
 		ExitStatus: status, ElapsedMillis: elapsed.Milliseconds(),
 	}
-	if err := errors.Join(jsonOut(f, receipt), f.Close()); err != nil {
+}
+
+func writeRunReceipt(f *os.File, sp vm.Spec, status int, elapsed time.Duration) error {
+	if err := errors.Join(jsonOut(f, newRunReceipt(sp, status, elapsed)), f.Close()); err != nil {
 		return fmt.Errorf("write run receipt: %w", err)
 	}
 	return nil

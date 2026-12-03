@@ -284,6 +284,16 @@ test = ["sh", "scripts/test.sh"]
 
 See [Extensions and examples](docs/extensions.md) for working offline Go pack, Bazel cache, HTTP sidecar, and port-forwarding setups.
 
+### Run tasks across multiple Git refs
+
+```sh
+karibako matrix --repo . --ref main --ref topic --task test --task lint --offline > matrix.json
+```
+
+The matrix uses the configured tasks from the same host project configuration for each ref. Each ref and task pair gets a fresh sandbox. The JSON manifest records the resolved commits, sandbox names and IDs, and outcomes, including failures before sandbox creation. Progress and task output go to standard error. A failed cell makes the command exit nonzero after the manifest is written.
+
+Karibako stops each sandbox after its cell finishes and retains its disk. Use the sandbox name from the manifest with `karibako inspect` or `karibako logs`. Start the sandbox again to interact with the workspace.
+
 ### Check offline inputs before starting a sandbox
 
 Run `karibako check offline --repo .` to verify the local base image, its offline provisioning packages, and the pinned recipes and files for all project packs. Add `--config FILE` to select a separate project manifest. The command reports failed inputs together and exits nonzero if any fail. It uses no network, VM, or project hooks.
