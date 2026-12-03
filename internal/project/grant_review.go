@@ -8,10 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 type GrantOptions struct {
-	Repo, Config, Name, Endpoint, SSHHost, SimulatorTemplate string
+	Repo, Config, Name, Endpoint, SSHHost, SimulatorTemplate, ExpiresAt string
 }
 
 type GrantReview struct {
@@ -25,6 +26,7 @@ type GrantReview struct {
 	Runtime           string   `json:"runtime,omitempty"`
 	Device            string   `json:"device_type,omitempty"`
 	SimulatorTemplate string   `json:"simulator_template,omitempty"`
+	ExpiresAt         string   `json:"expires_at,omitempty"`
 	HostConfig        string   `json:"host_config"`
 	Action            string   `json:"action"`
 	Approval          string   `json:"approval,omitempty"`
@@ -64,9 +66,12 @@ func ReviewGrant(home string, o GrantOptions) (GrantEdit, error) {
 	if err != nil {
 		return edit, err
 	}
-	desired := grant{Service: request, Repo: repo, HostEndpoint: o.Endpoint, SSHHost: o.SSHHost, TemplateID: o.SimulatorTemplate}
+	desired := grant{Service: request, Repo: repo, HostEndpoint: o.Endpoint, SSHHost: o.SSHHost, TemplateID: o.SimulatorTemplate, Expiry: o.ExpiresAt}
 	if err := bindService(&request, desired); err != nil {
 		return edit, err
+	}
+	if !request.ExpiresAt.IsZero() {
+		desired.Expiry = request.ExpiresAt.Format(time.RFC3339Nano)
 	}
 	path := filepath.Join(hostDir, "config.toml")
 	root, err := os.OpenRoot(hostDir)
@@ -110,7 +115,7 @@ func ReviewGrant(home string, o GrantOptions) (GrantEdit, error) {
 	review := GrantReview{
 		Repo: repo, Operation: request.Kind, Service: o.Name, Endpoint: endpoint,
 		Methods: methods, GuestPort: request.Port, Image: request.Image, Runtime: request.Runtime,
-		Device: request.Device, SimulatorTemplate: request.Template, HostConfig: path, Action: action,
+		Device: request.Device, SimulatorTemplate: request.Template, ExpiresAt: desired.Expiry, HostConfig: path, Action: action,
 	}
 	signature, err := json.Marshal(struct {
 		Review   GrantReview
@@ -198,7 +203,7 @@ func findExistingGrant(grants []grant, repo, name string) (int, error) {
 }
 
 func equalGrant(a, b grant) bool {
-	return a.Repo == b.Repo && a.HostEndpoint == b.HostEndpoint && a.SSHHost == b.SSHHost && a.TemplateID == b.TemplateID &&
+	return a.Repo == b.Repo && a.HostEndpoint == b.HostEndpoint && a.SSHHost == b.SSHHost && a.TemplateID == b.TemplateID && a.Expiry == b.Expiry &&
 		a.Name == b.Name && a.Kind == b.Kind && a.Port == b.Port && a.Image == b.Image && a.Runtime == b.Runtime && a.Device == b.Device &&
 		slices.Equal(a.Methods, b.Methods)
 }

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/broker"
@@ -203,15 +204,16 @@ func (g *Guest) LinuxImage() (assets.LinuxImage, error) {
 }
 
 type Service struct {
-	Name     string   `toml:"name" json:"name"`
-	Kind     string   `toml:"kind" json:"kind"`
-	Port     int      `toml:"port" json:"port"`
-	Methods  []string `toml:"methods" json:"methods"`
-	Endpoint string   `toml:"-" json:"endpoint"`
-	Image    string   `toml:"image" json:"image,omitempty"`
-	Runtime  string   `toml:"runtime" json:"runtime,omitempty"`
-	Device   string   `toml:"device_type" json:"device_type,omitempty"`
-	Template string   `toml:"-" json:"simulator_template,omitempty"`
+	Name      string    `toml:"name" json:"name"`
+	Kind      string    `toml:"kind" json:"kind"`
+	Port      int       `toml:"port" json:"port"`
+	Methods   []string  `toml:"methods" json:"methods"`
+	Endpoint  string    `toml:"-" json:"endpoint"`
+	Image     string    `toml:"image" json:"image,omitempty"`
+	Runtime   string    `toml:"runtime" json:"runtime,omitempty"`
+	Device    string    `toml:"device_type" json:"device_type,omitempty"`
+	Template  string    `toml:"-" json:"simulator_template,omitempty"`
+	ExpiresAt time.Time `toml:"-" json:"expires_at,omitzero"`
 }
 
 const AndroidEmulator = "android-emulator"
@@ -229,6 +231,7 @@ type grant struct {
 	HostEndpoint string `toml:"endpoint"`
 	SSHHost      string `toml:"ssh_host"`
 	TemplateID   string `toml:"simulator_template"`
+	Expiry       string `toml:"expires_at,omitempty"`
 }
 
 type hostGrants struct {
@@ -529,6 +532,11 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 }
 
 func bindService(s *Service, g grant) error {
+	expiresAt, err := grantExpiry(g.Expiry)
+	if err != nil {
+		return err
+	}
+	s.ExpiresAt = expiresAt
 	if s.Kind == IOSSimulator {
 		if !iosRuntime.MatchString(s.Runtime) || !iosDevice.MatchString(s.Device) ||
 			s.Image != "" || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
@@ -568,4 +576,15 @@ func bindService(s *Service, g grant) error {
 	}
 	s.Endpoint = g.HostEndpoint
 	return nil
+}
+
+func grantExpiry(value string) (time.Time, error) {
+	if value == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, value)
+	if err != nil || t.IsZero() || (!strings.HasSuffix(value, "Z") && !strings.HasSuffix(value, "+00:00")) {
+		return time.Time{}, errors.New("host grant expires_at must be UTC in RFC3339 format, for example 2031-01-02T15:04:05Z")
+	}
+	return t.UTC(), nil
 }
