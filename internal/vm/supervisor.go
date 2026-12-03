@@ -31,6 +31,9 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) 
 	var clockArgs []string
 	if accel == "kvm" || accel == "hvf" {
 		cpu = "host"
+	} else if accel == "whpx" && sp.IsWindowsGuest() {
+		// Windows Server 2025 needs CPU features missing from the default qemu64 model.
+		cpu = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+3dnowprefetch,-svm"
 	}
 	if GuestArch == "arm64" {
 		machine = "virt,highmem=on"
