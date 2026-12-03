@@ -169,9 +169,12 @@ Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 
 
 ```sh
 karibako export fix-parser --commits --artifacts
+karibako review fix-parser
 ```
 
-Then fetch the exported branch into your host checkout to inspect the diff:
+Review shows the latest exported commits and the diff against the imported revision. It works from the local staging repository after the sandbox is destroyed and leaves your checkout untouched. For older exports, run the review while the original sandbox record is still present or re-export before destroying the sandbox.
+
+To bring the exported branch into your host checkout, fetch it from the staging repository:
 
 - **PowerShell (Windows):**
   ```powershell

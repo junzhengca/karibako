@@ -127,7 +127,7 @@ func TestWindowsGuestWorkspaceRoundTripAndPacks(t *testing.T) {
 	write(t, art, "build.log", "ok\n")
 	dirty(true)
 
-	if err := ExportSelectedFor(run, state, "winbox", true, true, GuestWindows); err != nil {
+	if err := ExportSelectedFor(run, state, "winbox", true, true, GuestWindows, ""); err != nil {
 		t.Fatal(err)
 	}
 	dirty(false)

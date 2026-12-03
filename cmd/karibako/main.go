@@ -48,6 +48,7 @@ const usage = `Karibako · local coding sandboxes
   karibako export NAME [--commits] [--artifacts]
   karibako verify-export NAME GENERATION
   karibako export NAME --patch
+  karibako review NAME
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
@@ -452,6 +453,13 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintf(out, "%s %s %s\n", *state, a[0], *id)
 		return nil
+	case "review":
+		if len(a) != 1 {
+			return errors.New("usage: review NAME")
+		}
+		// Older exports have no saved baseline. Use the original instance if present.
+		sp, _ := s.Read(a[0])
+		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
 	case "_supervise":
 		if len(a) != 1 {
 			return errors.New("missing sandbox name")
@@ -810,7 +818,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err = boot(ctx, s, sp); err != nil {
 			return err
 		}
-		if err = workspace.ExportSelectedFor(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS()); err != nil {
+		if err = workspace.ExportSelectedFor(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, filepath.Join(s.Home, "exports", sp.Name))
