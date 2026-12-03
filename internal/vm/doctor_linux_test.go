@@ -1,3 +1,5 @@
+//go:build linux && (amd64 || arm64)
+
 package vm
 
 import (
@@ -13,7 +15,7 @@ func TestDoctorRejectsQEMUWithoutKVM(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("KARIBAKO_QEMU_DIR", dir)
 	t.Setenv("PATH", t.TempDir())
-	qemu := filepath.Join(dir, "qemu-system-x86_64")
+	qemu := filepath.Join(dir, qemuSystemBinary)
 	script := `#!/bin/sh
 case "$*" in
   --version) echo "QEMU test build" ;;
@@ -25,7 +27,7 @@ esac
 		t.Fatal(err)
 	}
 	d := Doctor()
-	if d.Host != "linux/amd64" || d.QEMU != qemu || d.QEMUVersion != "QEMU test build" {
+	if d.Host != "linux/"+GuestArch || d.QEMU != qemu || d.QEMUVersion != "QEMU test build" {
 		t.Fatalf("unexpected QEMU diagnostics: %+v", d)
 	}
 	if d.KVM {
@@ -62,7 +64,11 @@ func TestLinuxDiagnosticsDistinguishNativeFromWSL2(t *testing.T) {
 	if isWSL2() {
 		t.Fatal("detected native Linux kernel as WSL2")
 	}
-	if _, _, got := describeHypervisorProblem(errors.New("unavailable")); strings.Contains(got, "WSL2") || !strings.Contains(got, "AMD-V") {
+	nativeRemedy := "AMD-V"
+	if GuestArch == "arm64" {
+		nativeRemedy = "ARM64 KVM"
+	}
+	if _, _, got := describeHypervisorProblem(errors.New("unavailable")); strings.Contains(got, "WSL2") || !strings.Contains(got, nativeRemedy) {
 		t.Fatalf("unexpected native KVM message: %q", got)
 	}
 	if got := gitRemedy(); strings.Contains(got, "WSL") || !strings.Contains(got, "Ubuntu") || !strings.Contains(got, "Fedora") {
@@ -86,14 +92,18 @@ func TestDoctorOffersRemedyForMissingAccelerator(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("KARIBAKO_QEMU_DIR", dir)
 	script := "#!/bin/sh\ncase \"$*\" in\n  --version) echo QEMU ;;\n  '-accel help') echo tcg ;;\nesac\n"
-	for _, name := range []string{"qemu-system-x86_64", "qemu-img"} {
+	for _, name := range []string{qemuSystemBinary, "qemu-img"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	d := DoctorForFirmware("uefi")
+	qemuPackage := "qemu-system-x86"
+	if GuestArch == "arm64" {
+		qemuPackage = "qemu-system-arm"
+	}
 	for _, finding := range d.Findings {
-		if finding.Check == "qemu-accelerator" && strings.Contains(finding.Remedy, "qemu-system-x86") {
+		if finding.Check == "qemu-accelerator" && strings.Contains(finding.Remedy, qemuPackage) {
 			return
 		}
 	}

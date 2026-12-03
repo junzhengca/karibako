@@ -13,6 +13,7 @@ def selected(*paths):
 
 assert selected("docs/releases.md", "README.md") == set()
 assert selected("install.ps1", "internal/vm/doctor_windows_amd64.go", "internal/seed/windows.go") == set()
+assert selected("internal/vm/platform_linux.go", "internal/vm/doctor_linux_test.go") == set()
 assert selected("internal/ios/worker_darwin.go", "internal/vm/ios.go") == {"packages"}
 assert selected("internal/vm/android.go") == {"packages"}
 assert selected("internal/project/config_test.go") == {"packages"}

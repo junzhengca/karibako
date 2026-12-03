@@ -29,6 +29,12 @@ image = "system-images;android-35;default;x86_64"
 	}
 	file(t, home, "config.toml", grant)
 	cfg, err := Load(repo, home)
+	if hostArch != "amd64" {
+		if err == nil || !strings.Contains(err.Error(), "Android emulators require an x64 Windows or Linux host") {
+			t.Fatalf("expected architecture-specific denial, got %v", err)
+		}
+		return
+	}
 	if err != nil || len(cfg.Services) != 1 {
 		t.Fatalf("approved emulator: %v, %v", cfg.Services, err)
 	}
