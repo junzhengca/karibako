@@ -42,29 +42,29 @@ func (f *projectLockFlags) register(fs *flag.FlagSet) {
 	})
 }
 
-func (f projectLockFlags) apply(operation string, o *options) error {
+func (f projectLockFlags) apply(operation string, o *options) (string, error) {
 	if f.match == "" && f.write == "" {
-		return nil
+		return "", nil
 	}
 	if f.write != "" && (operation != "plan" || f.match != "") {
-		return errors.New("--write-lock is only available on plan, without --lock")
+		return "", errors.New("--write-lock is only available on plan, without --lock")
 	}
 	active, err := resolveProjectLock(*o)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if f.write != "" {
-		return writeProjectLock(f.write, active)
+		return "", writeProjectLock(f.write, active)
 	}
 	saved, err := readProjectLock(f.match)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := saved.check(active); err != nil {
-		return err
+		return "", err
 	}
 	o.ref = active.Commit
-	return nil
+	return lockDigest(saved)
 }
 
 type lockedGuest struct {
