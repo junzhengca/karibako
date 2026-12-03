@@ -66,6 +66,7 @@ const usage = `Karibako · local coding sandboxes
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako checkpoint NAME CHECKPOINT
+  karibako restore CHECKPOINT NAME
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
   karibako list | inspect NAME
@@ -74,6 +75,9 @@ const usage = `Karibako · local coding sandboxes
   karibako disk-usage
   karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
   karibako cleanup apply SELECTION.json
+  karibako archive NAME FILE
+  karibako verify-archive FILE
+  karibako import-archive FILE NAME
 
 List accepts --json, --repo PATH, --label KEY=VALUE, and --state running|stopped.
 Create copies a committed Git ref, or initializes an empty guest repository.
@@ -937,6 +941,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New("usage: service revoke INSTANCE_ID BINDING")
 		}
 		return s.RevokeService(a[1], a[2])
+	case "restore":
+		if len(a) != 2 {
+			return errors.New("usage: restore CHECKPOINT NAME")
+		}
+		sp, err := s.Restore(ctx, a[0], a[1])
+		if err == nil {
+			return jsonOut(out, sp)
+		}
+		return err
 	case "cleanup":
 		if len(a) > 0 && a[0] == "preview" {
 			return cleanupPreview(s, a[1:], out, errout)
@@ -945,6 +958,24 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return cleanupApply(ctx, s, a[1], out)
 		}
 		return errors.New("usage: cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE] | cleanup apply SELECTION.json")
+	case "import-archive":
+		if len(a) != 2 {
+			return errors.New("usage: import-archive FILE NAME")
+		}
+		sp, err := s.ImportArchive(ctx, a[0], a[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, sp)
+	case "verify-archive":
+		if len(a) != 1 {
+			return errors.New("usage: verify-archive FILE")
+		}
+		manifest, err := s.VerifyArchive(ctx, a[0])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, manifest)
 	case "disk-usage":
 		if len(a) != 0 {
 			return errors.New("usage: disk-usage")
@@ -958,7 +989,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return listSandboxes(s, a, out, errout)
 	}
 	switch op {
-	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "archive":
 	default:
 		return fmt.Errorf("unknown command %q", op)
 	}
@@ -1042,6 +1073,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			fmt.Fprintln(out, path)
 		}
 		return err
+	case "archive":
+		if len(a) != 1 {
+			return errors.New("usage: archive NAME FILE")
+		}
+		return s.Archive(ctx, sp, a[0])
 	case "resume-setup":
 		var choice string
 		switch {
