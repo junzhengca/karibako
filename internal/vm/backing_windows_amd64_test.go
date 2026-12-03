@@ -46,7 +46,7 @@ func TestWindowsColdStartProtectsBackingImage(t *testing.T) {
 	cfg.Guest.Image = filepath.Base(base)
 	cfg.Guest.SHA256 = fmt.Sprintf("%x", sha256.Sum256(trusted))
 	cfg.Guest.Firmware = project.FirmwareBIOS
-	sp, err := s.Prepare("win", base, base, "", "", cfg)
+	sp, err := s.Prepare("win", base, base, "", "", cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

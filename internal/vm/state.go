@@ -73,6 +73,7 @@ type Spec struct {
 	ConfigPath  string              `json:"config_path,omitempty"`
 	Tasks       map[string][]string `json:"tasks,omitempty"`
 	Services    []project.Service   `json:"services,omitempty"`
+	Labels      map[string]string   `json:"labels,omitempty"`
 	GuestInit   string              `json:"guest_init,omitempty"`
 	GuestOS     string              `json:"guest_os,omitempty"`
 	Firmware    string              `json:"firmware,omitempty"`

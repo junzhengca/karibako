@@ -24,7 +24,7 @@ import (
 )
 
 // Prepare publishes the complete disk and seed together. A failed preparation has no public instance name.
-func (s Store) Prepare(name, base, bridge, repo, configPath string, config project.Config) (Spec, error) {
+func (s Store) Prepare(name, base, bridge, repo, configPath string, config project.Config, labels map[string]string) (Spec, error) {
 	var sp Spec
 	if err := config.Validate(); err != nil {
 		return sp, err
@@ -128,7 +128,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)
 	}
-	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem, DiskGiB: diskGiB, Repo: repo, ConfigPath: configPath, Tasks: config.Tasks, Services: config.Services}
+	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem, DiskGiB: diskGiB, Repo: repo, ConfigPath: configPath, Tasks: config.Tasks, Services: config.Services, Labels: labels}
 	if config.Guest.OS == project.GuestWindows {
 		sp.GuestOS = project.GuestWindows
 		sp.Firmware = config.Guest.Firmware
