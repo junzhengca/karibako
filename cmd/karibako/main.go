@@ -31,7 +31,7 @@ var version = "dev"
 
 const usage = `Karibako · local coding sandboxes
 
-  karibako doctor [--json] [--boot-test]
+  karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
@@ -457,17 +457,21 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fs := flag.NewFlagSet(op, flag.ContinueOnError)
 		fs.SetOutput(errout)
 		asJSON := fs.Bool("json", false, "JSON output")
-		bootTest := fs.Bool("boot-test", false, "exercise real guest")
+		bootTest := fs.Bool("boot-test", false, "exercise the default Alpine guest")
+		firmware := fs.String("firmware", project.DefaultConfig(project.GuestLinux).Guest.Firmware, "guest firmware")
 		if err = fs.Parse(a); err != nil {
 			return err
 		}
 		if fs.NArg() > 0 {
 			return errors.New("unexpected doctor argument")
 		}
+		if *firmware != project.FirmwareUEFI && (*firmware != project.FirmwareBIOS || vm.GuestArch == "arm64") {
+			return fmt.Errorf("unsupported Linux guest firmware %q on %s", *firmware, vm.Host)
+		}
 		d := struct {
 			vm.Diagnostics
 			BootTest string `json:"boot_test,omitempty"`
-		}{Diagnostics: vm.Doctor()}
+		}{Diagnostics: vm.DoctorForFirmware(*firmware)}
 		if *bootTest {
 			d.BootTest = "skipped"
 			if len(d.Problems) == 0 {

@@ -20,12 +20,12 @@ type acceleratorStatus struct {
 	HVF  bool `json:"hvf"`
 }
 
-func formatHypervisorProblem(err error) string {
-	return fmt.Sprintf("HVF unavailable: %v. Run Karibako on native macOS hardware with Hypervisor.framework support.", err)
+func describeHypervisorProblem(err error) (check, detail, remedy string) {
+	return "hvf", fmt.Sprintf("HVF unavailable: %v", err), "Run Karibako on native macOS hardware with Hypervisor.framework support."
 }
 
-func gitMissingProblem() string {
-	return "Git is missing; install Xcode Command Line Tools (xcode-select --install) or Homebrew git"
+func gitRemedy() string {
+	return "Install Xcode Command Line Tools (xcode-select --install) or Homebrew git."
 }
 
 func probeHypervisor() error {

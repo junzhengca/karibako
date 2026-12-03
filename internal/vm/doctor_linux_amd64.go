@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -24,18 +25,22 @@ func isWSL2() bool {
 	return strings.Contains(lower, "microsoft") && strings.Contains(lower, "wsl2")
 }
 
-func formatHypervisorProblem(err error) string {
-	if isWSL2() {
-		return fmt.Sprintf("KVM unavailable: %v. Check WSL2 nested virtualization and read/write access to /dev/kvm for the current user (usually the kvm group).", err)
+func describeHypervisorProblem(err error) (check, detail, remedy string) {
+	detail = fmt.Sprintf("KVM unavailable: %v", err)
+	if errors.Is(err, os.ErrPermission) {
+		return "kvm-device-permission", detail, "Give the current user read/write access to /dev/kvm (usually by joining the kvm group), then start a new login session."
 	}
-	return fmt.Sprintf("KVM unavailable: %v. Enable hardware virtualization (AMD-V / Intel VT-x) in firmware, load kvm_amd or kvm_intel, and ensure read/write access to /dev/kvm for the current user (usually the kvm group).", err)
+	if isWSL2() {
+		return "kvm", detail, "Check WSL2 nested virtualization and read/write access to /dev/kvm for the current user (usually the kvm group)."
+	}
+	return "kvm", detail, "Enable hardware virtualization (AMD-V / Intel VT-x) in firmware, load kvm_amd or kvm_intel, and check read/write access to /dev/kvm."
 }
 
-func gitMissingProblem() string {
+func gitRemedy() string {
 	if isWSL2() {
-		return "Git is missing; install git in the WSL distribution"
+		return "Install git in the WSL distribution."
 	}
-	return "Git is missing; install git (for example, apt install git on Ubuntu or dnf install git-core on Fedora)"
+	return "Install git (apt install git on Ubuntu or dnf install git-core on Fedora)."
 }
 
 type acceleratorStatus struct {

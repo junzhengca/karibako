@@ -56,6 +56,9 @@ karibako image pull
 karibako doctor --json --boot-test
 ```
 
+Doctor reports each failed check and a suggested host fix. Use `doctor --json` for structured findings. For a UEFI guest on x86-64, add `--firmware uefi` to check the firmware files. The boot test exercises the default Alpine guest.
+
+
 Keep the built `karibako`, `guestbridge`, and `apks/` together. For a custom QEMU installation, set `KARIBAKO_QEMU_DIR` to the directory containing both `qemu-system-x86_64` and `qemu-img`.
 
 For an offline source build, cache Go modules ahead of time with `go mod download`, supply the verified `apks/` directory, and place the pinned Alpine qcow2 image in `$KARIBAKO_HOME/images/`:
