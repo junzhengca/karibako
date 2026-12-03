@@ -373,7 +373,12 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 history_home=$state
 if [ -z "$history_home" ]; then
-    history_home=$(su -s /bin/sh - "$user" -c 'printf "%s" "${XDG_CACHE_HOME:-$HOME/.cache}/Karibako"' 9<&- </dev/null)
+    # Minimal Fedora images acquire su during dependency setup below.
+    if command -v getent >/dev/null 2>&1; then
+        history_home=$(getent passwd "$user" | awk -F: 'NR == 1 && $6 ~ /^\// {print $6 "/.cache/Karibako"}')
+    else
+        history_home=$(awk -F: -v user="$user" '$1 == user && $6 ~ /^\// {print $6 "/.cache/Karibako"; exit}' /etc/passwd)
+    fi
 fi
 install_history=$(start_install_history "$history_home") || echo 'karibako setup: could not start installer history' >&2
 
@@ -415,6 +420,13 @@ case "$distro" in
         fi
         ;;
 esac
+
+if [ -n "$install_history" ] && [ -z "$state" ]; then
+    login_home=$(su -s /bin/sh - "$user" -c 'printf "%s" "${XDG_CACHE_HOME:-$HOME/.cache}/Karibako"' 9<&- </dev/null) &&
+        printf '%s\n' "$login_home" > "$install_history/.data-home" &&
+        mv -f "$install_history/.data-home" "$install_history/data-home" ||
+        echo 'karibako setup: could not resolve the login data home for installer history' >&2
+fi
 
 work=$(mktemp -d)
 cd "$work"
