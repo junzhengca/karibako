@@ -40,6 +40,10 @@ Join-Path $dir.FullName 'karibako.cmd'
     Set-Content -LiteralPath (Join-Path $package.FullName 'karibako.cmd') -Value @'
 @echo off
 if "%*"=="version" (echo v0.1.0-preview.1& exit /b 0)
+if "%~1"=="upgrade-check" (
+  if exist "%LOCALAPPDATA%\future-state" exit /b 50
+  exit /b 0
+)
 if "%*"=="doctor --json" (echo {"whpx":true,"problems":[]}& exit /b 0)
 if "%*"=="image pull" (echo pulled>"%LOCALAPPDATA%\image-pulled"& exit /b 0)
 if not "%*"=="doctor --boot-test" exit /b 47
