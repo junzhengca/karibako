@@ -15,6 +15,8 @@ New background runs use task status version 3 to store the requested task and it
 
 New sandboxes that request packs record their recipe pins in a versioned `packs.json` alongside `instance.json`. The inventory includes these pins even when a pack has been removed from the local cache. Older sandbox records remain readable and have no recorded pack references. The guest and existing supervisors need no migration or restart.
 
+A new sandbox's optional `pack-receipt.json` records its pack plan and verified transfer outcome. Setup progress version 3 stores known exit codes and explicitly skipped commands for these receipts. The CLI still reads versions 1 and 2, and older CLIs refuse to resume version 3. The files are held on the host and need no supervisor or guest protocol conversion. Existing sandboxes without a receipt continue to work.
+
 Pack disk budgets use setup progress version 2 to record each disk check together with the exact pending guest commands. The CLI resumes existing version 1 records without conversion. An older CLI refuses version 2 progress before running a setup command. The checks use existing guest commands over SSH, so a live supervisor needs no restart.
 
 ## Build and test

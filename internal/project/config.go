@@ -67,6 +67,7 @@ type Config struct {
 	Files            []File                 `json:"files,omitempty"`
 	PackComponents   map[string][]string    `json:"pack_components,omitempty"`
 	PackDisk         map[int]PackDiskBudget `json:"-"`
+	PackSelections   []PackSelection        `json:"-"`
 	Services         []Service              `json:"services,omitempty"`
 }
 
@@ -230,6 +231,15 @@ type PackPin struct {
 	Version    string   `toml:"version" json:"version"`
 	SHA256     string   `toml:"sha256" json:"sha256"`
 	Components []string `toml:"components,omitempty" json:"components,omitempty"`
+}
+
+// PackSelection records the files and setup range chosen for a pinned pack.
+type PackSelection struct {
+	Recipe        PackPin  `json:"recipe"`
+	Components    []string `json:"selected_components,omitempty"`
+	Payloads      []File   `json:"payloads"`
+	FirstSetup    int      `json:"first_setup_command,omitempty"`
+	SetupCommands int      `json:"setup_commands"`
 }
 
 func (c Config) PackPins() []PackPin {
