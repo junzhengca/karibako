@@ -41,7 +41,7 @@ const usage = `Karibako · local coding sandboxes
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree] [--offline] -- COMMAND [ARG...]
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
-  karibako task NAME TASK [ARG...]
+  karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako forward NAME HOST_PORT GUEST_PORT
