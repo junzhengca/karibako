@@ -1,7 +1,7 @@
 name: Beta native Windows WHPX interrupt routing comparison
 on:
   push:
-    branches: [codex/beta-windows-whpx-irq-proof]
+    branches: [codex/beta-windows-whpx-hyperv-prep]
 permissions:
   contents: read
 jobs:
@@ -27,6 +27,6 @@ jobs:
           git checkout HEAD -- internal/vm/supervisor.go
           if ($LASTEXITCODE) { throw 'Could not restore the experimental supervisor.' }
           .\scripts\build.ps1
-      - name: Prepare the Windows guest and compare both WHPX runs
+      - name: Prepare the Windows guest in Hyper-V and compare pinned WHPX runs
         shell: powershell
         run: .\scripts\beta-real-windows-image-proof.ps1

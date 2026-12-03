@@ -9,26 +9,24 @@ function Run-Command($Command, [string[]]$Arguments) {
 function Download ($URL, $Path) {
     Run-Command curl.exe @('--fail', '--location', '--retry', '2', '--silent', '--show-error', '--output', $Path, $URL)
 }
+function Find-GuestRoot($Disk) {
+    $volume = Get-Partition -DiskNumber $Disk.Number |
+        Where-Object { $_.DriveLetter -and (Test-Path ('{0}:\Windows\System32\Config\SYSTEM' -f $_.DriveLetter)) } |
+        ForEach-Object { '{0}:\' -f $_.DriveLetter } | Select-Object -First 1
+    if (!$volume -or $volume -eq ($env:SystemDrive + '\')) { throw 'Mounted offline Windows system volume was not found.' }
+    $volume
+}
 
 $work = Join-Path $env:RUNNER_TEMP 'kb-real-windows'
 $null = New-Item -ItemType Directory -Path $work
 Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free,Root
-$hyperVService = Get-Service -Name vmms -ErrorAction SilentlyContinue
-$hyperVCmdlet = Get-Command Get-VMHost -ErrorAction SilentlyContinue
-if ($hyperVService.Status -eq 'Running' -and $hyperVCmdlet) {
-    $hyperVHost = Get-VMHost -ErrorAction SilentlyContinue
-    Write-Host "Hyper-V fallback preflight: vmms running, Get-VMHost returned $($null -ne $hyperVHost)."
-} else {
-    Write-Host "Hyper-V fallback preflight: vmms status '$($hyperVService.Status)', Get-VMHost available $($null -ne $hyperVCmdlet)."
-}
+if ((Get-Service -Name vmms).Status -ne 'Running' -or !(Get-VMHost)) { throw 'The runner does not have an active Hyper-V management service.' }
 $installer = Join-Path $work 'qemu-pinned.exe'
 # Supply the verified immutable archive over HTTPS to the standard checksum checker.
 Run-Command curl.exe @('--proto', '=https', '--proto-redir', '=https', '--fail', '--location', '--retry', '2', '--silent', '--show-error', '--output', $installer, 'https://web.archive.org/web/20261130024255id_/https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe')
 $env:KARIBAKO_QEMU_DIR = & .\scripts\install-qemu.ps1 -InstallRoot (Join-Path $work 'qemu') -Installer $installer
 Remove-Item $installer
-$qemu = Join-Path $env:KARIBAKO_QEMU_DIR 'qemu-system-x86_64.exe'
 $imageTool = Join-Path $env:KARIBAKO_QEMU_DIR 'qemu-img.exe'
-$share = Join-Path $env:KARIBAKO_QEMU_DIR 'share'
 $cli = (Resolve-Path .\build\karibako.exe).Path
 $env:KARIBAKO_HOME = Join-Path $work 'state'
 $images = Join-Path $env:KARIBAKO_HOME 'images'
@@ -36,10 +34,11 @@ $null = New-Item -ItemType Directory -Path $images -Force
 Run-Command $cli @('doctor', '--json')
 
 $archive = Join-Path $work 'mingit.zip'
-$vhd = Join-Path $work 'server2025-eval.vhdx'
+$sourceVhd = Join-Path $work 'server2025-eval.vhdx'
+$vhd = Join-Path $work 'server2025-preparation.vhdx'
 $drivers = Join-Path $work 'virtio-win.iso'
 Write-Host 'Downloading the Microsoft Evaluation Center VHDX, then VirtIO and Git for Windows.'
-Download 'https://aka.ms/WinServ2025vhd-enus' $vhd
+Download 'https://aka.ms/WinServ2025vhd-enus' $sourceVhd
 Download 'https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso' $drivers
 if ((Get-FileHash $drivers -Algorithm SHA256).Hash -ne '303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d') {
     throw 'VirtIO driver ISO digest changed.'
@@ -48,7 +47,9 @@ Download 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windo
 if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '4a92850b6e917da4fd010669b614b55dccf5b0ec333a534cc4be4700dfefdafd') {
     throw 'MinGit digest changed.'
 }
-Run-Command $imageTool @('info', '-f', 'vhdx', $vhd)
+Run-Command $imageTool @('info', '-f', 'vhdx', $sourceVhd)
+$sourceDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $sourceVhd).Hash
+Copy-Item -LiteralPath $sourceVhd -Destination $vhd
 
 Write-Host 'Installing VirtIO drivers and image preparation files into the offline evaluation image.'
 $iso = Mount-DiskImage -ImagePath $drivers -PassThru
@@ -57,10 +58,7 @@ try {
     $driverRoot = '{0}:\' -f ($iso | Get-Volume).DriveLetter
     $disk = $attached | Get-Disk
     Get-Partition -DiskNumber $disk.Number | Format-Table PartitionNumber,DriveLetter,Type,Size
-    $guestRoot = Get-Partition -DiskNumber $disk.Number |
-        Where-Object { $_.DriveLetter -and (Test-Path ('{0}:\Windows\System32\Config\SYSTEM' -f $_.DriveLetter)) } |
-        ForEach-Object { '{0}:\' -f $_.DriveLetter } | Select-Object -First 1
-    if (!$guestRoot -or $guestRoot -eq ($env:SystemDrive + '\')) { throw 'Mounted offline Windows system volume was not found.' }
+    $guestRoot = Find-GuestRoot $disk
     foreach ($driver in 'viostor','vioserial') {
         $parent = Join-Path $driverRoot $driver
         $driverDir = Join-Path $parent '2k25\amd64'
@@ -124,9 +122,9 @@ try {
     if (!(Get-ScheduledTask -TaskName KaribakoSeed)) { throw 'KaribakoSeed task missing' }
     Set-Service -Name KaribakoBetaPrep -StartupType Disabled
     Remove-Item -LiteralPath C:\Windows\Panther\unattend.xml -ErrorAction SilentlyContinue
-    Write-Host 'KARIBAKO-OFFICIAL-PREPARED'
+    Set-Content -LiteralPath C:\KaribakoPrep\result.txt -Value 'KARIBAKO-OFFICIAL-PREPARED' -Encoding ASCII
 } catch {
-    Write-Host "KARIBAKO-OFFICIAL-FAILED: $_"
+    Set-Content -LiteralPath C:\KaribakoPrep\result.txt -Value "KARIBAKO-OFFICIAL-FAILED: $_" -Encoding ASCII
 }
 shutdown.exe /s /f /t 3
 '@ | Set-Content -LiteralPath (Join-Path $prep 'prepare.ps1') -Encoding UTF8
@@ -148,38 +146,45 @@ shutdown.exe /s /f /t 3
 }
 Remove-Item $drivers, $archive
 
-$base = Join-Path $images 'windows-server-2025-eval.qcow2'
-Write-Host 'Converting the prepared VHDX to a standalone qcow2.'
-Run-Command $imageTool @('convert', '-p', '-c', '-f', 'vhdx', '-O', 'qcow2', $vhd, $base)
-Remove-Item $vhd
-$vars = Join-Path $work 'efivars.fd'
-Copy-Item (Join-Path $share 'edk2-i386-vars.fd') $vars
-$serial = Join-Path $work 'console.log'
-$resetLog = Join-Path $work 'qemu-reset.log'
-$args = @(
-    '-machine','q35,kernel-irqchip=off','-accel','whpx','-cpu','qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+3dnowprefetch,-svm','-m','4096','-smp','4','-display','none',
-    '-d','cpu_reset','-D',"`"$resetLog`"",
-    '-nic','none','-rtc','base=localtime,driftfix=slew',
-    '-drive',"if=pflash,format=raw,readonly=on,file=`"$(Join-Path $share 'edk2-x86_64-code.fd')`"",
-    '-drive',"if=pflash,format=raw,file=`"$vars`"",
-    '-drive',"file=`"$base`",format=qcow2,if=virtio",
-    '-device','virtio-serial-pci','-serial',"file:`"$serial`""
-)
-Write-Host 'Finishing the evaluation image OOBE with WHPX acceleration and the QEMU interrupt controller.'
-$guest = Start-Process -FilePath $qemu -ArgumentList $args -PassThru -RedirectStandardError (Join-Path $work 'qemu.stderr')
+Write-Host 'Finishing Windows evaluation setup in an isolated Generation 2 Hyper-V VM.'
+$vmName = 'kb-prep-' + [guid]::NewGuid().ToString('N')
+$vm = New-VM -Name $vmName -Generation 2 -MemoryStartupBytes 4GB -BootDevice VHD -VHDPath $vhd -Path $work
 try {
-    if (!$guest.WaitForExit(1200000)) { throw 'Windows evaluation preparation took longer than twenty minutes.' }
+    Set-VM -VM $vm -ProcessorCount 4 -AutomaticCheckpointsEnabled $false -CheckpointType Disabled
+    Get-VMNetworkAdapter -VM $vm | Remove-VMNetworkAdapter
+    if (Get-VMNetworkAdapter -VM $vm) { throw 'The preparation VM must have no network adapter.' }
+    Start-VM -VM $vm
+    $deadline = [DateTime]::UtcNow.AddMinutes(15)
+    do {
+        $state = (Get-VM -Id $vm.Id).State
+        if ($state -eq 'Off') { break }
+        Start-Sleep -Seconds 3
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($state -ne 'Off') { throw "The preparation VM did not shut down after fifteen minutes (state $state)." }
 } finally {
-    if (!$guest.HasExited) { $guest.Kill(); $guest.WaitForExit() }
-    if (Test-Path $serial) { Get-Content $serial | Out-Host }
-    Get-Content (Join-Path $work 'qemu.stderr') | Out-Host
-    if (Test-Path $resetLog) {
-        $resets = @(Select-String -Path $resetLog -Pattern '^CPU Reset')
-        Write-Host "QEMU recorded $($resets.Count) CPU reset entries."
-        $resets | Select-Object -Last 20 | ForEach-Object { Write-Host "$($_.LineNumber) $($_.Line)" }
+    try {
+        if ((Get-VM -Id $vm.Id).State -ne 'Off') { Stop-VM -VM $vm -TurnOff -Force }
+    } finally {
+        Remove-VM -VM $vm -Force
     }
 }
-if (!(Select-String -Path $serial -SimpleMatch 'KARIBAKO-OFFICIAL-PREPARED' -Quiet)) { throw 'No preparation success marker.' }
+
+$prepared = Mount-DiskImage -ImagePath $vhd -Access ReadOnly -PassThru
+try {
+    $guestRoot = Find-GuestRoot ($prepared | Get-Disk)
+    $result = Join-Path $guestRoot 'KaribakoPrep\result.txt'
+    if (!(Test-Path -LiteralPath $result)) { throw 'The Hyper-V preparation VM shut down without a result marker.' }
+    $marker = (Get-Content -LiteralPath $result -Raw).Trim()
+    Write-Host $marker
+    if ($marker -ne 'KARIBAKO-OFFICIAL-PREPARED') { throw 'Windows guest preparation did not succeed.' }
+} finally {
+    Dismount-DiskImage -ImagePath $vhd | Out-Null
+}
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $sourceVhd).Hash -ne $sourceDigest) { throw 'The downloaded evaluation image changed during preparation.' }
+$base = Join-Path $images 'windows-server-2025-eval.qcow2'
+Write-Host 'Converting the prepared VHDX to a standalone qcow2 before launching pinned WHPX.'
+Run-Command $imageTool @('convert', '-m', '8', '-f', 'vhdx', '-O', 'qcow2', $vhd, $base)
+Run-Command $imageTool @('check', '-q', '-f', 'qcow2', $base)
 $hash = (Get-FileHash -Algorithm SHA256 $base).Hash.ToLowerInvariant()
 Run-Command $imageTool @('info', $base)
 
