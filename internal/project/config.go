@@ -54,6 +54,8 @@ type Guest struct {
 }
 
 type Config struct {
+	Forwards map[string]int `json:"forwards,omitempty"`
+
 	manifest         manifest
 	packRequirements []resolvedPackRequirements
 	Source           string                 `json:"-"`
@@ -143,6 +145,14 @@ func (c *Config) Validate() error {
 	for _, service := range c.Services {
 		if service.Kind == AndroidEmulator && c.Guest.OS != GuestLinux {
 			return errors.New("Android emulator services require a Linux sandbox")
+		}
+	}
+	for name, port := range c.Forwards {
+		if !serviceName.MatchString(name) {
+			return fmt.Errorf("invalid project forward name %q", name)
+		}
+		if port < 1 || port > 65535 {
+			return fmt.Errorf("guest forward port for %q must be between 1 and 65535", name)
 		}
 	}
 	return nil
@@ -254,6 +264,7 @@ func (c Config) PackPins() []PackPin {
 }
 
 type manifest struct {
+	Forwards  map[string]int             `toml:"forwards"`
 	Guest     Guest                      `toml:"guest"`
 	Resources manifestResources          `toml:"resources"`
 	Tasks     map[string]any             `toml:"tasks"`
@@ -343,6 +354,7 @@ func LoadForProfilePlan(repo, home, source, guestOS, profile string, report func
 	cfg = DefaultConfig(manifestOS)
 	cfg.Source = source
 	cfg.manifest = project
+	cfg.Forwards = project.Forwards
 	cfg.Guest = project.Guest
 	if cfg.Guest.OS == "" {
 		cfg.Guest.OS = GuestLinux

@@ -11,6 +11,7 @@ on:
       - '!internal/assets/**/*_windows*'
       - '!internal/assets/**/*_arm64*'
       - 'internal/broker/broker.go'
+      - 'internal/gitformat/**'
       - 'internal/project/config.go'
       - 'internal/seed/**'
       - '!internal/seed/**/*_arm64*'
