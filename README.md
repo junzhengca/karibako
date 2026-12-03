@@ -155,6 +155,8 @@ karibako exec fix-parser -- git status --short
 karibako shell fix-parser
 ```
 
+For automation, `karibako run --receipt result.json -- COMMAND` writes the sandbox name and ID, imported commit, exit status, and elapsed milliseconds to a new JSON file after the guest command returns. The guest keeps stdout and the CLI preserves its exit status. Use a new path for each run.
+
 - Commands run inside the VM as the unprivileged `agent` user in `/workspace`.
 - **Input modes:**
   - `--repo . --ref HEAD` (default): imports the selected Git commit and its history.
