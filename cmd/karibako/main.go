@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -41,7 +42,11 @@ const usage = `Karibako · local coding sandboxes
   karibako image refs SHA256
   karibako init [--dir DIRECTORY] [--guest linux|windows] --task TASK -- COMMAND [ARG...]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
+  karibako pack receipt NAME
   karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
+  karibako pack list
+  karibako kit create FILE --repo CHECKOUT
+  karibako kit import --sha256 DIGEST FILE
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
@@ -56,6 +61,7 @@ const usage = `Karibako · local coding sandboxes
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
+  karibako ssh-config NAME
   karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
   karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
@@ -319,13 +325,7 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	if visited["config"] && o.configPath == "" {
 		return o, errors.New("--config requires a nonempty file path")
 	}
-	var cfg project.Config
-	var err error
-	if report != nil {
-		cfg, err = project.LoadForOfflineCheck(o.repo, home, o.configPath, report)
-	} else {
-		cfg, err = project.LoadFrom(o.repo, home, o.configPath)
-	}
+	cfg, err := project.LoadForPlan(o.repo, home, o.configPath, *guestOS, report)
 	if err != nil {
 		return o, err
 	}
@@ -522,15 +522,18 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		return sp, err
 	}
 	report("import")
-	if err = workspace.InstallPackFilesFor(remote(ctx, s, sp), o.config.Files, guestOS); err != nil {
-		return sp, fmt.Errorf("install pack files: %w", err)
+	packErr := workspace.InstallPackFilesFor(remote(ctx, s, sp), o.config.Files, guestOS)
+	hasPackReceipt := len(o.config.PackSelections) != 0
+	if hasPackReceipt {
+		packErr = errors.Join(packErr, s.RecordPackTransfer(sp, packErr == nil))
 	}
-	if err = s.InitSetup(sp, o.config.Hooks); err != nil {
+	if packErr != nil {
+		return sp, fmt.Errorf("install pack files: %w", packErr)
+	}
+	if err = s.InitSetup(sp, o.config.Hooks, o.config.PackDisk, hasPackReceipt); err != nil {
 		return sp, err
 	}
-	if err = s.ResumeSetup(sp, "", nil, func(argv []string) error {
-		return s.Run(ctx, sp, argv, nil, progressOut, progressOut)
-	}); err != nil {
+	if err = resumePackSetup(ctx, s, sp, "", nil, progressOut, progressOut); err != nil {
 		return sp, err
 	}
 	report("setup")
@@ -571,8 +574,36 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if op == "init" {
 		return initProject(a, out, errout)
 	}
+	if op == "kit" {
+		return kitCLI(a, out, errout)
+	}
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
+	}
+	if op == "_ssh-proxy" {
+		if len(a) != 3 {
+			return errors.New("missing editor proxy data home, sandbox or instance ID")
+		}
+		home, err := base64.RawURLEncoding.DecodeString(a[0])
+		if err != nil || !filepath.IsAbs(string(home)) {
+			return errors.New("invalid editor proxy data home")
+		}
+		return (vm.Store{Home: string(home)}).ProxyEditorSSH(ctx, a[1], a[2], in, out)
+	}
+	if op == "ssh-config" {
+		if len(a) != 1 {
+			return errors.New("usage: ssh-config NAME")
+		}
+		home, err := vm.StoreHome()
+		if err != nil {
+			return err
+		}
+		store := vm.Store{Home: home}
+		sp, err := store.Read(a[0])
+		if err != nil {
+			return err
+		}
+		return store.WriteSSHConfig(sp, out)
 	}
 	s, err := vm.Open()
 	if err != nil {
@@ -894,6 +925,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 					plan["base_sha512"] = image.Digest
 				}
 			}
+			if len(o.config.PackComponents) > 0 {
+				plan["pack_components"] = o.config.PackComponents
+			}
+
 			if len(o.labels) > 0 {
 				plan["labels"] = o.labels
 			}
@@ -1089,9 +1124,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		default:
 			return errors.New("usage: resume-setup NAME [--retry-uncertain|--skip-uncertain]")
 		}
-		err := s.ResumeSetup(sp, choice, func() error { return boot(ctx, s, sp) }, func(argv []string) error {
-			return s.Run(ctx, sp, argv, nil, out, errout)
-		})
+		err := resumePackSetup(ctx, s, sp, choice, func() error { return boot(ctx, s, sp) }, out, errout)
 		if err != nil {
 			return fmt.Errorf("sandbox %s retained: %w", sp.Name, err)
 		}

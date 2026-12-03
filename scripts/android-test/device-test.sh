@@ -14,6 +14,12 @@ until [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d
         echo "Android boot or ADB authorization timed out" >&2
         exit 1
     fi
+    # adb connect can keep an existing offline transport registered.
+    if [ "$((attempts % 10))" -eq 0 ] &&
+        adb devices | awk -v serial="$serial" '$1 == serial && $2 == "offline" { found = 1 } END { exit !found }'; then
+        echo "Reconnecting offline Android transport $serial" >&2
+        adb disconnect "$serial" >/dev/null 2>&1 || :
+    fi
     sleep 2
 done
 adb -s "$serial" shell "echo $1 > /data/local/tmp/karibako-marker"
@@ -34,7 +40,12 @@ grep 'INSTRUMENTATION_RESULT: karibako=dev.karibako.probe' /artifacts/instrument
 grep '^INSTRUMENTATION_CODE: -1' /artifacts/instrumentation.txt
 adb -s "$serial" logcat -d > /artifacts/logcat.txt
 adb -s "$serial" exec-out screencap -p > /artifacts/screen.png
-adb -s "$serial" shell screenrecord --time-limit 1 /data/local/tmp/karibako.mp4
+# Give the encoder time to start the MP4 muxer on a busy KVM host.
+adb -s "$serial" shell screenrecord --time-limit 5 /data/local/tmp/karibako.mp4 || {
+    status=$?
+    echo "Android screenrecord failed with exit status $status" >&2
+    exit "$status"
+}
 adb -s "$serial" pull /data/local/tmp/karibako.mp4 /artifacts/test.mp4
 printf '%s\n' "$1" > /workspace/result.txt
 git -C /workspace add result.txt
