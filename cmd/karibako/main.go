@@ -59,6 +59,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --cancel RUN_ID
   karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
   karibako forward NAME HOST_PORT GUEST_PORT
+  karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
   karibako forward NAME --project LABEL
@@ -1031,10 +1032,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintln(out, sp.Name)
 		return nil
 	case "service":
-		if len(a) != 3 || a[0] != "revoke" {
-			return errors.New("usage: service revoke INSTANCE_ID BINDING")
-		}
-		return s.RevokeService(a[1], a[2])
+		return serviceCLI(s, a, out, errout)
 	case "restore":
 		if len(a) != 2 {
 			return errors.New("usage: restore CHECKPOINT NAME")

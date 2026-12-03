@@ -197,6 +197,18 @@ When you use `--config`, grants still match the checkout selected by `--repo`. S
 
 To delay a named task until a guest service is ready, run `karibako task NAME --wait-port 8080 --wait-timeout 15s TASK`. Karibako waits for a TCP connection to the guest's loopback address, then runs the task. A timeout reports the guest endpoint and leaves the VM available.
 
+## Review and approve a host service request
+
+Review one service declared in the checkout. Supply its fixed HTTP endpoint from the host.
+
+```sh
+karibako service grant cache --repo CHECKOUT --endpoint http://127.0.0.1:8080
+```
+
+The review shows the canonical checkout, operation, endpoint, guest port, and allowed methods. To write the grant, repeat the command with `--approve DIGEST` using the review's `approval` value. A changed request or conflicting grant changes the review. If the action is `replace`, pass `--replace` along with the reviewed approval. Approval edits only that checkout's named grant in the host configuration.
+
+For Android, the review shows the requested SDK image and local emulator operation. For iOS, supply the host SSH alias with `--ssh-host` and the optional host template with `--simulator-template`. A local macOS simulator has no SSH alias. Use `--config FILE` when the project manifest is outside the checkout.
+
 ## Reach a development server in the guest
 
 Start the server on guest loopback, then use `karibako forward NAME 8000 3000` to reach guest port 3000 from Windows at `127.0.0.1:8000`. Use host port `0` to choose an available port and print the address. The listener lives for the duration of the foreground command. Stop it with Ctrl+C before stopping the VM. Forwards use the SSH identity and pinned host key of that sandbox.

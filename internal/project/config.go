@@ -231,6 +231,10 @@ type grant struct {
 	TemplateID   string `toml:"simulator_template"`
 }
 
+type hostGrants struct {
+	Grants []grant `toml:"grants"`
+}
+
 var validName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
 var serviceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 var validVersion = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){0,2}(-[A-Za-z0-9][A-Za-z0-9.-]*)?$`)
@@ -461,9 +465,7 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 	if rel, err := filepath.Rel(repo, hostDir); err == nil && filepath.IsLocal(rel) {
 		return nil, errors.New("host grants must be stored outside the checkout")
 	}
-	var host struct {
-		Grants []grant `toml:"grants"`
-	}
+	var host hostGrants
 	if err := readManifest(hostDir, "config.toml", "", &host); err != nil {
 		return nil, fmt.Errorf("project services need host grants: %w", err)
 	}
@@ -508,45 +510,62 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 			return nil, grantMismatch(filepath.Join(hostDir, "config.toml"), *s, []locatedGrant{g})
 		}
 		if s.Kind == IOSSimulator {
-			if hasIOS || !iosRuntime.MatchString(s.Runtime) || !iosDevice.MatchString(s.Device) ||
-				s.Image != "" || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
+			if hasIOS {
 				return nil, errors.New("declare one iOS simulator with an iOS runtime and device type and omit image, endpoint and methods")
 			}
-			if (g.SSHHost == "" && hostOS != "darwin") || (g.SSHHost != "" && !sshAlias.MatchString(g.SSHHost)) {
-				return nil, errors.New("iOS Simulator requires a macOS host or a valid host-granted ssh_host alias")
-			}
-			s.Endpoint = g.SSHHost
-			if g.TemplateID != "" && !iosTemplate.MatchString(g.TemplateID) {
-				return nil, errors.New("simulator_template must be a simulator UUID")
-			}
-			s.Template = g.TemplateID
 			hasIOS = true
-			continue
-		}
-		if s.Runtime != "" || s.Device != "" || g.SSHHost != "" || g.TemplateID != "" {
-			return nil, errors.New("runtime, device_type, ssh_host and simulator_template are only supported for iOS simulators")
 		}
 		if s.Kind == AndroidEmulator {
-			if hostArch != "amd64" || (hostOS != "windows" && hostOS != "linux") {
-				return nil, errors.New("Android emulators require an x64 Windows or Linux host")
-			}
-			if hasAndroid || !androidImage.MatchString(s.Image) || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
+			if hasAndroid {
 				return nil, errors.New("declare one Android emulator with an x86_64 SDK image and omit endpoint and methods")
 			}
 			hasAndroid = true
-			continue
 		}
-		if s.Image != "" {
-			return nil, fmt.Errorf("image is only supported for Android emulators")
+		if err := bindService(s, g.grant); err != nil {
+			return nil, err
 		}
-		if len(s.Methods) == 0 {
-			return nil, fmt.Errorf("service %q needs explicit methods", s.Name)
-		}
-		effective := broker.Grant{Name: s.Name, Kind: s.Kind, Endpoint: g.HostEndpoint, Methods: s.Methods}
-		if err := effective.Validate(); err != nil {
-			return nil, fmt.Errorf("service %q: %w", s.Name, err)
-		}
-		s.Endpoint = g.HostEndpoint
 	}
 	return requests, nil
+}
+
+func bindService(s *Service, g grant) error {
+	if s.Kind == IOSSimulator {
+		if !iosRuntime.MatchString(s.Runtime) || !iosDevice.MatchString(s.Device) ||
+			s.Image != "" || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
+			return errors.New("declare one iOS simulator with an iOS runtime and device type and omit image, endpoint and methods")
+		}
+		if (g.SSHHost == "" && hostOS != "darwin") || (g.SSHHost != "" && !sshAlias.MatchString(g.SSHHost)) {
+			return errors.New("iOS Simulator requires a macOS host or a valid host-granted ssh_host alias")
+		}
+		s.Endpoint = g.SSHHost
+		if g.TemplateID != "" && !iosTemplate.MatchString(g.TemplateID) {
+			return errors.New("simulator_template must be a simulator UUID")
+		}
+		s.Template = g.TemplateID
+		return nil
+	}
+	if s.Runtime != "" || s.Device != "" || g.SSHHost != "" || g.TemplateID != "" {
+		return errors.New("runtime, device_type, ssh_host and simulator_template are only supported for iOS simulators")
+	}
+	if s.Kind == AndroidEmulator {
+		if hostArch != "amd64" || (hostOS != "windows" && hostOS != "linux") {
+			return errors.New("Android emulators require an x64 Windows or Linux host")
+		}
+		if !androidImage.MatchString(s.Image) || g.HostEndpoint != "" || len(g.Methods) != 0 || len(s.Methods) != 0 {
+			return errors.New("declare one Android emulator with an x86_64 SDK image and omit endpoint and methods")
+		}
+		return nil
+	}
+	if s.Image != "" {
+		return errors.New("image is only supported for Android emulators")
+	}
+	if len(s.Methods) == 0 {
+		return fmt.Errorf("service %q needs explicit methods", s.Name)
+	}
+	effective := broker.Grant{Name: s.Name, Kind: s.Kind, Endpoint: g.HostEndpoint, Methods: s.Methods}
+	if err := effective.Validate(); err != nil {
+		return fmt.Errorf("service %q: %w", s.Name, err)
+	}
+	s.Endpoint = g.HostEndpoint
+	return nil
 }
