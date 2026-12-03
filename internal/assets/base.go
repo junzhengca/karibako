@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -68,34 +67,14 @@ func cache(home, filename, url, sum string, limit int64, offline bool, local str
 	} else if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errInvalidImage) {
 		return "", err
 	}
-	var source io.ReadCloser
-	if local != "" {
-		file, err := openImageFile(home, local)
-		if err != nil {
-			return "", err
-		}
-		defer file.Close()
-		source = file
-	} else {
-		client := http.Client{Timeout: timeout, CheckRedirect: func(req *http.Request, previous []*http.Request) error {
-			if len(previous) >= 10 {
-				return errors.New("too many image download redirects")
-			}
-			if previous[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
-				return errors.New("image download redirects must use HTTPS")
-			}
-			return nil
-		}}
-		res, err := client.Get(url)
-		if err != nil {
-			return "", fmt.Errorf("download base image: %w", err)
-		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			return "", fmt.Errorf("download base image from %s: %s", url, res.Status)
-		}
-		source = res.Body
+	if local == "" {
+		return downloadImage(path, url, sum, limit, timeout)
 	}
+	source, err := openImageFile(home, local)
+	if err != nil {
+		return "", err
+	}
+	defer source.Close()
 	tmp, err := os.CreateTemp(dir, ".base-*")
 	if err != nil {
 		return "", err
