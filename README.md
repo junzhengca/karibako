@@ -294,6 +294,8 @@ The matrix uses the configured tasks from the same host project configuration fo
 
 Karibako stops each sandbox after its cell finishes and retains its disk. Use the sandbox name from the manifest with `karibako inspect` or `karibako logs`. Start the sandbox again to interact with the workspace.
 
+Use `--workers N` to run up to N cells at a time. The default is one. The progress output identifies cells waiting for a worker or for shared host memory. Every worker uses the same memory queue as `start --wait`.
+
 ### Check offline inputs before starting a sandbox
 
 Run `karibako check offline --repo .` to verify the local base image, its offline provisioning packages, and the pinned recipes and files for all project packs. Add `--config FILE` to select a separate project manifest. The command reports failed inputs together and exits nonzero if any fail. It uses no network, VM, or project hooks.

@@ -47,7 +47,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
-  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK]
+  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
@@ -177,6 +177,7 @@ type options struct {
 	lfs                    bool
 	workspacePaths         []string
 	bundle                 string
+	waitForMemory          bool
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -472,7 +473,14 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if o.config.Guest.OS == project.GuestWindows {
 		report("image verification")
 	}
-	if err = bootWithProgress(ctx, s, sp, report); err != nil {
+	if o.waitForMemory {
+		err = s.StartWaitingWithProgress(ctx, sp, func() {
+			fmt.Fprintf(progressOut, "sandbox %s: waiting for host memory\n", name)
+		}, report)
+	} else {
+		err = bootWithProgress(ctx, s, sp, report)
+	}
+	if err != nil {
 		return sp, err
 	}
 	var head string
