@@ -1,6 +1,6 @@
 # Install the pinned Windows x64 release from GitHub or a local pair of assets.
 [CmdletBinding()]
-param([string]$AssetDirectory, [switch]$Check)
+param([string]$AssetDirectory, [switch]$Check, [string]$SelectVersion)
 
 function Get-KaribakoPath([string]$Path, [string]$Root, [string]$Bin) {
     $owned = '^' + [regex]::Escape($Root.TrimEnd('\')) + '\\windows-amd64-[a-f0-9]{16}$'
@@ -14,7 +14,27 @@ function Get-KaribakoPath([string]$Path, [string]$Root, [string]$Bin) {
     $entries -join ';'
 }
 
-function Set-KaribakoUserEnvironment([string]$Root, [string]$Bin, [string]$Qemu, [string[]]$ToolDirs) {
+function Send-KaribakoEnvironmentChange {
+    # Registry writes preserve the original PATH type. Notify Explorer about the update.
+    if (!('Karibako.EnvironmentNotification' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Karibako {
+    public static class EnvironmentNotification {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, IntPtr wParam,
+            string lParam, uint flags, uint timeout, out IntPtr result);
+    }
+}
+'@
+    }
+    $ignored = [IntPtr]::Zero
+    [void][Karibako.EnvironmentNotification]::SendMessageTimeout([IntPtr]0xffff, 0x1a, [IntPtr]::Zero,
+        'Environment', 2, 1000, [ref]$ignored)
+}
+
+function Set-KaribakoUserEnvironment([string]$Root, [string]$Bin, [string]$Qemu, [string[]]$ToolDirs, [switch]$PathOnly) {
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     try {
         $raw = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
@@ -28,6 +48,13 @@ function Set-KaribakoUserEnvironment([string]$Root, [string]$Bin, [string]$Qemu,
         if ($newPath -cne $raw) {
             $kind = if ($null -ne $raw) { $key.GetValueKind('Path') } else { 'ExpandString' }
             $key.SetValue('Path', $newPath, $kind)
+        }
+        if ($PathOnly) {
+            if ($newPath -cne $raw) {
+                try { Send-KaribakoEnvironmentChange }
+                catch { Write-Verbose 'PATH was selected. Sign out and back in if Explorer has not picked up the change.' }
+            }
+            return
         }
         # The User setter also broadcasts the changes to Explorer for new terminals.
         try { [Environment]::SetEnvironmentVariable('KARIBAKO_QEMU_DIR', $Qemu, 'User') }
@@ -118,12 +145,78 @@ function New-KaribakoInstallHistory([string]$Root, [string]$Tag, [string]$Previo
     $history
 }
 
-function Install-Karibako([string]$AssetDirectory, [switch]$Check) {
+function Test-KaribakoRetainedFiles([string]$Directory, [string]$Manifest, [string[]]$Required) {
+    $seen = @{}
+    foreach ($line in (Get-Content -LiteralPath $Manifest)) {
+        if ($line -notmatch '^([0-9a-f]{64})  ([a-z0-9][a-z0-9._+-]*)$' -or $seen.ContainsKey($Matches[2])) {
+            return $false
+        }
+        $expected, $name = $Matches[1], $Matches[2]
+        $path = Join-Path $Directory $name
+        $file = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+        if (!$file -or $file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-FileHash -LiteralPath $path).Hash -ne $expected) { return $false }
+        $seen[$name] = $true
+    }
+    foreach ($name in $Required) { if (!$seen.ContainsKey($name)) { return $false } }
+    return $seen.Count -gt 0
+}
+
+function Get-KaribakoRetainedVersion([string]$Directory) {
+    $manifest = Join-Path $Directory 'SHA256SUMS'
+    $file = Get-Item -LiteralPath $manifest -ErrorAction SilentlyContinue
+    if (!$file -or $file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    $hash = (Get-FileHash -LiteralPath $manifest).Hash.Substring(0, 16)
+    if ((Split-Path -Leaf $Directory) -ne "windows-amd64-$hash") { return }
+    if (!(Test-KaribakoRetainedFiles $Directory $manifest @('karibako.exe', 'guestbridge', 'guestbridge.exe', 'apks.sha256'))) { return }
+    $apks = Get-Item -LiteralPath (Join-Path $Directory 'apks') -ErrorAction SilentlyContinue
+    if (!$apks -or !$apks.PSIsContainer -or ($apks.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        !(Test-KaribakoRetainedFiles $apks.FullName (Join-Path $Directory 'apks.sha256') @())) { return }
+    $version = & (Join-Path $Directory 'karibako.exe') version
+    if ($LASTEXITCODE -eq 0) { $version }
+}
+
+function Select-KaribakoVersion([string]$Version, [switch]$Check) {
+    $root = Join-Path $env:LOCALAPPDATA 'Programs\Karibako'
+    $previousPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $owned = '^' + [regex]::Escape($root.TrimEnd('\')) + '\\windows-amd64-[a-f0-9]{16}$'
+    $active = $previousPath -split ';' | ForEach-Object {
+        [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).TrimEnd('\')
+    } | Where-Object { $_ -match $owned } | Select-Object -First 1
+    if (!$active) { throw "No active managed Karibako installation at $root." }
+    $activeVersion = Get-KaribakoRetainedVersion $active
+    if (!$activeVersion) { $activeVersion = "unknown" }
+
+    $matching = @(Get-ChildItem -LiteralPath $root -Directory | Where-Object {
+        $_.FullName -match $owned -and !($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+            (Get-KaribakoRetainedVersion $_.FullName) -ceq $Version
+    })
+    if ($matching.Count -eq 0) { throw "No verified retained installation for $Version at $root." }
+    if ($matching.Count -ne 1) { throw "Multiple different installations are retained for $Version at $root." }
+    $bin = $matching[0].FullName
+    # Retained releases must implement the compatibility report before selection.
+    Invoke-KaribakoCompatibility -Cli (Join-Path $bin 'karibako.exe') -ActiveVersion $activeVersion -Tag $Version -Check
+    if ($Check -or $bin -eq $active) { return }
+    if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $previousPath) {
+        throw 'The user PATH changed during verification. Retry selection.'
+    }
+    Set-KaribakoUserEnvironment -Root $root -Bin $bin -PathOnly
+    $env:Path = Get-KaribakoPath $env:Path $root $bin
+    Write-Host "Selected Karibako $Version at $bin."
+}
+
+function Install-Karibako([string]$AssetDirectory, [switch]$Check, [string]$SelectVersion) {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     $PSNativeCommandUseErrorActionPreference = $false
     if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or $env:PROCESSOR_ARCHITEW6432) {
         throw 'Run this installer in x64 PowerShell on Windows 11 x64.'
+    }
+    if ($SelectVersion) {
+        if ($AssetDirectory) { throw '-SelectVersion uses installed files and cannot be combined with -AssetDirectory.' }
+        if ($SelectVersion -notmatch '^[a-z0-9][a-z0-9._-]*$') { throw 'Invalid retained version.' }
+        Select-KaribakoVersion $SelectVersion -Check:$Check
+        return
     }
     $tag = 'v0.1-alpha'
     $base = "https://github.com/junzhengca/karibako/releases/download/$tag"
@@ -240,4 +333,4 @@ function Install-Karibako([string]$AssetDirectory, [switch]$Check) {
     }
 }
 
-if ($MyInvocation.InvocationName -ne '.') { Install-Karibako -AssetDirectory $AssetDirectory -Check:$Check }
+if ($MyInvocation.InvocationName -ne '.') { Install-Karibako -AssetDirectory $AssetDirectory -Check:$Check -SelectVersion $SelectVersion }
