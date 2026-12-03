@@ -132,7 +132,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 				return sp, err
 			}
 		}
-		err = seed.CreateLinux(tmp, bridge, config.Guest.Distro, config.Guest.Init, config.Guest.Bootstrap, config.Guest.ServiceSetup, packages, bindings)
+		err = seed.CreateLinux(tmp, bridge, s.Home, config.Guest.Distro, config.Guest.Init, config.Guest.Bootstrap, config.Guest.ServiceSetup, packages, bindings)
 	}
 	if err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)
@@ -153,6 +153,11 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	}
 	if pins := config.PackPins(); len(pins) != 0 {
 		if err := writeJSON(filepath.Join(tmp, "packs.json"), recordedPacks{Version: 1, Packs: pins}); err != nil {
+			return sp, err
+		}
+	}
+	if len(config.PackSelections) > 0 {
+		if err := initPackReceipt(tmp, sp, config.PackSelections); err != nil {
 			return sp, err
 		}
 	}

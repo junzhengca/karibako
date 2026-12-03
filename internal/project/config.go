@@ -66,6 +66,9 @@ type Config struct {
 	TaskOptions      map[string]TaskOptions `json:"task_options,omitempty"`
 	Hooks            [][]string             `json:"hooks,omitempty"`
 	Files            []File                 `json:"files,omitempty"`
+	PackComponents   map[string][]string    `json:"pack_components,omitempty"`
+	PackDisk         map[int]PackDiskBudget `json:"-"`
+	PackSelections   []PackSelection        `json:"-"`
 	Services         []Service              `json:"services,omitempty"`
 }
 
@@ -228,15 +231,26 @@ var validVersion = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){0,2}(-[A-Za-z0-9][A-Z
 
 // PackPin identifies the exact recipe a project requests.
 type PackPin struct {
-	Name    string `toml:"name" json:"name"`
-	Version string `toml:"version" json:"version"`
-	SHA256  string `toml:"sha256" json:"sha256"`
+	Name       string   `toml:"name" json:"name"`
+	Version    string   `toml:"version" json:"version"`
+	SHA256     string   `toml:"sha256" json:"sha256"`
+	Components []string `toml:"components,omitempty" json:"components,omitempty"`
+}
+
+// PackSelection records the files and setup range chosen for a pinned pack.
+type PackSelection struct {
+	Recipe        PackPin  `json:"recipe"`
+	Components    []string `json:"selected_components,omitempty"`
+	Payloads      []File   `json:"payloads"`
+	FirstSetup    int      `json:"first_setup_command,omitempty"`
+	SetupCommands int      `json:"setup_commands"`
 }
 
 func (c Config) PackPins() []PackPin {
 	pins := slices.Clone(c.manifest.Packs)
 	for i := range pins {
 		pins[i].SHA256 = strings.ToLower(pins[i].SHA256)
+		pins[i].Components = slices.Clone(pins[i].Components)
 	}
 	return pins
 }

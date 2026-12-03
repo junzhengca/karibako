@@ -53,6 +53,8 @@ Pack files are delivered outside the checkout under `/home/agent/.local/share/ka
 
 Run `karibako pack list` to see the installed versions and recipe SHA-256 digests, plus the pins recorded for sandboxes. The JSON lists installed versions and instance references separately so a request remains visible if its pack is later removed. Sandboxes created before pack inventory have no recorded references.
 
+Run `karibako pack receipt NAME` for the exact recipe digests, selected components, payload digests, and guest architecture of a newly created sandbox. The payload state tells you whether the selected batch reached the guest. The setup section reports completed commands and any known failure exit code for each pack. When execution stops without a known exit, the receipt reports uncertain setup. A successful resume updates the same receipt.
+
 ### Select payloads by guest platform
 
 Files in the recipe's top-level `[[files]]` are shared. A recipe with `[[variants]]` must have one matching guest OS and architecture. For example, add the following to a pack containing two Linux executables.
@@ -79,6 +81,52 @@ executable = true
 
 The host archive contains both executables. The plan and guest include the shared files and only the matching variant. Planning fails if the guest has no matching variant. Each combination of shared and selected files must fit the normal pack transfer limits. Recipes without variants continue to supply their top-level files.
 
+
+### Select optional pack components
+
+A recipe can group its existing payload paths into named components and declare the components each one requires.
+
+```toml
+[components.compiler]
+files = ["bin/compiler"]
+requires = ["runtime"]
+
+[components.runtime]
+files = ["lib/runtime.so"]
+
+[components.docs]
+files = ["share/manual.txt"]
+```
+
+Add `components = ["compiler"]` to the project's `[[packs]]` pin to select the compiler and its runtime. Add `"docs"` to include the manual. Files that belong to no component are shared. Omit `components` to use the entire selected platform payload. The plan shows the selected components under `pack_components` and the files they contribute under `pack_files`. The transfer limit applies to the selected files.
+
+### Budget space before unpacking a pack
+
+Add a `[disk]` table to the recipe when pack setup expands files into the guest.
+
+```toml
+[disk]
+unpacked_bytes = 268435456
+min_free_bytes = 536870912
+```
+
+Before the first setup command for the pack, Karibako checks usable free space on the guest filesystem containing the agent's home. It requires at least the larger of the unpacked estimate and the minimum free byte count. A refusal reports the total required, available, and shortfall in bytes and leaves the sandbox running. Free space in the guest, then run `karibako resume-setup NAME` to check again and continue.
+
+## Transfer offline project inputs as a kit
+
+On a prepared host, run `karibako kit create project.zip --repo CHECKOUT`. The kit contains the selected stock Alpine, Ubuntu, or Debian base, its required offline packages, and the full verified payloads of the project's pinned recipes. The command prints the archive SHA-256. Keep that digest with the kit and retain the project checkout separately.
+
+On the disconnected workstation, install Karibako and its host dependencies for the same guest architecture. Import the archive and check the checkout.
+
+```sh
+karibako kit import --sha256 ARCHIVE_SHA256 project.zip
+karibako check offline --repo CHECKOUT
+karibako create sandbox --offline --repo CHECKOUT
+```
+
+Import verifies every input before publishing them in the local cache. Repeating an import reuses matching verified inputs. The archive holds no checkout, guest overlays, SSH keys, or host service grants. Configure any explicitly needed grants on the receiving host.
+
+Kits use exact upstream stock image bytes. Prepared derivatives, custom images, and Windows bases are ineligible. Share only assets you have permission to redistribute and follow their applicable terms. [Alpine cloud images](https://alpinelinux.org/cloud/), [Canonical redistribution policy](https://canonical.com/legal/intellectual-property-policy), [Debian redistribution guidance](https://www.debian.org/doc/manuals/debian-faq/redistributing.en.html)
 
 ## Connect a host Bazel cache
 

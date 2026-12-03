@@ -41,8 +41,11 @@ const usage = `Karibako · local coding sandboxes
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako image refs SHA256
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
+  karibako pack receipt NAME
   karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
   karibako pack list
+  karibako kit create FILE --repo CHECKOUT
+  karibako kit import --sha256 DIGEST FILE
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
@@ -533,15 +536,18 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		return sp, err
 	}
 	report("import")
-	if err = workspace.InstallPackFilesFor(remote(ctx, s, sp), o.config.Files, guestOS); err != nil {
-		return sp, fmt.Errorf("install pack files: %w", err)
+	packErr := workspace.InstallPackFilesFor(remote(ctx, s, sp), o.config.Files, guestOS)
+	hasPackReceipt := len(o.config.PackSelections) != 0
+	if hasPackReceipt {
+		packErr = errors.Join(packErr, s.RecordPackTransfer(sp, packErr == nil))
 	}
-	if err = s.InitSetup(sp, o.config.Hooks); err != nil {
+	if packErr != nil {
+		return sp, fmt.Errorf("install pack files: %w", packErr)
+	}
+	if err = s.InitSetup(sp, o.config.Hooks, o.config.PackDisk, hasPackReceipt); err != nil {
 		return sp, err
 	}
-	if err = s.ResumeSetup(sp, "", nil, func(argv []string) error {
-		return s.Run(ctx, sp, argv, nil, progressOut, progressOut)
-	}); err != nil {
+	if err = resumePackSetup(ctx, s, sp, "", nil, progressOut, progressOut); err != nil {
 		return sp, err
 	}
 	report("setup")
@@ -578,6 +584,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	if op == "pack" {
 		return packCLI(a, out, errout)
+	}
+	if op == "kit" {
+		return kitCLI(a, out, errout)
 	}
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
@@ -930,6 +939,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 					plan["base_sha512"] = image.Digest
 				}
 			}
+			if len(o.config.PackComponents) > 0 {
+				plan["pack_components"] = o.config.PackComponents
+			}
+
 			if len(o.labels) > 0 {
 				plan["labels"] = o.labels
 			}
@@ -1125,9 +1138,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		default:
 			return errors.New("usage: resume-setup NAME [--retry-uncertain|--skip-uncertain]")
 		}
-		err := s.ResumeSetup(sp, choice, func() error { return boot(ctx, s, sp) }, func(argv []string) error {
-			return s.Run(ctx, sp, argv, nil, out, errout)
-		})
+		err := resumePackSetup(ctx, s, sp, choice, func() error { return boot(ctx, s, sp) }, out, errout)
 		if err != nil {
 			return fmt.Errorf("sandbox %s retained: %w", sp.Name, err)
 		}
