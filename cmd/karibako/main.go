@@ -33,6 +33,7 @@ const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako check offline [--repo CHECKOUT] [--config FILE]
+  karibako upgrade-check [--active-version VERSION]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
@@ -41,16 +42,18 @@ const usage = `Karibako · local coding sandboxes
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree] [--offline] -- COMMAND [ARG...]
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
-  karibako task NAME TASK [ARG...]
+  karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
+  karibako task NAME --cancel RUN_ID
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
-  karibako export NAME [--commits] [--artifacts]
+  karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
   karibako export NAME --patch
   karibako review NAME
+  karibako exports NAME
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
@@ -144,7 +147,8 @@ func afterDash(a []string) ([]string, []string) {
 }
 
 type options struct {
-	labels             map[string]string
+	labels map[string]string
+
 	repo, ref          string
 	configPath         string
 	offline, snapshot  bool
@@ -454,6 +458,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		_, err = out.Write(recipe)
 		return err
 	}
+	if op == "upgrade-check" {
+		return upgradeCheck(a, out, errout)
+	}
 	s, err := vm.Open()
 	if err != nil {
 		return err
@@ -502,6 +509,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		// Older exports have no saved baseline. Use the original instance if present.
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
+	case "exports":
+		if len(a) != 1 {
+			return errors.New("usage: exports NAME")
+		}
+		rows, err := workspace.ListExports(s.Home, a[0])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, rows)
 	case "_supervise":
 		if len(a) != 1 {
 			return errors.New("missing sandbox name")
@@ -876,13 +892,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			return workspace.ExportPatchFor(remote(ctx, s, sp), sp.EffectiveGuestOS(), out, errout)
 		}
-		commits, artifacts := len(a) == 0, len(a) == 0
+		commits, artifacts, asJSON := false, false, false
 		for _, v := range a {
 			switch v {
 			case "--commits":
 				commits = true
 			case "--artifacts":
 				artifacts = true
+			case "--json":
+				asJSON = true
 			default:
 				return fmt.Errorf("unknown export option %s", v)
 			}
@@ -890,10 +908,17 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err = boot(ctx, s, sp); err != nil {
 			return err
 		}
-		if err = workspace.ExportSelectedFor(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD); err != nil {
+		if !commits && !artifacts {
+			commits, artifacts = true, true
+		}
+		result, err := workspace.PublishExport(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD)
+		if err != nil {
 			return err
 		}
-		fmt.Fprintln(out, filepath.Join(s.Home, "exports", sp.Name))
+		if asJSON {
+			return jsonOut(out, result)
+		}
+		fmt.Fprintln(out, filepath.Dir(result.Directory))
 		return nil
 	case "destroy":
 		if len(a) > 1 || (len(a) == 1 && a[0] != "--discard" && a[0] != "--check") {

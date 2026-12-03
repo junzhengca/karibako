@@ -82,6 +82,7 @@ karibako export fix-a --commits --artifacts
 - **Your laptop stays clean and safe:** Your real Git checkout, API keys, environment variables, and Docker socket stay on the host. Guests have no network card (`-nic none`) and only see the commit or snapshot you give them.
 - **Built for the agent review workflow:** Docker and Podman can isolate environments, but Karibako gives you the full coding-agent loop out of the box—import a Git commit, run tasks, export commits to a local staging repo, and inspect everything with `git diff` before merging.
 - **Background tasks:** Start a named task with `karibako task NAME --background TASK [ARG...]` and keep the run ID. In a later terminal, `karibako task NAME --result RUN_ID` reports the run state, guest exit code when available, and up to 256 KiB per output stream. A background task uses the running sandbox and takes no terminal input. Results stay with the sandbox until it is destroyed.
+- **Task cancellation:** Run `karibako task NAME --cancel RUN_ID` to stop one background run and its child processes. The command returns the final run state and available output. Other tasks, forwards, and the sandbox remain active.
 - **Guarded cleanup:** `karibako destroy` checks `/workspace` and `/artifacts` for uncommitted or unexported work before deleting a VM, so results aren't silently lost.
 
 ## Is Karibako right for you?
@@ -200,9 +201,13 @@ To bring the exported branch into your host checkout, fetch it from the staging 
 
 The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
 
+For scripts, `karibako export NAME --json` returns the immutable generation ID and directory published by that invocation, plus its pinned commit ref when commits were exported. Later exports leave the earlier directory and commit ref available.
+
 To verify a saved generation after destroying its sandbox, run `karibako verify-export NAME GENERATION`. Use the receipt SHA-256 from the generation directory under `exports/NAME/`. The command checks the receipt, any saved artifacts, and any Git objects and refs that the export pins.
 
 To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
+
+Run `karibako exports NAME` to list saved receipt IDs and see which generations contain commits or artifacts. The catalog is available after the sandbox is destroyed.
 
 ### 3. Pause, resume, or destroy
 

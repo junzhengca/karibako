@@ -37,9 +37,10 @@ $dir = [IO.Directory]::CreateDirectory((Join-Path $InstallRoot "windows-amd64-$i
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'karibako.cmd') -Destination $dir.FullName -Force
 Join-Path $dir.FullName 'karibako.cmd'
 '@
-    Set-Content -LiteralPath (Join-Path $package.FullName 'karibako.cmd') -Value @'
+    $cliScript = @'
 @echo off
 if "%*"=="version" (echo v0.1.0-preview.1& exit /b 0)
+if "%~1"=="upgrade-check" exit /b COMPATIBILITY_STATUS
 if "%*"=="doctor --json" (echo {"whpx":true,"problems":[]}& exit /b 0)
 if "%*"=="image pull" (echo pulled>"%LOCALAPPDATA%\image-pulled"& exit /b 0)
 if not "%*"=="doctor --boot-test" exit /b 47
@@ -48,7 +49,8 @@ if exist "%LOCALAPPDATA%\boot-fails" exit /b 48
 echo passed>"%LOCALAPPDATA%\guest-booted"
 exit /b 0
 '@
-    function Write-Release([string]$Id) {
+    function Write-Release([string]$Id, [int]$CompatibilityStatus = 0) {
+        Set-Content -LiteralPath (Join-Path $package.FullName 'karibako.cmd') -Value $cliScript.Replace('COMPATIBILITY_STATUS', [string]$CompatibilityStatus)
         Set-Content -LiteralPath (Join-Path $package.FullName 'id') -Value $Id
         Compress-Archive -Path (Join-Path $package.FullName '*') -DestinationPath $archive -Force
         Set-Content -LiteralPath "$archive.sha256" -Value "$((Get-FileHash -LiteralPath $archive).Hash)  $archiveName"
@@ -76,6 +78,11 @@ exit /b 0
     }
     $script:userPath = "%LOCALAPPDATA%\Programs\Karibako\windows-amd64-$a;$other"
     $previousPath = $env:Path
+    Write-Release $b 50
+    Expect-SetupError 'rejected this data home'
+    if ($env:Path -cne $previousPath -or $userPath -notlike "*$a;$other") {
+        throw 'Compatibility refusal displaced the previous CLI.'
+    }
     Write-Release $b
     Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'boot-fails') -Value '1'
     Expect-SetupError 'boot-test'

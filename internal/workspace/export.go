@@ -232,62 +232,74 @@ func ExportSelected(run Remote, stateDir, name string, commits, artifacts bool) 
 }
 
 func ExportSelectedFor(run Remote, stateDir, name string, commits, artifacts bool, guestOS, initialHEAD string) error {
+	_, err := PublishExport(run, stateDir, name, commits, artifacts, guestOS, initialHEAD)
+	return err
+}
+
+type ExportResult struct {
+	Generation string `json:"generation"`
+	Directory  string `json:"directory"`
+	CommitRef  string `json:"commit_ref,omitempty"`
+}
+
+// PublishExport returns the immutable receipt and ref published by this call.
+func PublishExport(run Remote, stateDir, name string, commits, artifacts bool, guestOS, initialHEAD string) (ExportResult, error) {
 	if !commits && !artifacts {
-		return errors.New("select commits or artifacts to export")
+		return ExportResult{}, errors.New("select commits or artifacts to export")
 	}
 	if err := storageOK(stateDir, name); err != nil {
-		return err
+		return ExportResult{}, err
 	}
 	parent, err := subdir(stateDir, "exports")
 	if err != nil {
-		return err
+		return ExportResult{}, err
 	}
 	parent, err = subdir(parent, name)
 	if err != nil {
-		return err
+		return ExportResult{}, err
 	}
 	tmp, err := os.MkdirTemp(parent, ".pending-")
 	if err != nil {
-		return err
+		return ExportResult{}, err
 	}
 	defer os.RemoveAll(tmp)
 	var r receipt
 	if commits {
 		r, err = observeFor(run, guestOS)
 		if err != nil {
-			return err
+			return ExportResult{}, err
 		}
 	}
 	if artifacts {
 		dir, err := subdir(tmp, "artifacts")
 		if err != nil {
-			return err
+			return ExportResult{}, err
 		}
 		t, err := guestTreeFor(run, dir, guestOS)
 		if err != nil {
-			return err
+			return ExportResult{}, err
 		}
 		r.Artifacts = t.digest()
 	}
 	id, data, err := r.format()
 	if err != nil {
-		return err
+		return ExportResult{}, err
 	}
 	final := filepath.Join(parent, id)
 	exists := false
 	if _, err := os.Lstat(final); err == nil {
 		if err := verifyGeneration(final, r); err != nil {
-			return err
+			return ExportResult{}, err
 		}
 		exists = true
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return ExportResult{}, err
 	}
 	var stage string
 	if commits {
 		stage, err = bareDir(stateDir)
 		if err != nil {
-			return err
+			return ExportResult{}, err
 		}
 		if !oid.MatchString(initialHEAD) {
 			initialHEAD = ""
@@ -296,24 +308,28 @@ func ExportSelectedFor(run Remote, stateDir, name string, commits, artifacts boo
 			initialHEAD = ""
 		}
 		if err := stageCommitsFor(run, stage, r, guestOS, initialHEAD); err != nil {
-			return err
+			return ExportResult{}, err
 		}
 	}
 	if err := writeReceipt(tmp, data); err != nil {
-		return err
+		return ExportResult{}, err
 	}
 	if !exists {
 		if err := os.Rename(tmp, final); err != nil {
 			// A simultaneous export may have published the same generation.
 			if check := verifyGeneration(final, r); check != nil {
-				return err
+				return ExportResult{}, err
 			}
 		}
 	}
+	result := ExportResult{Generation: id, Directory: final}
 	if commits {
-		return pinRefs(stage, name, id, r, initialHEAD)
+		if err := pinRefs(stage, name, id, r, initialHEAD); err != nil {
+			return ExportResult{}, err
+		}
+		result.CommitRef = "refs/karibako/exports/" + name + "/" + id + "/" + r.Head
 	}
-	return nil
+	return result, nil
 }
 
 // Dirty fails closed if the tree, refs, artifacts or saved receipt cannot be

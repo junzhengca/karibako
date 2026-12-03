@@ -1,0 +1,69 @@
+package workspace
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// ExportGeneration describes the content recorded in a saved export receipt.
+type ExportGeneration struct {
+	ID        string `json:"id"`
+	Head      string `json:"head,omitempty"`
+	Commits   bool   `json:"commits"`
+	Artifacts bool   `json:"artifacts"`
+}
+
+func existingExportParent(stateDir, name string) (string, error) {
+	if err := storageOK(stateDir, name); err != nil {
+		return "", err
+	}
+	dir := stateDir
+	for _, part := range []string{"exports", name} {
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return "", err
+		}
+		if info.Mode().Type() != os.ModeDir {
+			return "", fmt.Errorf("unsafe export directory %s", dir)
+		}
+	}
+	return dir, nil
+}
+
+// ListExports reads immutable receipts without requiring a live sandbox.
+func ListExports(stateDir, name string) ([]ExportGeneration, error) {
+	rows := []ExportGeneration{}
+	dir, err := existingExportParent(stateDir, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return rows, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		id := entry.Name()
+		if len(id) != sha256.Size*2 {
+			continue
+		}
+		if _, err := hex.DecodeString(id); err != nil {
+			continue
+		}
+		saved, err := readReceipt(filepath.Join(dir, id))
+		if err != nil {
+			return nil, fmt.Errorf("read export %s: %w", id, err)
+		}
+		rows = append(rows, ExportGeneration{
+			ID: id, Head: saved.Head, Commits: saved.Head != "", Artifacts: saved.Artifacts != "",
+		})
+	}
+	return rows, nil
+}

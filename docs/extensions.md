@@ -108,6 +108,9 @@ The generic HTTP adapter strips guest headers, refuses redirects, requires HTTP/
 
 When you use `--config`, grants still match the checkout selected by `--repo`. Service requests require a checkout. On restart, Karibako rechecks the original manifest path and the current host grants before enabling any previously saved binding. A missing or invalid manifest disables its services.
 
+
+To delay a named task until a guest service is ready, run `karibako task NAME --wait-port 8080 --wait-timeout 15s TASK`. Karibako waits for a TCP connection to the guest's loopback address, then runs the task. A timeout reports the guest endpoint and leaves the VM available.
+
 ## Reach a development server in the guest
 
 Start the server on guest loopback, then use `karibako forward NAME 8000 3000` to reach guest port 3000 from Windows at `127.0.0.1:8000`. Use host port `0` to choose an available port and print the address. The listener lives for the duration of the foreground command. Stop it with Ctrl+C before stopping the VM. Forwards use the SSH identity and pinned host key of that sandbox.

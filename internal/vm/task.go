@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	taskFormatVersion = 1
-	taskOutputLimit   = 256 << 10
-	taskRecordLimit   = 2 << 20
+	firstTaskFormatVersion = 1
+	taskFormatVersion      = 2
+	taskOutputLimit        = 256 << 10
+	taskRecordLimit        = 2 << 20
 )
 
 var taskRunID = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -34,9 +35,12 @@ type taskStatus struct {
 	State           string `json:"state"`
 	ExitCode        *int   `json:"exit_code,omitempty"`
 	Error           string `json:"error,omitempty"`
+	CancelError     string `json:"cancel_error,omitempty"`
 	StdoutTruncated bool   `json:"stdout_truncated"`
 	StderrTruncated bool   `json:"stderr_truncated"`
 }
+
+func (s taskStatus) inProgress() bool { return s.State == "starting" || s.State == "running" }
 
 type taskRecord struct {
 	taskStatus
@@ -101,7 +105,7 @@ func readTaskRecord(dir string, sp Spec, id string) (taskRecord, error) {
 	if err := json.Unmarshal(data, &record); err != nil {
 		return record, err
 	}
-	if record.Version != taskFormatVersion {
+	if record.Version != firstTaskFormatVersion && record.Version != taskFormatVersion {
 		return record, fmt.Errorf("unsupported background task format %d", record.Version)
 	}
 	if record.InstanceID != sp.ID || record.ID != id {
@@ -110,9 +114,12 @@ func readTaskRecord(dir string, sp Spec, id string) (taskRecord, error) {
 	switch record.State {
 	case "starting", "running", "completed", "failed":
 		return record, nil
-	default:
-		return record, fmt.Errorf("unknown background task state %q", record.State)
+	case "cancelled":
+		if record.Version == taskFormatVersion {
+			return record, nil
+		}
 	}
+	return record, fmt.Errorf("unknown background task state %q", record.State)
 }
 
 func writeTaskRecord(dir string, record taskRecord) error {
@@ -280,10 +287,22 @@ func (s Store) RunBackgroundTask(name, id string) error {
 	}
 	out := &cappedTaskOutput{file: stdout, remaining: taskOutputLimit}
 	errOut := &cappedTaskOutput{file: stderr, remaining: taskOutputLimit}
-	runErr := s.Run(context.Background(), sp, argv, nil, out, errOut)
+	var cancelled bool
+	var runErr error
+	if record.Version == firstTaskFormatVersion {
+		runErr = s.Run(context.Background(), sp, argv, nil, out, errOut)
+	} else {
+		runErr = s.runSession(sp, argv, nil, out, errOut, func(session *ssh.Session) error {
+			var err error
+			cancelled, err = waitForBackgroundTask(dir, &record, session, sp.IsWindowsGuest())
+			return err
+		})
+	}
 	record.StdoutTruncated, record.StderrTruncated = out.truncated, errOut.truncated
 	var exit *ssh.ExitError
-	if runErr == nil {
+	if cancelled {
+		record.State = "cancelled"
+	} else if runErr == nil {
 		code := 0
 		record.State, record.ExitCode = "completed", &code
 	} else if errors.As(runErr, &exit) {
@@ -322,33 +341,40 @@ func taskWorkerActive(dir string) (bool, error) {
 	return false, err
 }
 
+func taskStatusWithWorker(dir string, sp Spec, id string) (taskStatus, error) {
+	record, err := readTaskRecord(dir, sp, id)
+	if err != nil {
+		return taskStatus{}, err
+	}
+	if record.inProgress() {
+		active, err := taskWorkerActive(dir)
+		if err != nil {
+			return taskStatus{}, err
+		}
+		if !active {
+			// The worker may have published its final result just before releasing the lock.
+			record, err = readTaskRecord(dir, sp, id)
+			if err != nil {
+				return taskStatus{}, err
+			}
+			if record.inProgress() {
+				record.State, record.Error = "interrupted", "worker exited before recording a result"
+			}
+		}
+	}
+	return record.taskStatus, nil
+}
+
 func (s Store) BackgroundTaskResult(sp Spec, id string) (BackgroundTaskResult, error) {
 	var result BackgroundTaskResult
 	dir, err := s.taskRunDir(sp, id)
 	if err != nil {
 		return result, err
 	}
-	record, err := readTaskRecord(dir, sp, id)
+	result.taskStatus, err = taskStatusWithWorker(dir, sp, id)
 	if err != nil {
 		return result, err
 	}
-	if record.State == "starting" || record.State == "running" {
-		active, err := taskWorkerActive(dir)
-		if err != nil {
-			return result, err
-		}
-		if !active {
-			// The worker may have published its final result just before releasing the lock.
-			record, err = readTaskRecord(dir, sp, id)
-			if err != nil {
-				return result, err
-			}
-			if record.State == "starting" || record.State == "running" {
-				record.State, record.Error = "interrupted", "worker exited before recording a result"
-			}
-		}
-	}
-	result.taskStatus = record.taskStatus
 	for _, stream := range []struct {
 		file string
 		out  *string

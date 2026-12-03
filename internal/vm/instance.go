@@ -133,7 +133,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)
 	}
-	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem, DiskGiB: diskGiB, Repo: repo, ConfigPath: configPath, Tasks: config.Tasks, Services: config.Services, Labels: labels}
+	sp = Spec{Name: name, ID: newID(), CPUs: cpus, MemoryMiB: mem, DiskGiB: diskGiB, Repo: repo, ConfigPath: configPath, Tasks: config.Tasks, Services: config.Services}
 	if config.Guest.OS == project.GuestWindows {
 		sp.GuestOS = project.GuestWindows
 		sp.Firmware = config.Guest.Firmware
@@ -143,6 +143,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if config.Guest.Init != "openrc" {
 		sp.GuestInit = config.Guest.Init
 	}
+	sp.Labels = labels
 	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err
 	}
@@ -166,6 +167,12 @@ func (s Store) client(sp Spec, timeout time.Duration) (*ssh.Client, error) {
 }
 
 func (s Store) clientWithRuntime(sp Spec, info runtimeInfo, timeout time.Duration) (*ssh.Client, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return s.clientWithContext(ctx, sp, info)
+}
+
+func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo) (*ssh.Client, error) {
 	dir, _ := s.Dir(sp.Name)
 	priv, err := os.ReadFile(filepath.Join(dir, "identity"))
 	if err != nil {
@@ -190,17 +197,21 @@ func (s Store) clientWithRuntime(sp Spec, info runtimeInfo, timeout time.Duratio
 	if err != nil || host != "127.0.0.1" {
 		return nil, errors.New("invalid guest proxy endpoint")
 	}
-	conn, err := net.DialTimeout("tcp4", info.SSH, timeout)
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", info.SSH)
 	if err != nil {
 		return nil, err
 	}
-	conn.SetDeadline(time.Now().Add(timeout))
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	c, ch, r, err := ssh.NewClientConn(conn, "karibako", &ssh.ClientConfig{User: "agent", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(hostKey)})
+	stop()
+	if ctx.Err() != nil {
+		conn.Close()
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		conn.Close()
 		return nil, err
 	}
-	conn.SetDeadline(time.Time{})
 	return ssh.NewClient(c, ch, r), nil
 }
 
@@ -324,6 +335,20 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 	}
 }
 func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return s.runSession(sp, argv, stdin, stdout, stderr, func(session *ssh.Session) error {
+		done := make(chan error, 1)
+		go func() { done <- session.Wait() }()
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done():
+			_ = session.Signal(ssh.SIGINT)
+			return ctx.Err()
+		}
+	})
+}
+
+func (s Store) runSession(sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer, wait func(*ssh.Session) error) error {
 	var text string
 	var err error
 	if sp.IsWindowsGuest() {
@@ -350,15 +375,7 @@ func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader,
 	if err = session.Start(text); err != nil {
 		return err
 	}
-	done := make(chan error, 1)
-	go func() { done <- session.Wait() }()
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		_ = session.Signal(ssh.SIGINT)
-		return ctx.Err()
-	}
+	return wait(session)
 }
 func (s Store) Shell(sp Spec) error {
 	info, err := s.runtime(sp)

@@ -62,21 +62,23 @@ func windowsCommand(args []string) (string, error) {
 
 type Store struct{ Home string }
 type Spec struct {
-	Name        string              `json:"name"`
-	ID          string              `json:"id"`
-	CPUs        int                 `json:"cpus"`
-	MemoryMiB   int                 `json:"memory_mib"`
-	InitialHEAD string              `json:"initial_head,omitempty"`
-	Imported    bool                `json:"imported"`
-	DiskGiB     int                 `json:"disk_gib,omitempty"`
-	Repo        string              `json:"repo,omitempty"`
-	ConfigPath  string              `json:"config_path,omitempty"`
-	Tasks       map[string][]string `json:"tasks,omitempty"`
-	Services    []project.Service   `json:"services,omitempty"`
-	Labels      map[string]string   `json:"labels,omitempty"`
-	GuestInit   string              `json:"guest_init,omitempty"`
-	GuestOS     string              `json:"guest_os,omitempty"`
-	Firmware    string              `json:"firmware,omitempty"`
+	Labels map[string]string `json:"labels,omitempty"`
+
+	StateVersion int                 `json:"state_version,omitempty"`
+	Name         string              `json:"name"`
+	ID           string              `json:"id"`
+	CPUs         int                 `json:"cpus"`
+	MemoryMiB    int                 `json:"memory_mib"`
+	InitialHEAD  string              `json:"initial_head,omitempty"`
+	Imported     bool                `json:"imported"`
+	DiskGiB      int                 `json:"disk_gib,omitempty"`
+	Repo         string              `json:"repo,omitempty"`
+	ConfigPath   string              `json:"config_path,omitempty"`
+	Tasks        map[string][]string `json:"tasks,omitempty"`
+	Services     []project.Service   `json:"services,omitempty"`
+	GuestInit    string              `json:"guest_init,omitempty"`
+	GuestOS      string              `json:"guest_os,omitempty"`
+	Firmware     string              `json:"firmware,omitempty"`
 }
 
 func (sp Spec) EffectiveGuestOS() string {
@@ -107,16 +109,21 @@ type runtimeInfo struct {
 	Instance string
 }
 
-func Open() (Store, error) {
+// StoreHome resolves the selected data directory without creating it.
+func StoreHome() (string, error) {
 	h := os.Getenv("KARIBAKO_HOME")
 	if h == "" {
 		base, err := os.UserCacheDir()
 		if err != nil {
-			return Store{}, err
+			return "", err
 		}
 		h = filepath.Join(base, "Karibako")
 	}
-	h, err := filepath.Abs(h)
+	return filepath.Abs(h)
+}
+
+func Open() (Store, error) {
+	h, err := StoreHome()
 	if err != nil {
 		return Store{}, err
 	}
@@ -143,6 +150,10 @@ func (s Store) Read(name string) (Spec, error) {
 	var sp Spec
 	if err := readJSON(filepath.Join(dir, "instance.json"), &sp); err != nil {
 		return sp, err
+	}
+	// The original instance layout is also represented by an omitted version.
+	if sp.StateVersion < 0 || sp.StateVersion > 1 {
+		return sp, fmt.Errorf("unsupported instance state_version %d", sp.StateVersion)
 	}
 	if sp.Name != name || len(sp.ID) != 32 {
 		return sp, errors.New("invalid instance record")
