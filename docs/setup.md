@@ -90,6 +90,22 @@ The ZIP includes `THIRD-PARTY.txt` with Go and linked-module license notices and
 
 The Windows CI job runs Go tests, builds the ZIP and verifies the installed CLI version under a Windows Server runner. Run `karibako doctor --boot-test` separately on a Windows 11 WHPX host to check guest execution.
 
+## Enable shell completion
+
+In Bash, load the completion script in the current shell. Add the same line to your Bash profile to load it in future sessions.
+
+```bash
+source <(karibako completion bash)
+```
+
+In PowerShell, load the script emitted by your installed CLI. Add the line to your PowerShell profile to load it in future sessions.
+
+```powershell
+karibako completion powershell | Out-String | Invoke-Expression
+```
+
+Press Tab to complete commands, flags, saved sandbox names, or tasks for a named sandbox. Completion reads local state and also works for stopped sandboxes.
+
 ## Windows on Arm evaluation
 
 The v0.1-alpha installer and CLI target Windows x64. On the GitHub-hosted `windows-11-arm` runner, Windows reported `ARM64` and the ARM64 PowerShell process could call the native Windows Hypervisor Platform API. `WHvGetCapability(WHvCapabilityCodeHypervisorPresent)` returned success with `present=0` in that VM. The public bootstrap stopped at its x64 architecture check before activation.

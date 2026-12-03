@@ -32,6 +32,7 @@ var version = "dev"
 
 const usage = `Karibako · local coding sandboxes
 
+  karibako completion bash|powershell
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako upgrade-check [--active-version VERSION]
@@ -61,20 +62,21 @@ const usage = `Karibako · local coding sandboxes
   karibako review NAME
   karibako exports NAME [--instance-id ID]
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
-  karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
+  karibako stop NAME [--force]
+  karibako start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako checkpoint NAME CHECKPOINT
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
-  karibako list | inspect NAME
+  karibako list [--json] [--repo PATH] [--label KEY=VALUE] [--state running|stopped]
+  karibako inspect NAME [--json]
   karibako logs NAME [--source console|supervisor|android] [--tail LINES] [--follow]
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
   karibako disk-usage
   karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
   karibako cleanup apply SELECTION.json
 
-List accepts --json, --repo PATH, --label KEY=VALUE, and --state running|stopped.
 Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
 Repeat --exclude PATH with --snapshot to omit literal paths from preview and import.
@@ -530,6 +532,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	op := args[0]
 	a := args[1:]
+	if op == "completion" {
+		return completionScript(a, out)
+	}
+	if op == "_complete" {
+		return completeCLI(a, out)
+	}
 	if op == "version" || op == "--version" {
 		fmt.Fprintln(out, version)
 		return nil
