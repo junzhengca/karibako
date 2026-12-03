@@ -86,10 +86,35 @@ func completionCandidates(prefix string, words []string) []string {
 			choices[text] = true
 		}
 	}
+	if len(words) > 0 {
+		if value, joined := strings.CutPrefix(words[0], "--error-format="); joined {
+			if value != "json" {
+				return nil
+			}
+			words = words[1:]
+		} else if words[0] == "--error-format" {
+			words = words[1:]
+			// Bash can pass the equals sign as its own word.
+			if len(words) > 0 && words[0] == "=" {
+				words = words[1:]
+			}
+			if len(words) == 0 {
+				add("json")
+				return slices.Sorted(maps.Keys(choices))
+			}
+			if words[0] != "json" {
+				return nil
+			}
+			words = words[1:]
+		}
+	}
 	if slices.Contains(words, "--") {
 		return nil
 	}
 	if len(words) == 0 {
+		if strings.HasPrefix(prefix, "--error-format=") {
+			add("--error-format=json")
+		}
 		add("--help")
 		add("--version")
 	}

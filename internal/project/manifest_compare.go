@@ -36,5 +36,8 @@ func (c Config) CompareManifest(data []byte) (map[string]declarationDifference, 
 	if !slices.EqualFunc(active.Services, ref.Services, func(a, b Service) bool { return reflect.DeepEqual(a, b) }) {
 		diff["services"] = declarationDifference{active.Services, ref.Services}
 	}
+	if !maps.Equal(active.Forwards, ref.Forwards) {
+		diff["forwards"] = declarationDifference{active.Forwards, ref.Forwards}
+	}
 	return diff, nil
 }

@@ -35,6 +35,14 @@ func TestCompletionReadsStoppedStateWithoutOpeningStore(t *testing.T) {
 		{[]string{"task", "saved-box", "build"}, "--", nil},
 		{[]string{"exec", "saved-box", "--", "true"}, "--", nil},
 		{[]string{"plan"}, "--mem", []string{"--memory"}},
+		{nil, "--err", []string{"--error-format"}},
+		{nil, "--error-format=j", []string{"--error-format=json"}},
+		{[]string{"--error-format"}, "j", []string{"json"}},
+		{[]string{"--error-format", "="}, "j", []string{"json"}},
+		{[]string{"--error-format", "json", "inspect"}, "sav", []string{"saved-box"}},
+		{[]string{"--error-format", "=", "json", "inspect"}, "sav", []string{"saved-box"}},
+		{[]string{"--error-format=json", "task", "saved-box"}, "bu", []string{"build"}},
+		{[]string{"--error-format", "unknown"}, "ins", nil},
 	} {
 		if got := completionCandidates(test.prefix, test.words); !slices.Equal(got, test.want) {
 			t.Errorf("complete %v %q = %v, want %v", test.words, test.prefix, got, test.want)

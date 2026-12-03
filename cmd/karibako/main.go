@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -23,7 +22,6 @@ import (
 	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/ios"
 	"github.com/junzhengca/karibako/internal/project"
-	"github.com/junzhengca/karibako/internal/task"
 	"github.com/junzhengca/karibako/internal/vm"
 	"github.com/junzhengca/karibako/internal/workspace"
 	"golang.org/x/crypto/ssh"
@@ -33,6 +31,8 @@ var version = "dev"
 
 const usage = `Karibako · local coding sandboxes
 
+  karibako [--error-format json] COMMAND
+
   karibako completion bash|powershell
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako support-bundle NAME OUTPUT.tar.gz [--check]
@@ -41,6 +41,7 @@ const usage = `Karibako · local coding sandboxes
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako image refs SHA256
+  karibako init [--dir DIRECTORY] [--guest linux|windows] --task TASK -- COMMAND [ARG...]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako pack receipt NAME
   karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
@@ -61,6 +62,10 @@ const usage = `Karibako · local coding sandboxes
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
+  karibako forward NAME --project LABEL
+  karibako forward NAME --list
+  karibako forward NAME --stop HANDLE
+  karibako forward NAME --background LABEL HOST_PORT GUEST_PORT
   karibako ssh-config NAME
   karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
@@ -95,6 +100,7 @@ const usage = `Karibako · local coding sandboxes
   karibako cleanup apply SELECTION.json
   karibako archive NAME FILE
   karibako verify-archive FILE
+  karibako import-archive FILE NAME
 
 Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
@@ -111,32 +117,9 @@ Review a saved commit with karibako review-worktree NAME GENERATION DEST. Remove
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	err := cli(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	code := runCLI(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	cancel()
-	if err == nil {
-		return
-	}
-	var taskTimeout *task.TimeoutError
-	if errors.As(err, &taskTimeout) {
-		fmt.Fprintln(os.Stderr, "karibako:", err)
-		os.Exit(task.TimeoutExitCode)
-	}
-	var guestExit *ssh.ExitError
-	if errors.As(err, &guestExit) {
-		code := guestExit.ExitStatus()
-		if code >= 0 && code <= 255 {
-			if err != guestExit {
-				fmt.Fprintln(os.Stderr, "karibako:", err)
-			}
-			os.Exit(code)
-		}
-	}
-	var childExit *exec.ExitError
-	if errors.As(err, &childExit) && len(os.Args) > 1 && (os.Args[1] == "shell" || os.Args[1] == "_guard") {
-		os.Exit(childExit.ExitCode())
-	}
-	fmt.Fprintln(os.Stderr, "karibako:", err)
-	os.Exit(125)
+	os.Exit(code)
 }
 func jsonOut(w io.Writer, value any) error {
 	e := json.NewEncoder(w)
@@ -583,6 +566,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if op == "pack" {
 		return packCLI(a, out, errout)
 	}
+	if op == "init" {
+		return initProject(a, out, errout)
+	}
 	if op == "kit" {
 		return kitCLI(a, out, errout)
 	}
@@ -965,6 +951,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 					plan["snapshot_excludes"] = o.snapshotExclusions
 				}
 			}
+			if len(o.config.Forwards) > 0 {
+				plan["forwards"] = o.config.Forwards
+			}
 			return jsonOut(out, plan)
 		}
 		var receiptFile *os.File
@@ -1039,6 +1028,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return cleanupApply(ctx, s, a[1], out)
 		}
 		return errors.New("usage: cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE] | cleanup apply SELECTION.json")
+	case "import-archive":
+		if len(a) != 2 {
+			return errors.New("usage: import-archive FILE NAME")
+		}
+		sp, err := s.ImportArchive(ctx, a[0], a[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, sp)
 	case "verify-archive":
 		if len(a) != 1 {
 			return errors.New("usage: verify-archive FILE")
@@ -1087,18 +1085,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "task":
 		return runTask(ctx, s, sp, a, in, out, errout)
 	case "forward":
-		if len(a) != 2 {
-			return errors.New("usage: forward NAME HOST_PORT GUEST_PORT")
-		}
-		hostPort, err := strconv.ParseUint(a[0], 10, 16)
-		if err != nil {
-			return errors.New("invalid host port")
-		}
-		guestPort, err := strconv.ParseUint(a[1], 10, 16)
-		if err != nil || guestPort == 0 {
-			return errors.New("invalid guest port")
-		}
-		return s.Forward(ctx, sp, int(hostPort), int(guestPort), out)
+		return forwardCLI(ctx, s, sp, a, out)
 	case "exec":
 		if len(a) > 0 && a[0] == "--" {
 			a = a[1:]
