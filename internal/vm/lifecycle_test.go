@@ -47,7 +47,7 @@ func TestIntelHVFBootPanicClassification(t *testing.T) {
 	}
 }
 
-func TestIntelHVFTimerRecoveryOnlyChangesTimerOrAcceleration(t *testing.T) {
+func TestIntelHVFTimerRecoveryOnlyChangesTimingAndAcceleration(t *testing.T) {
 	sp := Spec{Name: "box", CPUs: 2, MemoryMiB: 1024}
 	normal := machineArgs(sp, "127.0.0.1:32123", "", "", bootDefault)
 	withoutHPET := slices.Clone(normal)
@@ -58,8 +58,9 @@ func TestIntelHVFTimerRecoveryOnlyChangesTimerOrAcceleration(t *testing.T) {
 			t.Fatalf("ordinary Intel HVF machine is %q, want q35", normal[machine])
 		}
 		withoutHPET[machine] = "q35,hpet=off"
-		software[slices.Index(normal, "-accel")+1] = "tcg"
+		software[slices.Index(normal, "-accel")+1] = "tcg,thread=single"
 		software[slices.Index(normal, "-cpu")+1] = "max"
+		software = append(software, "-icount", "shift=3")
 	}
 	for _, tc := range []struct {
 		mode bootMode
@@ -71,6 +72,25 @@ func TestIntelHVFTimerRecoveryOnlyChangesTimerOrAcceleration(t *testing.T) {
 		got := machineArgs(sp, "127.0.0.1:32123", "", "", tc.mode)
 		if !slices.Equal(got, tc.args) {
 			t.Errorf("unexpected %s recovery command %v, want %v", tc.mode, got, tc.args)
+		}
+	}
+}
+
+func TestBootTimeoutForSoftwareRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec Spec
+		mode bootMode
+		want time.Duration
+	}{
+		{"native", Spec{}, bootDefault, 150 * time.Second},
+		{"native HPET retry", Spec{}, bootWithoutHPET, 150 * time.Second},
+		{"instruction-timed recovery", Spec{}, bootSoftware, 5 * time.Minute},
+		{"Windows", Spec{GuestOS: project.GuestWindows}, bootDefault, 5 * time.Minute},
+		{"systemd", Spec{GuestInit: "systemd"}, bootDefault, 5 * time.Minute},
+	} {
+		if got := bootTimeout(tc.spec, tc.mode); got != tc.want {
+			t.Errorf("%s boot timeout = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -146,6 +166,43 @@ func TestControlRequiresSecretBeforeShutdown(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("stopped %d times", calls)
+	}
+}
+
+func TestShutdownGraceForInstructionTimedRecovery(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	sp := Spec{Name: "box", ID: "instance-id"}
+	dir, err := s.Dir(sp.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(controlHandler("secret", sp.ID, func(bool) {}, nil, nil))
+	defer server.Close()
+	info := runtimeInfo{Control: strings.TrimPrefix(server.URL, "http://"), Token: "secret", Instance: sp.ID}
+	path := filepath.Join(dir, "runtime.json")
+	if err := writeJSON(path, info); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ShutdownGrace(sp); got != 0 {
+		t.Fatalf("ordinary or older supervisor gets a longer shutdown grace: %v", got)
+	}
+	info.InstructionTimed = true
+	if err := writeJSON(path, info); err != nil {
+		t.Fatal(err)
+	}
+	var want time.Duration
+	if Accelerator == "hvf" && GuestArch == "amd64" {
+		want = 2 * time.Minute
+	}
+	if got := s.ShutdownGrace(sp); got != want {
+		t.Fatalf("instruction-timed supervisor shutdown grace = %v, want %v", got, want)
+	}
+	server.Close()
+	if got := s.ShutdownGrace(sp); got != 0 {
+		t.Fatalf("unavailable supervisor gets a longer shutdown grace: %v", got)
 	}
 }
 

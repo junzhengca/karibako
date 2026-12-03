@@ -121,16 +121,7 @@ func boot(ctx context.Context, s vm.Store, sp vm.Spec) error {
 	return bootWithProgress(ctx, s, sp, nil)
 }
 
-func bootTimeout(sp vm.Spec) time.Duration {
-	if sp.IsWindowsGuest() || sp.GuestInit != "" {
-		return 300 * time.Second
-	}
-	return 150 * time.Second
-}
-
 func bootWithProgress(ctx context.Context, s vm.Store, sp vm.Spec, report func(string)) error {
-	ctx, cancel := context.WithTimeout(ctx, bootTimeout(sp))
-	defer cancel()
 	return s.StartWithProgress(ctx, sp, report)
 }
 func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
@@ -147,6 +138,9 @@ func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
 			timeout = 2 * time.Minute
 			break
 		}
+	}
+	if !force {
+		timeout = max(timeout, s.ShutdownGrace(sp))
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -1090,7 +1084,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 		}
 		if *wait {
-			return s.StartWaiting(ctx, sp, bootTimeout(sp), func() {
+			return s.StartWaiting(ctx, sp, func() {
 				fmt.Fprintf(errout, "Waiting for memory to start sandbox %s\n", sp.Name)
 			})
 		}

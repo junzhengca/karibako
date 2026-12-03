@@ -106,10 +106,11 @@ func (sp Spec) EffectiveFirmware() string {
 }
 
 type runtimeInfo struct {
-	Control  string
-	SSH      string
-	Token    string
-	Instance string
+	Control          string
+	SSH              string
+	Token            string
+	Instance         string
+	InstructionTimed bool `json:",omitempty"`
 }
 
 // StoreHome resolves the selected data directory without creating it.

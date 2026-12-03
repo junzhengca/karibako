@@ -27,6 +27,7 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) 
 	_, port, _ := net.SplitHostPort(address)
 	machine, accel := "q35", Accelerator
 	cpu := ""
+	var clockArgs []string
 	if accel == "kvm" || accel == "hvf" {
 		cpu = "host"
 	}
@@ -37,7 +38,9 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) 
 		case bootWithoutHPET:
 			machine += ",hpet=off"
 		case bootSoftware:
-			accel, cpu = "tcg", "max"
+			accel, cpu = "tcg,thread=single", "max"
+			// Keep timer expiry tied to guest execution during the boot probe.
+			clockArgs = []string{"-icount", "shift=3"}
 		}
 	}
 	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", machine, "-accel", accel,
@@ -72,7 +75,7 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) 
 	if cpu != "" {
 		args = append(args, "-cpu", cpu)
 	}
-	return args
+	return append(args, clockArgs...)
 }
 
 func supervisorMuxConfig() *yamux.Config {
@@ -197,8 +200,9 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 		}
 	}
 	mode := bootMode(os.Getenv(bootModeEnv))
-	if Accelerator == "hvf" && GuestArch == "amd64" && mode == bootSoftware {
-		fmt.Fprintln(os.Stderr, "Intel HVF timer recovery: using QEMU software acceleration (TCG)")
+	instructionTimed := Accelerator == "hvf" && GuestArch == "amd64" && mode == bootSoftware
+	if instructionTimed {
+		fmt.Fprintln(os.Stderr, "Intel HVF timer recovery: using QEMU software acceleration (TCG) with instruction-timed interrupts")
 	}
 	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode, windowsBase, mode)...)
 	cmd.Dir = dir
@@ -263,13 +267,13 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 		}
 	}()
 	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096}
-	state := runtimeInfo{Control: management.Addr().String(), SSH: proxy.Addr().String(), Token: newID() + newID(), Instance: sp.ID}
+	state := runtimeInfo{Control: management.Addr().String(), SSH: proxy.Addr().String(), Token: newID() + newID(), Instance: sp.ID, InstructionTimed: instructionTimed}
 	ready := make(chan struct{})
 	idle := &idleActivity{last: time.Now()}
 	idleCtx, cancelIdle := context.WithCancel(context.Background())
 	defer cancelIdle()
 	powerdown := func() { send("system_powerdown") }
-	go s.watchIdleStop(idleCtx, sp, ready, idle, powerdown)
+	go s.watchIdleStop(idleCtx, sp, ready, idle, powerdown, instructionTimed)
 	server.Handler = controlHandler(state.Token, sp.ID, func(force bool) {
 		if force {
 			killVMM(cmd)

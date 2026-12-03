@@ -235,7 +235,7 @@ Rerunning `install.sh` on macOS performs both initial installation and in-place 
 1. **Architecture & bin directory selection:** Detects `Darwin/arm64` or `Darwin/x86_64`, selects `KARIBAKO_BIN_DIR` (or writable `/opt/homebrew/bin`, writable `/usr/local/bin`, or `~/.local/bin`), and serializes concurrent runs with a file lock inside `KARIBAKO_INSTALL_ROOT`.
 2. **Host tools:** Uses existing QEMU (`KARIBAKO_QEMU_DIR`, `PATH`, `/opt/homebrew/bin`, `/usr/local/bin`) or runs `brew install qemu` when missing.
 3. **Immutable candidate staging:** Verifies `karibako-darwin-<arch>.tar.gz` with `shasum -a 256 -c`, extracts members via `tar -xzOf` into `<release>.XXXXXX/`, fetches or reuses verified Alpine APKs (`aarch64` or `x86_64`), and rejects mismatched digests for an already installed release tag.
-4. **Pre-activation verification gate:** Runs candidate `version`, `image pull`, and `doctor --json --boot-test` against a real HVF guest before touching the active `karibako` symlink.
+4. **Pre-activation verification gate:** Runs candidate `version`, `image pull`, and `doctor --json --boot-test` to check HVF availability and verify a guest boot before activating the `karibako` symlink. Intel boot verification can use [timer recovery](macos.md).
 5. **Atomic activation:** Creates the symlink inside a temporary directory in the target bin directory and replaces `karibako` atomically with `mv -f`. Previous release directories stay intact so running supervisors keep working across upgrades.
 
 ## Source map

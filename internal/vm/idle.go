@@ -107,7 +107,7 @@ func (a *idleActivity) quietFor(now time.Time) time.Duration {
 	return now.Sub(a.last)
 }
 
-func (s Store) watchIdleStop(ctx context.Context, sp Spec, ready <-chan struct{}, activity *idleActivity, powerdown func()) {
+func (s Store) watchIdleStop(ctx context.Context, sp Spec, ready <-chan struct{}, activity *idleActivity, powerdown func(), instructionTimed bool) {
 	select {
 	case <-ctx.Done():
 		return
@@ -156,6 +156,9 @@ func (s Store) watchIdleStop(ctx context.Context, sp Spec, ready <-chan struct{}
 			grace := 30 * time.Second
 			if sp.IsWindowsGuest() || sp.GuestInit != "" {
 				grace = 2 * time.Minute
+			}
+			if instructionTimed {
+				grace = max(grace, instructionTimedShutdownGrace)
 			}
 			timer := time.NewTimer(grace)
 			select {
