@@ -1,0 +1,46 @@
+name: Beta qualification report on Windows
+on:
+  push:
+    branches: [codex/beta-qualification-windows-proof]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify a real WHPX lifecycle report with the published CLI
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'report fixture')
+          gh release download v0.1-alpha -p 'karibako-windows-amd64.zip*' -D $root.FullName
+          if ($LASTEXITCODE) { throw 'Could not fetch alpha asset.' }
+          $zip = Join-Path $root.FullName 'karibako-windows-amd64.zip'
+          $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          if ((Get-Content -LiteralPath "$zip.sha256") -ne "$digest  karibako-windows-amd64.zip") { throw 'Wrong archive hash.' }
+          $bundle = Join-Path $root.FullName 'bundle'
+          Expand-Archive -LiteralPath $zip -DestinationPath $bundle
+          $env:KARIBAKO_HOME = Join-Path $root.FullName 'test state'
+          $kb = & (Join-Path $bundle 'install.ps1') -InstallRoot (Join-Path $root.FullName 'cli')
+          $env:KARIBAKO_QEMU_DIR = & (Join-Path $bundle 'install-qemu.ps1') -InstallRoot (Join-Path $root.FullName 'qemu')
+          $image = & $kb image pull
+          if ($LASTEXITCODE) { throw 'Could not stage image.' }
+          $report = Join-Path $root.FullName 'qualification.json'
+          python scripts/qualify-host.py $kb --image $image --output $report
+          if ($LASTEXITCODE) { throw 'Hardware qualification report failed.' }
+          Get-Content $report
+          $data = Get-Content $report -Raw | ConvertFrom-Json
+          if ($data.outcome -ne 'passed' -or $data.boot -ne 'verified' -or $data.boot_accelerators[0] -ne 'whpx' -or $data.guest.architecture -ne 'amd64') {
+            throw 'Hardware report did not record a WHPX lifecycle.'
+          }
+          $versionReport = Join-Path $root.FullName 'version.json'
+          python scripts/qualify-host.py $kb --build-only --output $versionReport
+          if ($LASTEXITCODE) { throw 'Build-only report failed.' }
+          $data = Get-Content $versionReport -Raw | ConvertFrom-Json
+          if ($data.boot -ne 'not_run' -or $data.commands.Count -ne 1) { throw 'Build-only report claims a boot.' }
