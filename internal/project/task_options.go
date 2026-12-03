@@ -8,7 +8,28 @@ import (
 	"github.com/junzhengca/karibako/internal/task"
 )
 
-type TaskOptions = task.Options
+type TaskOptions struct {
+	task.Options
+	Needs []string `json:"needs,omitempty"`
+}
+
+func (c Config) TaskNeeds() map[string][]string {
+	return prerequisites(c.TaskOptions)
+}
+
+func prerequisites(options map[string]TaskOptions) map[string][]string {
+	var result map[string][]string
+	for name, opt := range options {
+		if len(opt.Needs) == 0 {
+			continue
+		}
+		if result == nil {
+			result = make(map[string][]string)
+		}
+		result[name] = opt.Needs
+	}
+	return result
+}
 
 func parseTasks(input map[string]any) (map[string][]string, map[string]TaskOptions, error) {
 	if len(input) == 0 {
@@ -23,7 +44,7 @@ func parseTasks(input map[string]any) (map[string][]string, map[string]TaskOptio
 		raw := input[name]
 		if table, ok := raw.(map[string]any); ok {
 			for key := range table {
-				if key != "argv" && key != "cwd" && key != "env" && key != "timeout" {
+				if key != "argv" && key != "cwd" && key != "env" && key != "timeout" && key != "needs" {
 					return nil, nil, fmt.Errorf("unknown field %q in guest task %q", key, name)
 				}
 			}
@@ -63,7 +84,20 @@ func parseTasks(input map[string]any) (map[string][]string, map[string]TaskOptio
 					return nil, nil, fmt.Errorf("guest task %q: %w", name, err)
 				}
 			}
-			if settings.CWD != "" || len(settings.Env) != 0 || settings.Timeout != "" {
+			if value, exists := table["needs"]; exists {
+				rawNeeds, ok := value.([]any)
+				if !ok {
+					return nil, nil, fmt.Errorf("guest task %q needs must be an array of task names", name)
+				}
+				for _, rawName := range rawNeeds {
+					dependency, ok := rawName.(string)
+					if !ok || !validName.MatchString(dependency) {
+						return nil, nil, fmt.Errorf("guest task %q needs must contain valid task names", name)
+					}
+					settings.Needs = append(settings.Needs, dependency)
+				}
+			}
+			if settings.CWD != "" || len(settings.Env) != 0 || settings.Timeout != "" || len(settings.Needs) != 0 {
 				options[name] = settings
 			}
 		}
@@ -86,6 +120,11 @@ func parseTasks(input map[string]any) (map[string][]string, map[string]TaskOptio
 	}
 	if len(options) == 0 {
 		options = nil
+	}
+	if needs := prerequisites(options); len(needs) != 0 {
+		if _, err := task.Order(tasks, needs, slices.Sorted(maps.Keys(tasks))); err != nil {
+			return nil, nil, err
+		}
 	}
 	return tasks, options, nil
 }
