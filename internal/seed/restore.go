@@ -9,6 +9,9 @@ import (
 	"github.com/kdomanski/iso9660"
 )
 
+//go:embed linux-disk-helper.sh
+var linuxDiskHelper []byte
+
 //go:embed restore-linux.sh
 var restoreLinuxScript []byte
 
@@ -33,10 +36,17 @@ func CreateLinuxRestore(instance, helper string) error {
 	}); err != nil {
 		return err
 	}
-	return writeRestoreISO(filepath.Join(helper, "seed.iso"), "CIDATA", map[string][]byte{
-		"meta-data": []byte("instance-id: karibako-restore-helper\nnetwork-interfaces: |\n  auto lo\n  iface lo inet loopback\n"),
-		"user-data": restoreLinuxScript, "hostkey": hostKey, "authorized": clientPublic,
-	})
+	return writeLinuxDiskHelperSeed(helper, restoreLinuxScript, map[string][]byte{"hostkey": hostKey, "authorized": clientPublic})
+}
+
+func CreateLinuxDiscardHelper(helper string) error {
+	return writeLinuxDiskHelperSeed(helper, []byte("fstrim \"$root\"\ncomplete KARIBAKO-TRIMMED-DISK\n"), map[string][]byte{})
+}
+
+func writeLinuxDiskHelperSeed(dir string, operation []byte, files map[string][]byte) error {
+	files["meta-data"] = []byte("instance-id: karibako-disk-helper\nnetwork-interfaces: |\n  auto lo\n  iface lo inet loopback\n")
+	files["user-data"] = bytes.Join([][]byte{linuxDiskHelper, operation}, []byte("\n"))
+	return writeRestoreISO(filepath.Join(dir, "seed.iso"), "CIDATA", files)
 }
 
 func writeRestoreISO(path, label string, files map[string][]byte) (err error) {

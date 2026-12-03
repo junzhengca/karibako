@@ -91,6 +91,7 @@ const usage = `Karibako · local coding sandboxes
   karibako destroy NAME [--discard | --check]
   karibako checkpoint NAME CHECKPOINT
   karibako restore CHECKPOINT NAME
+  karibako compact NAME
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
   karibako list | inspect NAME
@@ -1086,9 +1087,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return listSandboxes(s, a, out, errout)
 	}
 	switch op {
-	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "archive":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "compact":
 	default:
 		return fmt.Errorf("unknown command %q", op)
+	case "archive":
 	}
 	if len(a) == 0 {
 		return fmt.Errorf("%s needs a sandbox name", op)
@@ -1150,6 +1152,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	sp = current
 	switch op {
+	case "compact":
+		if len(a) != 0 {
+			return errors.New("usage: compact NAME")
+		}
+		result, err := s.Compact(ctx, sp)
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, result)
 	case "checkpoint":
 		if len(a) != 1 {
 			return errors.New("usage: checkpoint NAME CHECKPOINT")
