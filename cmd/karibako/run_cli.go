@@ -39,6 +39,8 @@ func runCLI(ctx context.Context, args []string, in io.Reader, out, errout io.Wri
 	}
 	status, report := errorExit(args, err)
 	if machine {
+		// A failed guest command can leave stderr without a final newline.
+		fmt.Fprintln(errout)
 		_ = json.NewEncoder(errout).Encode(struct {
 			Code    clierr.Code `json:"code"`
 			Message string      `json:"message"`
