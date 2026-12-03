@@ -42,6 +42,7 @@ const usage = `Karibako · local coding sandboxes
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
+  Use plan --write-lock FILE to save inputs and create or run --lock FILE to verify them.
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
@@ -190,10 +191,13 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 	return parseSandboxOptions(args, home, report, nil, nil)
 }
 
-func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions) (options, error) {
+func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions, registerFlags ...func(*flag.FlagSet)) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	for _, register := range registerFlags {
+		register(fs)
+	}
 	fs.Func("label", "save a key=value label", labelFlag(&o.labels))
 	fs.StringVar(&o.repo, "repo", "", "host checkout")
 	fs.StringVar(&o.bundle, "bundle", "", "local Git bundle")
@@ -792,11 +796,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if op == "run" {
 			receiptPath = new(string)
 		}
-		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath, nil)
+		var locks projectLockFlags
+		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath, nil, locks.register)
 		if err != nil {
 			return err
 		}
 		if err := o.config.CheckPackCompatibility(); err != nil {
+			return err
+		}
+		if err := locks.apply(op, &o); err != nil {
 			return err
 		}
 		if op == "plan" {
