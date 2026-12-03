@@ -17,11 +17,25 @@ var windowsUserData []byte
 
 // CreateWindows writes a Windows guest VM's CIDATA ISO, SSH identity, and host key pin.
 func CreateWindows(dir, guestBridgeExe string, services ...Services) (err error) {
+	return createWindows(dir, guestBridgeExe, false, services)
+}
+
+// CreateWindowsCheck adds a flag to report diagnostic results on the serial console.
+func CreateWindowsCheck(dir, guestBridgeExe string) error {
+	return createWindows(dir, guestBridgeExe, true, nil)
+}
+
+func createWindows(dir, guestBridgeExe string, check bool, services []Services) (err error) {
 	writer, err := iso9660.NewWriter()
 	if err != nil {
 		return err
 	}
 	defer writer.Cleanup()
+	if check {
+		if err := writer.AddFile(bytes.NewReader(nil), "kb-check"); err != nil {
+			return err
+		}
+	}
 
 	var bindings Services
 	if len(services) > 0 {
