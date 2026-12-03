@@ -20,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: 8e651b3304553bf84130c897593e6c98709cb453
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -34,7 +35,7 @@ jobs:
           root=$(mktemp -d)
           archive=karibako-darwin-$ARCH.tar.gz
           for attempt in {1..50}; do
-            if gh run download 47112443948 -n "karibako-darwin-$ARCH" -D "$root/alpha"; then break; fi
+            if gh run download 47113445482 -n "karibako-darwin-$ARCH" -D "$root/alpha"; then break; fi
             sleep 15
           done
           (cd "$root/alpha" && shasum -a 256 -c "$archive.sha256")
@@ -81,6 +82,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: 8e651b3304553bf84130c897593e6c98709cb453
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -95,8 +97,12 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'qualify alpha'
           New-Item -ItemType Directory -Path $root | Out-Null
           $assets = Join-Path $root 'alpha'
-          gh run download 47112443971 -n karibako-windows-amd64 -D $assets
-          if ($LASTEXITCODE) { throw 'Candidate download failed.' }
+          for ($attempt = 0; $attempt -lt 35; $attempt++) {
+            gh run download 47113445410 -n karibako-windows-amd64 -D $assets
+            if (!$LASTEXITCODE) { break }
+            Start-Sleep -Seconds 10
+          }
+          if (!(Test-Path (Join-Path $assets 'karibako-windows-amd64.zip'))) { throw 'Candidate download failed.' }
           $archive = Join-Path $assets 'karibako-windows-amd64.zip'
           $env:KARIBAKO_HOME = Join-Path $root 'custom state'
           $env:LOCALAPPDATA = Join-Path $root 'clean'
@@ -147,9 +153,6 @@ jobs:
           $image = & $candidate image pull
           $env:LOCALAPPDATA = Join-Path $root 'upgrade'
           $env:Path = "$(Split-Path $old);$originalPath"
-          $install = Join-Path $PWD 'install.ps1'
-          $upgradePath = Join-Path $root 'upgrade\Programs\Karibako\alpha-test'
-          New-Item -ItemType Directory -Path $upgradePath | Out-Null
           $legacyRef = Join-Path $root 'legacy'
           git worktree add --detach $legacyRef 41b2a20
           Push-Location $legacyRef
