@@ -65,7 +65,8 @@ const usage = `Karibako · local coding sandboxes
   karibako destroy NAME [--discard | --check]
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
-  karibako list | inspect NAME | logs NAME
+  karibako list | inspect NAME
+  karibako logs NAME [--source console|supervisor|android] [--tail LINES] [--follow]
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
   karibako disk-usage
   karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
@@ -994,31 +995,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			Running bool `json:"running"`
 		}{sp, s.Running(sp)})
 	case "logs":
-		if len(a) != 0 {
-			return errors.New("usage: logs NAME")
-		}
 		dir, _ := s.Dir(sp.Name)
-		for _, file := range []string{"supervisor.log", "console.log", "android.log"} {
-			f, err := os.Open(filepath.Join(dir, file))
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			data, err := io.ReadAll(io.LimitReader(f, 2<<20))
-			f.Close()
-			if err != nil {
-				return err
-			}
-			fmt.Fprintln(out, strings.Map(func(r rune) rune {
-				if (r < 32 && r != '\n' && r != '\t') || (r >= 127 && r <= 159) {
-					return -1
-				}
-				return r
-			}, string(data)))
-		}
-		return nil
+		return readLogs(ctx, dir, a, out, errout)
 	}
 	lock, err := s.Lock(sp.Name)
 	if err != nil {
