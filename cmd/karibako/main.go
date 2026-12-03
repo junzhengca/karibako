@@ -33,11 +33,13 @@ var version = "dev"
 const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
+  karibako support-bundle NAME OUTPUT.tar.gz [--check]
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako upgrade-check [--active-version VERSION]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
+  karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
@@ -47,6 +49,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
+  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
@@ -59,6 +62,8 @@ const usage = `Karibako · local coding sandboxes
   karibako review NAME
   karibako exports NAME [--instance-id ID]
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
+  karibako inspect-checkpoint CHECKPOINT
+  karibako compare-checkpoints LEFT RIGHT
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
@@ -66,7 +71,8 @@ const usage = `Karibako · local coding sandboxes
   karibako restore CHECKPOINT NAME
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
-  karibako list | inspect NAME | logs NAME
+  karibako list | inspect NAME
+  karibako logs NAME [--source console|supervisor|android] [--tail LINES] [--follow]
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
   karibako disk-usage
   karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
@@ -181,17 +187,18 @@ type options struct {
 	lfs                    bool
 	workspacePaths         []string
 	bundle                 string
+	waitForMemory          bool
 }
 
 func parseOptions(args []string, home string) (options, error) {
-	return parseSandboxOptions(args, home, nil, nil)
+	return parseSandboxOptions(args, home, nil, nil, nil)
 }
 
 func parseOptionsWithPackReport(args []string, home string, report func(error)) (options, error) {
-	return parseSandboxOptions(args, home, report, nil)
+	return parseSandboxOptions(args, home, report, nil, nil)
 }
 
-func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string) (options, error) {
+func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -199,7 +206,12 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	fs.StringVar(&o.repo, "repo", "", "host checkout")
 	fs.StringVar(&o.bundle, "bundle", "", "local Git bundle")
 	fs.StringVar(&o.configPath, "config", "", "project TOML file")
-	fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
+	o.ref = "HEAD"
+	if matrix == nil {
+		fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
+	} else {
+		matrix.registerFlags(fs)
+	}
 	fs.BoolVar(&o.offline, "offline", false, "use cached image")
 	fs.BoolVar(&o.snapshot, "snapshot", false, "copy selected directory")
 	fs.Func("exclude", "omit a root-relative path from a snapshot; repeat for each path", func(path string) error {
@@ -471,7 +483,14 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if o.config.Guest.OS == project.GuestWindows {
 		report("image verification")
 	}
-	if err = bootWithProgress(ctx, s, sp, report); err != nil {
+	if o.waitForMemory {
+		err = s.StartWaitingWithProgress(ctx, sp, func() {
+			fmt.Fprintf(progressOut, "sandbox %s: waiting for host memory\n", name)
+		}, report)
+	} else {
+		err = bootWithProgress(ctx, s, sp, report)
+	}
+	if err != nil {
 		return sp, err
 	}
 	var head string
@@ -545,21 +564,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return ios.Worker(ctx, a, ios.Pipes{Reader: in, Writer: out}, errout)
 	}
 	if op == "pack" {
-		if len(a) == 0 || a[0] != "init" {
-			return errors.New("usage: pack init [--dir DIRECTORY] FILE [FILE...]")
-		}
-		fs := flag.NewFlagSet("pack init", flag.ContinueOnError)
-		fs.SetOutput(errout)
-		dir := fs.String("dir", ".", "directory containing selected relative paths")
-		if err := fs.Parse(a[1:]); err != nil {
-			return err
-		}
-		recipe, err := project.GeneratePackRecipe(*dir, fs.Args())
-		if err != nil {
-			return err
-		}
-		_, err = out.Write(recipe)
-		return err
+		return packCLI(a, out, errout)
 	}
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
@@ -569,6 +574,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return err
 	}
 	switch op {
+	case "matrix":
+		return runMatrix(ctx, s, a, out, errout)
 	case "_task-worker":
 		if len(a) != 2 {
 			return errors.New("missing background task sandbox or run ID")
@@ -652,6 +659,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintln(out, a[3])
 		return nil
+	case "inspect-checkpoint", "compare-checkpoints":
+		return showCheckpoints(s, a, op == "compare-checkpoints", out)
 	case "exports":
 		var instanceID string
 		if len(a) == 3 && a[1] == "--instance-id" && a[2] != "" {
@@ -680,6 +689,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		default:
 			return errors.New("invalid supervisor arguments")
 		}
+	case "support-bundle":
+		return supportBundle(s, a, out)
 	case "doctor":
 		fs := flag.NewFlagSet(op, flag.ContinueOnError)
 		fs.SetOutput(errout)
@@ -786,7 +797,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if op == "run" {
 			receiptPath = new(string)
 		}
-		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath)
+		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath, nil)
 		if err != nil {
 			return err
 		}
@@ -1039,31 +1050,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			Running bool `json:"running"`
 		}{sp, s.Running(sp)})
 	case "logs":
-		if len(a) != 0 {
-			return errors.New("usage: logs NAME")
-		}
 		dir, _ := s.Dir(sp.Name)
-		for _, file := range []string{"supervisor.log", "console.log", "android.log"} {
-			f, err := os.Open(filepath.Join(dir, file))
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			data, err := io.ReadAll(io.LimitReader(f, 2<<20))
-			f.Close()
-			if err != nil {
-				return err
-			}
-			fmt.Fprintln(out, strings.Map(func(r rune) rune {
-				if (r < 32 && r != '\n' && r != '\t') || (r >= 127 && r <= 159) {
-					return -1
-				}
-				return r
-			}, string(data)))
-		}
-		return nil
+		return readLogs(ctx, dir, a, out, errout)
 	}
 	lock, err := s.Lock(sp.Name)
 	if err != nil {
@@ -1219,18 +1207,23 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	return errors.New("unhandled operation")
 }
 
-func writeRunReceipt(f *os.File, sp vm.Spec, status int, elapsed time.Duration) error {
-	receipt := struct {
-		InstanceID     string `json:"instance_id"`
-		Name           string `json:"name"`
-		ImportedCommit string `json:"imported_commit"`
-		ExitStatus     int    `json:"exit_status"`
-		ElapsedMillis  int64  `json:"elapsed_ms"`
-	}{
+type runReceipt struct {
+	InstanceID     string `json:"instance_id"`
+	Name           string `json:"name"`
+	ImportedCommit string `json:"imported_commit"`
+	ExitStatus     int    `json:"exit_status"`
+	ElapsedMillis  int64  `json:"elapsed_ms"`
+}
+
+func newRunReceipt(sp vm.Spec, status int, elapsed time.Duration) runReceipt {
+	return runReceipt{
 		InstanceID: sp.ID, Name: sp.Name, ImportedCommit: sp.InitialHEAD,
 		ExitStatus: status, ElapsedMillis: elapsed.Milliseconds(),
 	}
-	if err := errors.Join(jsonOut(f, receipt), f.Close()); err != nil {
+}
+
+func writeRunReceipt(f *os.File, sp vm.Spec, status int, elapsed time.Duration) error {
+	if err := errors.Join(jsonOut(f, newRunReceipt(sp, status, elapsed)), f.Close()); err != nil {
 		return fmt.Errorf("write run receipt: %w", err)
 	}
 	return nil
