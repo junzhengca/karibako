@@ -300,6 +300,8 @@ Add `--fail-fast` to stop admitting cells after the first failure. Cells already
 
 Run `karibako matrix retry matrix.json > retried.json` to run unsuccessful cells again in fresh sandboxes. Retry uses the recorded commits even if their refs have moved. It keeps each original outcome and appends new results to that cell's `retries` array. Restore the original project configuration and host grants if their resolved settings changed since the first run.
 
+Use `--cases cases.txt --shards 3` to divide the distinct case identifiers across three sandboxes for each ref and task pair. Supply one identifier per line. Each task reads its assigned identifiers from standard input, and the manifest records the same assignment. Reordering the file leaves the assignments unchanged.
+
 ### Check offline inputs before starting a sandbox
 
 Run `karibako check offline --repo .` to verify the local base image, its offline provisioning packages, and the pinned recipes and files for all project packs. Add `--config FILE` to select a separate project manifest. The command reports failed inputs together and exits nonzero if any fail. It uses no network, VM, or project hooks.

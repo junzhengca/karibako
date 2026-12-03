@@ -89,8 +89,9 @@ func retryMatrix(ctx context.Context, s vm.Store, path string, out, errout io.Wr
 			return fmt.Errorf("matrix cell %d does not match its recorded input", i+1)
 		}
 		attempt := matrixCell{
-			runReceipt: runReceipt{Name: tempName(), ExitStatus: 125},
-			Ref:        cell.Ref, Commit: cell.Commit, Task: cell.Task,
+			runReceipt:  runReceipt{Name: tempName(), ExitStatus: 125},
+			matrixShard: cell.matrixShard,
+			Ref:         cell.Ref, Commit: cell.Commit, Task: cell.Task,
 		}
 		commitErr, checked := commits[cell.Commit]
 		if !checked {
