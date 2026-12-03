@@ -62,6 +62,8 @@ const usage = `Karibako · local coding sandboxes
   karibako review NAME
   karibako exports NAME [--instance-id ID]
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
+  karibako inspect-checkpoint CHECKPOINT
+  karibako compare-checkpoints LEFT RIGHT
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
@@ -653,6 +655,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintln(out, a[3])
 		return nil
+	case "inspect-checkpoint", "compare-checkpoints":
+		return showCheckpoints(s, a, op == "compare-checkpoints", out)
 	case "exports":
 		var instanceID string
 		if len(a) == 3 && a[1] == "--instance-id" && a[2] != "" {
