@@ -45,7 +45,7 @@ const usage = `Karibako · local coding sandboxes
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
-  karibako export NAME [--commits] [--artifacts]
+  karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
   karibako export NAME --patch
   karibako review NAME
@@ -804,13 +804,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			return workspace.ExportPatchFor(remote(ctx, s, sp), sp.EffectiveGuestOS(), out, errout)
 		}
-		commits, artifacts := len(a) == 0, len(a) == 0
+		commits, artifacts, asJSON := false, false, false
 		for _, v := range a {
 			switch v {
 			case "--commits":
 				commits = true
 			case "--artifacts":
 				artifacts = true
+			case "--json":
+				asJSON = true
 			default:
 				return fmt.Errorf("unknown export option %s", v)
 			}
@@ -818,10 +820,17 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err = boot(ctx, s, sp); err != nil {
 			return err
 		}
-		if err = workspace.ExportSelectedFor(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD); err != nil {
+		if !commits && !artifacts {
+			commits, artifacts = true, true
+		}
+		result, err := workspace.PublishExport(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD)
+		if err != nil {
 			return err
 		}
-		fmt.Fprintln(out, filepath.Join(s.Home, "exports", sp.Name))
+		if asJSON {
+			return jsonOut(out, result)
+		}
+		fmt.Fprintln(out, filepath.Dir(result.Directory))
 		return nil
 	case "destroy":
 		if len(a) > 1 || (len(a) == 1 && a[0] != "--discard" && a[0] != "--check") {
