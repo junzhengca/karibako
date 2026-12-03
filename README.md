@@ -198,6 +198,8 @@ To bring the exported branch into your host checkout, fetch it from the staging 
   git diff HEAD FETCH_HEAD
   ```
 
+Run `karibako review-worktree NAME GENERATION DEST` to open a verified commit export in a separate detached worktree. Use an empty directory or a new path. Remove it with `karibako review-worktree remove DEST` after saving or discarding any review edits.
+
 The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
 
 For scripts, `karibako export NAME --json` returns the immutable generation ID and directory published by that invocation, plus its pinned commit ref when commits were exported. Later exports leave the earlier directory and commit ref available.

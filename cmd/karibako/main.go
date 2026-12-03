@@ -64,6 +64,7 @@ Repeat --exclude PATH with --snapshot to omit literal paths from preview and imp
 Repeat --submodule PATH with --repo to materialize locally available pinned submodules.
 Export copies both commits and artifacts by default. Each flag selects its own output.
 Run retains the VM for export and recovery. Use destroy to remove it. Use --receipt FILE to save a JSON receipt.
+Review a saved commit with karibako review-worktree NAME GENERATION DEST. Remove it with karibako review-worktree remove DEST.
 `
 
 func main() {
@@ -461,6 +462,18 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New("missing background task sandbox or run ID")
 		}
 		return s.RunBackgroundTask(a[0], a[1])
+	case "review-worktree":
+		if len(a) == 2 && a[0] == "remove" && a[1] != "" {
+			return workspace.RemoveReviewWorktree(s.Home, a[1])
+		}
+		if len(a) != 3 || a[2] == "" {
+			return errors.New("usage: review-worktree NAME GENERATION DEST | review-worktree remove DEST")
+		}
+		if err := workspace.CreateReviewWorktree(s.Home, a[0], a[1], a[2]); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, a[2])
+		return nil
 	case "verify-export":
 		if len(a) != 2 {
 			return errors.New("usage: verify-export NAME GENERATION")
