@@ -35,6 +35,7 @@ const usage = `Karibako · local coding sandboxes
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako upgrade-check [--active-version VERSION]
+  karibako install versions
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
@@ -559,6 +560,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
 	}
+	if op == "install" {
+		return installVersions(ctx, a, out)
+	}
 	s, err := vm.Open()
 	if err != nil {
 		return err
@@ -669,9 +673,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "_supervise":
 		switch len(a) {
 		case 1:
-			return s.Supervise(a[0])
+			return s.SuperviseWithMemoryTicket(a[0], "", version)
 		case 2:
-			return s.SuperviseWithMemoryTicket(a[0], a[1])
+			return s.SuperviseWithMemoryTicket(a[0], a[1], version)
 		default:
 			return errors.New("invalid supervisor arguments")
 		}

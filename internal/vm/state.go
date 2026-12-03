@@ -110,7 +110,9 @@ type runtimeInfo struct {
 	SSH              string
 	Token            string
 	Instance         string
-	InstructionTimed bool `json:",omitempty"`
+	InstructionTimed bool   `json:",omitempty"`
+	Executable       string `json:",omitempty"`
+	Version          string `json:",omitempty"`
 }
 
 // StoreHome resolves the selected data directory without creating it.
