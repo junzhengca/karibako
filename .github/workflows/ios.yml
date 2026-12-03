@@ -2,10 +2,12 @@ name: iOS Simulator lifecycle
 on:
   pull_request:
     paths:
+      - '.github/workflows/ios.yml'
       - 'internal/ios/**'
       - '!internal/ios/**/*_test.go'
       - '!internal/ios/worker_other.go'
       - 'internal/vm/ios.go'
+      - 'scripts/ios-checks*.go'
       - 'scripts/ios-test/**'
       - 'scripts/test-ios.py'
   workflow_dispatch:
@@ -18,7 +20,39 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  ios-selection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    outputs:
+      hvf: ${{ steps.selection.outputs.hvf }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Test iOS selection
+        run: go test scripts/ios-checks.go scripts/ios-checks_test.go
+      - name: Select iOS Simulator HVF
+        id: selection
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            selection=hvf=true
+          else
+            selection=$(go run scripts/ios-checks.go "$BASE_SHA")
+          fi
+          echo "$selection" | tee -a "$GITHUB_OUTPUT"
+          echo "iOS Simulator HVF selected: \`${selection#hvf=}\`" >> "$GITHUB_STEP_SUMMARY"
+
   ios-hvf:
+    needs: ios-selection
+    if: ${{ !cancelled() && (needs.ios-selection.result != 'success' || needs.ios-selection.outputs.hvf != 'false') }}
     runs-on: macos-15-intel
     timeout-minutes: 50
     env:
