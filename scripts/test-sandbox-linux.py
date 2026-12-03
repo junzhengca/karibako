@@ -15,7 +15,7 @@ import time
 import uuid
 
 
-def check_forward(binary, env, fixture):
+def check_forward(binary, env, fixture, check_active):
     with subprocess.Popen([binary, "forward", "one", "0", "8090"], cwd=fixture, env=env,
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as proc:
         try:
@@ -29,6 +29,7 @@ def check_forward(binary, env, fixture):
             assert stop.returncode == 125, (stop.stdout, stop.stderr)
             assert b"sandbox one" in stop.stderr and b"forward" in stop.stderr, stop.stderr
             assert f"PID {proc.pid}".encode() in stop.stderr, stop.stderr
+            check_active()
             nonce = b"\x00\xff" + os.urandom(64)
             with socket.create_connection(("127.0.0.1", int(match[1])), timeout=10) as sock:
                 sock.sendall(nonce)
@@ -98,6 +99,8 @@ def smoke(binary, image, cpus=None, sequential=False, distro="alpine"):
         profile = fixture / "ci profile.toml"
         memory, disk = (512, 2) if distro == "alpine" else (1024, 8)
         task_argv = json.dumps(["sh", "-ec", 'echo "begin-$1"; sleep 2; yes x | head -c 262145; echo warn >&2; exit 23', "task"])
+        cancel_argv = json.dumps(["sh", "-ec", 'sleep 50 & child=$!; echo "$child"; wait "$child"'])
+        bystander_argv = json.dumps(["sh", "-ec", 'echo ready; for i in $(seq 1 30); do test ! -f /tmp/bystander-release || exit 17; sleep 1; done; exit 3'])
         profile.write_text(f'''[guest]
 distro = "{distro}"
 [resources]
@@ -107,6 +110,8 @@ disk_gib = {disk}
 setup = [["touch", "/tmp/custom-config-loaded"]]
 [tasks]
 background-check = {task_argv}
+cancel-check = {cancel_argv}
+bystander-check = {bystander_argv}
 ''', encoding="utf-8")
         options = ("--offline", "--repo", repo, "--config", profile)
         assert Path(os.fsdecode(cli("image", "pull", "--offline", "--config", profile))) == cached
@@ -258,7 +263,37 @@ for _ in 1 2 3 4 5; do
     sleep 1
 done
 exit 1""", "echo", echo)
-        check_forward(binary, env, fixture)
+        def verify_cancel_task():
+            def result(run_id, flag="--result"):
+                return json.loads(cli("task", "one", flag, run_id))
+
+            def wait_for(run_id, predicate):
+                deadline = time.monotonic() + 15
+                while True:
+                    row = result(run_id)
+                    if predicate(row):
+                        return row
+                    assert time.monotonic() < deadline, row
+                    time.sleep(0.1)
+
+            boot_before = guest("one", "cat", boot_id)
+            target = cli("task", "one", "--background", "cancel-check").decode()
+            other = cli("task", "one", "--background", "bystander-check").decode()
+            child = int(wait_for(target, lambda row: row["stdout"].strip().isdigit())["stdout"])
+            wait_for(other, lambda row: row["stdout"] == "ready\n")
+            guest("one", "test", "-r", f"/proc/{child}/stat")
+            stopped = result(target, "--cancel")
+            assert stopped["state"] == "cancelled" and stopped["stdout"] == f"{child}\n", stopped
+            assert result(target, "--cancel") == stopped
+            stat = guest("one", "sh", "-c", 'cat "$1" 2>/dev/null || :', "stat", f"/proc/{child}/stat")
+            assert not stat or b") Z " in stat, stat
+            assert result(other)["state"] == "running"
+            assert guest("one", "cat", boot_id) == boot_before
+            guest("one", "touch", "/tmp/bystander-release")
+            finished = wait_for(other, lambda row: row["state"] != "running")
+            assert finished["state"] == "completed" and finished["exit_code"] == 17, finished
+
+        check_forward(binary, env, fixture, verify_cancel_task)
 
         export = Path(os.fsdecode(cli("export", "one", "--commits", "--artifacts")))
         assert export == home / "exports/one"

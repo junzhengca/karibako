@@ -31,9 +31,11 @@ func TestTaskResultRejectsNewerRunFormat(t *testing.T) {
 	if err := os.WriteFile(status, future, 0600); err != nil {
 		t.Fatal(err)
 	}
-	err := cli(context.Background(), []string{"task", "box", "--result", run}, nil, io.Discard, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "unsupported background task format 999") {
-		t.Fatalf("unexpected error: %v", err)
+	for _, flag := range []string{"--result", "--cancel"} {
+		err := cli(context.Background(), []string{"task", "box", flag, run}, nil, io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "unsupported background task format 999") {
+			t.Fatalf("%s produced unexpected error: %v", flag, err)
+		}
 	}
 	if got, err := os.ReadFile(status); err != nil || string(got) != string(future) {
 		t.Fatalf("future status changed: %s (%v)", got, err)

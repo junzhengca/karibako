@@ -42,6 +42,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
+  karibako task NAME --cancel RUN_ID
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME

@@ -316,6 +316,20 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 	}
 }
 func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return s.runSession(sp, argv, stdin, stdout, stderr, func(session *ssh.Session) error {
+		done := make(chan error, 1)
+		go func() { done <- session.Wait() }()
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done():
+			_ = session.Signal(ssh.SIGINT)
+			return ctx.Err()
+		}
+	})
+}
+
+func (s Store) runSession(sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer, wait func(*ssh.Session) error) error {
 	var text string
 	var err error
 	if sp.IsWindowsGuest() {
@@ -342,15 +356,7 @@ func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader,
 	if err = session.Start(text); err != nil {
 		return err
 	}
-	done := make(chan error, 1)
-	go func() { done <- session.Wait() }()
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		_ = session.Signal(ssh.SIGINT)
-		return ctx.Err()
-	}
+	return wait(session)
 }
 func (s Store) Shell(sp Spec) error {
 	info, err := s.runtime(sp)

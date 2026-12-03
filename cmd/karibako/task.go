@@ -15,9 +15,14 @@ func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.R
 	if len(args) == 0 {
 		return errors.New("usage: task NAME TASK [ARG...]")
 	}
-	if args[0] == "--result" {
+	if args[0] == "--result" || args[0] == "--cancel" {
 		if len(args) != 2 {
-			return errors.New("usage: task NAME --result RUN_ID")
+			return fmt.Errorf("usage: task NAME %s RUN_ID", args[0])
+		}
+		if args[0] == "--cancel" {
+			if err := s.CancelBackgroundTask(ctx, sp, args[1]); err != nil {
+				return err
+			}
 		}
 		result, err := s.BackgroundTaskResult(sp, args[1])
 		if err != nil {
