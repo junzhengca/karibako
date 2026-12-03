@@ -76,6 +76,8 @@ type Spec struct {
 	GuestInit   string              `json:"guest_init,omitempty"`
 	GuestOS     string              `json:"guest_os,omitempty"`
 	Firmware    string              `json:"firmware,omitempty"`
+
+	WorkspacePaths []string `json:"workspace_paths,omitempty"`
 }
 
 func (sp Spec) EffectiveGuestOS() string {

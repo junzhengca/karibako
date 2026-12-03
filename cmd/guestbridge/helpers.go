@@ -26,7 +26,7 @@ var helperOID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 func isHelperCommand(name string) bool {
 	switch name {
-	case "exec", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs", "install-lfs", "lfs-clean", "lfs-smudge":
+	case "exec", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs", "install-lfs", "lfs-clean", "lfs-smudge", "checkout-sparse", "check-sparse-paths":
 		return true
 	default:
 		return false
@@ -78,6 +78,16 @@ func runHelper(args []string, paths guestPaths, stdin io.Reader, stdout, stderr 
 			return 1, fmt.Errorf("usage: guestbridge %s", args[0])
 		}
 		return 0, helperFilterLFS(paths.workspace, args[0] == "lfs-clean", stdin, stdout)
+	case "checkout-sparse":
+		if len(args) != 2 || !helperOID.MatchString(args[1]) {
+			return 1, errors.New("usage: guestbridge checkout-sparse <40-hex-oid>")
+		}
+		return 0, helperCheckoutSparse(paths.workspace, args[1], stdin, stderr)
+	case "check-sparse-paths":
+		if len(args) != 1 {
+			return 1, errors.New("usage: guestbridge check-sparse-paths")
+		}
+		return 0, helperCheckSparsePaths(paths.workspace, stdin)
 	default:
 		return 1, fmt.Errorf("unknown helper command %q", args[0])
 	}

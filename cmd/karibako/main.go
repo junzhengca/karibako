@@ -60,6 +60,7 @@ Snapshot explicitly imports a directory including uncommitted files.
 Repeat --exclude PATH with --snapshot to omit literal paths from preview and import.
 Repeat --submodule PATH with --repo to materialize locally available pinned submodules.
 Repeat --include PATH with --tracked-worktree to approve particular untracked files.
+Repeat --path PATH with a committed --repo import for a sparse workspace.
 Use --lfs with a committed --repo import to materialize verified local LFS objects.
 Export copies both commits and artifacts by default. Each flag selects its own output.
 Run retains the VM for export and recovery. Use destroy to remove it.
@@ -151,6 +152,7 @@ type options struct {
 	submodulePaths         []string
 	approvedPaths          []string
 	lfs                    bool
+	workspacePaths         []string
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -190,6 +192,13 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 		o.approvedPaths = append(o.approvedPaths, path)
 		return nil
 	})
+	fs.Func("path", "keep a root-relative file or directory in a committed import; repeat for each path", func(path string) error {
+		if err := workspace.ValidateWorkspacePath(path); err != nil {
+			return err
+		}
+		o.workspacePaths = append(o.workspacePaths, path)
+		return nil
+	})
 	fs.BoolVar(&o.lfs, "lfs", false, "import cached Git LFS objects for the selected commit")
 	memory := fs.Int("memory", 1024, "guest RAM in MiB")
 	cpus := fs.Int("cpus", 2, "guest cores")
@@ -224,6 +233,9 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 	}
 	if o.lfs && (o.repo == "" || o.snapshot || o.trackedWorktree || o.index || len(o.submodulePaths) > 0) {
 		return o, errors.New("--lfs requires a committed --repo import without --snapshot, --tracked-worktree, --index, or --submodule")
+	}
+	if len(o.workspacePaths) > 0 && (o.repo == "" || o.snapshot || o.lfs || o.trackedWorktree || o.index || len(o.submodulePaths) > 0) {
+		return o, errors.New("--path requires a committed --repo import without --snapshot, --lfs, --tracked-worktree, --index, or --submodule")
 	}
 	if o.repo != "" {
 		abs, err := filepath.Abs(o.repo)
@@ -353,6 +365,13 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		defer lfsSource.Close()
 		report("LFS verification")
 	}
+	var sparseSource *workspace.SparseSource
+	if len(o.workspacePaths) > 0 {
+		sparseSource, err = workspace.PrepareSparseImport(o.repo, o.ref, o.workspacePaths)
+		if err != nil {
+			return sp, err
+		}
+	}
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
 		return sp, errors.New(strings.Join(problems, "; "))
 	}
@@ -399,6 +418,8 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		head, err = submodules.Import(remote(ctx, s, sp), guestOS)
 	} else if lfsSource != nil {
 		head, err = lfsSource.Import(remote(ctx, s, sp), guestOS)
+	} else if sparseSource != nil {
+		head, err = sparseSource.Import(remote(ctx, s, sp), guestOS)
 	} else if o.snapshot {
 		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS, o.snapshotExclusions...)
 	} else if o.trackedWorktree {
@@ -411,6 +432,7 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if err != nil {
 		return sp, fmt.Errorf("import workspace: %w", err)
 	}
+	sp.WorkspacePaths = o.workspacePaths
 	if err = s.SetWorkspace(sp, head); err != nil {
 		return sp, err
 	}
@@ -656,6 +678,13 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			if o.lfs {
 				plan["lfs"] = true
+			}
+			if len(o.workspacePaths) > 0 {
+				if _, err := workspace.PrepareSparseImport(o.repo, o.ref, o.workspacePaths); err != nil {
+					return err
+				}
+				plan["workspace_paths"] = o.workspacePaths
+				plan["history_includes_omitted_paths"] = true
 			}
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image
@@ -914,7 +943,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if !s.Running(sp) {
 				return fmt.Errorf("sandbox is not running; run karibako start %s before checking cleanup", sp.Name)
 			}
-			blockers, checkErr := workspace.DestroyBlockersFor(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD, sp.EffectiveGuestOS())
+			blockers, checkErr := workspace.DestroyBlockersFor(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD, sp.EffectiveGuestOS(), sp.WorkspacePaths...)
 			if len(blockers) > 0 {
 				fmt.Fprintf(out, "Sandbox %s has unexported work:\n", sp.Name)
 				for _, blocker := range blockers {
@@ -937,7 +966,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if err = boot(ctx, s, sp); err != nil {
 				return err
 			}
-			dirty, err := workspace.DirtyFor(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD, sp.EffectiveGuestOS())
+			dirty, err := workspace.DirtyFor(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD, sp.EffectiveGuestOS(), sp.WorkspacePaths...)
 			if err != nil {
 				return err
 			}

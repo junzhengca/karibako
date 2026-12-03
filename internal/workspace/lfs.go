@@ -37,11 +37,7 @@ func (s *LFSSource) Import(run Remote, guestOS string) (string, error) {
 		return "", err
 	}
 	defer archive.Close()
-	bridge := "/usr/local/bin/karibako-guestbridge"
-	if guestOS == GuestWindows {
-		bridge = windowsBridge
-	}
-	if err := execute(run, []string{bridge, "install-lfs", head}, archive, io.Discard); err != nil {
+	if err := execute(run, []string{guestBridgePath(guestOS), "install-lfs", head}, archive, io.Discard); err != nil {
 		return "", err
 	}
 	got, err := headFor(run, guestOS)
@@ -52,19 +48,9 @@ func (s *LFSSource) Import(run Remote, guestOS string) (string, error) {
 }
 
 func PrepareLFS(repo, ref string) (_ *LFSSource, err error) {
-	prefix, err := hostQuery(repo, "rev-parse", "--show-prefix")
+	commit, err := resolveImportCommit(repo, ref)
 	if err != nil {
 		return nil, err
-	}
-	if prefix != "" {
-		return nil, errors.New("LFS import requires the root of the requested Git repository")
-	}
-	commit, err := hostQuery(repo, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
-	if err != nil {
-		return nil, fmt.Errorf("resolve LFS import ref %q: %w", ref, err)
-	}
-	if !oid.MatchString(commit) {
-		return nil, errors.New("only SHA-1 Git repositories are supported")
 	}
 	dir, err := os.MkdirTemp("", "karibako-lfs-")
 	if err != nil {

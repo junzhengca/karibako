@@ -34,6 +34,13 @@ func workspaceDir(guestOS string) string {
 	return "/workspace"
 }
 
+func guestBridgePath(guestOS string) string {
+	if guestOS == GuestWindows {
+		return windowsBridge
+	}
+	return "/usr/local/bin/karibako-guestbridge"
+}
+
 var oid = regexp.MustCompile("^[0-9a-f]{40}$")
 
 type quota struct {
@@ -210,11 +217,7 @@ func importFor(run Remote, repo, ref, guestOS string, mode importMode, approved 
 	var args []string
 	switch {
 	case mode == importDeferredCheckout:
-		bridge := "/usr/local/bin/karibako-guestbridge"
-		if guestOS == GuestWindows {
-			bridge = windowsBridge
-		}
-		args = []string{bridge, "import-git", h, "--defer-checkout"}
+		args = []string{guestBridgePath(guestOS), "import-git", h, "--defer-checkout"}
 	case guestOS == GuestWindows:
 		args = []string{windowsBridge, "import-git", h}
 	default:
