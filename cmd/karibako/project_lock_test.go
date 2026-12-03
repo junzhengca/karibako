@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/junzhengca/karibako/internal/project"
 )
 
 func TestProjectLockChecksTaskDriftBeforeBoot(t *testing.T) {
@@ -85,5 +87,27 @@ func TestProjectLockRejectsUnversionedAndNewerFiles(t *testing.T) {
 		if _, err := readProjectLock(path); err == nil || !strings.Contains(err.Error(), fixture.message) {
 			t.Errorf("read %s: expected %q, got %v", fixture.data, fixture.message, err)
 		}
+	}
+}
+
+func TestProjectLockChecksPackComponentDrift(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	path := filepath.Join(t.TempDir(), "karibako.lock.json")
+	legacy := `{"version":1,"packs":[{"name":"tools","version":"1","sha256":"` + digest + `"}]}`
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := readProjectLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := saved
+	active.Packs = []project.PackPin{{Name: "tools", Version: "1", SHA256: digest, Components: []string{}}}
+	if err := saved.check(active); err != nil {
+		t.Fatalf("legacy pack pin drifted without a component change: %v", err)
+	}
+	active.Packs[0].Components = []string{"runtime"}
+	if err := saved.check(active); err == nil || !strings.Contains(err.Error(), "pack digests") {
+		t.Fatalf("component change was not reported as pack drift: %v", err)
 	}
 }

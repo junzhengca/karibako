@@ -12,7 +12,7 @@ import (
 
 func packCLI(args []string, out, errout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: pack init | pack install")
+		return errors.New("usage: pack init | pack install | pack list | pack receipt")
 	}
 	fs := flag.NewFlagSet("pack "+args[0], flag.ContinueOnError)
 	fs.SetOutput(errout)
@@ -51,7 +51,50 @@ func packCLI(args []string, out, errout io.Writer) error {
 		}
 		_, err = fmt.Fprintln(out, pin)
 		return err
+	case "list":
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 0 {
+			return errors.New("usage: pack list")
+		}
+		store, err := vm.Open()
+		if err != nil {
+			return err
+		}
+		installed, err := project.InstalledPackPins(store.Home)
+		if err != nil {
+			return err
+		}
+		consumers, err := store.PackConsumers()
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, struct {
+			Installed []project.PackPin `json:"installed"`
+			Instances []vm.PackConsumer `json:"instances"`
+		}{installed, consumers})
+	case "receipt":
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 {
+			return errors.New("usage: pack receipt NAME")
+		}
+		store, err := vm.Open()
+		if err != nil {
+			return err
+		}
+		sp, err := store.Read(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		receipt, err := store.ReadPackReceipt(sp)
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, receipt)
 	default:
-		return errors.New("usage: pack init | pack install")
+		return errors.New("usage: pack init | pack install | pack list | pack receipt")
 	}
 }
