@@ -33,6 +33,9 @@ $drivers = Join-Path $work 'virtio-win.iso'
 Write-Host 'Downloading the Microsoft Evaluation Center VHDX, then VirtIO and Git for Windows.'
 Download 'https://aka.ms/WinServ2025vhd-enus' $vhd
 Download 'https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso' $drivers
+if ((Get-FileHash $drivers -Algorithm SHA256).Hash -ne '303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d') {
+    throw 'VirtIO driver ISO digest changed.'
+}
 Download 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/MinGit-2.56.1-64-bit.zip' $archive
 if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '4a92850b6e917da4fd010669b614b55dccf5b0ec333a534cc4be4700dfefdafd') {
     throw 'MinGit digest changed.'
@@ -56,6 +59,30 @@ try {
         if (!(Test-Path $driverDir)) { $driverDir = Join-Path $parent '2k22\amd64' }
         Add-WindowsDriver -Path $guestRoot -Driver $driverDir -Recurse | Out-Host
     }
+    # The official evaluation VHD is generalized and starts in OOBE.
+    $password = 'Kb9!' + [guid]::NewGuid().ToString('N')
+    $answer = @"
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideLocalAccountScreen>true</HideLocalAccountScreen>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+      <UserAccounts>
+        <AdministratorPassword><Value>$password</Value><PlainText>true</PlainText></AdministratorPassword>
+      </UserAccounts>
+    </component>
+  </settings>
+</unattend>
+"@
+    $panther = Join-Path $guestRoot 'Windows\Panther'
+    $null = New-Item -ItemType Directory $panther -Force
+    Set-Content -LiteralPath (Join-Path $panther 'unattend.xml') -Value $answer -Encoding UTF8
     $prep = Join-Path $guestRoot 'KaribakoPrep'
     $null = New-Item -ItemType Directory $prep
     Run-Command go.exe @('build', '-o', (Join-Path $prep 'prepare.exe'), './scripts/beta-windows-prep-service')
@@ -70,12 +97,19 @@ try {
     @'
 $ErrorActionPreference = 'Stop'
 try {
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+        $setup = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\Setup'
+        if (!$setup.SystemSetupInProgress -and !$setup.OOBEInProgress) { break }
+        Start-Sleep -Seconds 2
+    }
+    if ($setup.SystemSetupInProgress -or $setup.OOBEInProgress) { throw 'Windows OOBE did not finish' }
     $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     [Environment]::SetEnvironmentVariable('Path', $path + ';C:\MinGit\cmd', 'Machine')
     & C:\MinGit\cmd\git.exe --version
     & C:\KaribakoPrep\install-karibako-guest.ps1
     if (!(Get-ScheduledTask -TaskName KaribakoSeed)) { throw 'KaribakoSeed task missing' }
     Set-Service -Name KaribakoBetaPrep -StartupType Disabled
+    Remove-Item -LiteralPath C:\Windows\Panther\unattend.xml -ErrorAction SilentlyContinue
     Write-Host 'KARIBAKO-OFFICIAL-PREPARED'
 } catch {
     Write-Host "KARIBAKO-OFFICIAL-FAILED: $_"
@@ -117,7 +151,7 @@ $args = @(
 )
 $guest = Start-Process -FilePath $qemu -ArgumentList $args -PassThru -RedirectStandardError (Join-Path $work 'qemu.stderr')
 try {
-    if (!$guest.WaitForExit(420000)) { throw 'Windows evaluation preparation took longer than seven minutes.' }
+    if (!$guest.WaitForExit(600000)) { throw 'Windows evaluation preparation took longer than ten minutes.' }
 } finally {
     if (!$guest.HasExited) { $guest.Kill(); $guest.WaitForExit() }
     if (Test-Path $serial) { Get-Content $serial | Out-Host }
