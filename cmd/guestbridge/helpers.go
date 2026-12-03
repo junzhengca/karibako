@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -26,7 +28,7 @@ var helperOID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 func isHelperCommand(name string) bool {
 	switch name {
-	case "exec", "exec-in", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs":
+	case "exec", "exec-in", "exec-task", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs":
 		return true
 	default:
 		return false
@@ -42,6 +44,8 @@ func runHelper(args []string, paths guestPaths, stdin io.Reader, stdout, stderr 
 		return helperExec(args[1:], paths.workspace, stdin, stdout, stderr)
 	case "exec-in":
 		return helperExecIn(args[1:], paths.workspace, stdin, stdout, stderr)
+	case "exec-task":
+		return helperExecTask(args[1:], paths.workspace, stdin, stdout, stderr)
 	case "init-empty":
 		if len(args) != 1 {
 			return 1, errors.New("usage: guestbridge init-empty")
@@ -84,10 +88,10 @@ func helperExec(args []string, workspace string, stdin io.Reader, stdout, stderr
 	if err := json.Unmarshal(raw, &argv); err != nil {
 		return 1, fmt.Errorf("parse argv: %w", err)
 	}
-	return runGuestArgv(argv, workspace, "", stdin, stdout, stderr)
+	return runGuestArgv(argv, workspace, "", nil, stdin, stdout, stderr)
 }
 
-func runGuestArgv(argv []string, workspace, pwd string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+func runGuestArgv(argv []string, workspace, pwd string, env map[string]string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if len(argv) == 0 || argv[0] == "" {
 		return 1, errors.New("missing guest command")
 	}
@@ -98,8 +102,14 @@ func runGuestArgv(argv []string, workspace, pwd string, stdin io.Reader, stdout,
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = workspace
-	if pwd != "" {
-		cmd.Env = append(os.Environ(), "PWD="+pwd)
+	if pwd != "" || len(env) != 0 {
+		cmd.Env = cmd.Environ()
+		if pwd != "" {
+			cmd.Env = append(cmd.Env, "PWD="+pwd)
+		}
+		for _, name := range slices.Sorted(maps.Keys(env)) {
+			cmd.Env = append(cmd.Env, name+"="+env[name])
+		}
 	}
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
