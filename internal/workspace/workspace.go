@@ -211,14 +211,14 @@ func Snapshot(run Remote, dir string) (string, error) {
 	return SnapshotFor(run, dir, GuestLinux)
 }
 
-func SnapshotFor(run Remote, dir, guestOS string) (string, error) {
+func SnapshotFor(run Remote, dir, guestOS string, exclusions ...SnapshotExclusion) (string, error) {
 	f, err := os.CreateTemp("", "karibako-snapshot-")
 	if err != nil {
 		return "", err
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if _, err := snapshotTree(dir, &quota{f, maxTransfer}); err != nil {
+	if _, err := snapshotTree(dir, &quota{f, maxTransfer}, exclusions...); err != nil {
 		return "", err
 	}
 	if _, err := f.Seek(0, 0); err != nil {

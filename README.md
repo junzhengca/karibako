@@ -157,7 +157,7 @@ karibako shell fix-parser
 - Commands run inside the VM as the unprivileged `agent` user in `/workspace`.
 - **Input modes:**
   - `--repo . --ref HEAD` (default): imports the selected Git commit and its history.
-  - `--repo PATH --snapshot`: copies a directory including uncommitted, untracked, and ignored files (skipping `.git`), so pick the directory deliberately.
+  - `--repo PATH --snapshot`: copies a directory including uncommitted, untracked, and ignored files (skipping `.git`), so pick the directory deliberately. Repeat `--exclude PATH` to omit literal, case-sensitive paths relative to the snapshot root, for example `--exclude build/ --exclude .env`. A trailing slash selects a directory and its contents. Pass the same flags to `karibako plan` to preview the selection.
   - Omit `--repo` for a clean, empty `/workspace`.
 - Commit code changes inside `/workspace` and write build outputs, logs, or test reports you want back to `/artifacts`.
 
