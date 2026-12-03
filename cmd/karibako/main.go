@@ -61,6 +61,8 @@ const usage = `Karibako · local coding sandboxes
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
+  karibako forward NAME --list
+  karibako forward NAME --stop HANDLE
   karibako forward NAME --background LABEL HOST_PORT GUEST_PORT
   karibako ssh-config NAME
   karibako export NAME [--commits] [--artifacts] [--json]

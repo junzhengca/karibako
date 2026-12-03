@@ -203,6 +203,8 @@ Start the server on guest loopback, then use `karibako forward NAME 8000 3000` t
 
 To keep a named forward after the command or terminal exits, run `karibako forward NAME --background LABEL HOST_PORT GUEST_PORT`. Use host port `0` for an ephemeral loopback port. The command prints the label, a stable handle, and the bound host and guest endpoints. The supervisor owns the listener and closes it when the sandbox stops.
 
+Run `karibako forward NAME --list` for the handles and both endpoints of the current managed forwards. Close an individual listener with `karibako forward NAME --stop HANDLE`. Its host port is released once the command returns.
+
 ### Declare what a pack needs from the guest
 
 A pinned `pack.toml` can declare guest requirements:

@@ -28,9 +28,14 @@ func TestManagedForwardRequiresRunningSupervisor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "instance.json"), []byte(state), 0600); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"forward", "fixture", "--background", "web", "0", "8080"}
-	err = cli(context.Background(), args, nil, io.Discard, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "managed forward requires a running sandbox") {
-		t.Fatalf("forward with no supervisor: %v", err)
+	for _, args := range [][]string{
+		{"forward", "fixture", "--background", "web", "0", "8080"},
+		{"forward", "fixture", "--list"},
+		{"forward", "fixture", "--stop", "0123456789abcdef0123456789abcdef"},
+	} {
+		err = cli(context.Background(), args, nil, io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "managed forward requires a running sandbox") {
+			t.Fatalf("forward %v with no supervisor: %v", args, err)
+		}
 	}
 }
