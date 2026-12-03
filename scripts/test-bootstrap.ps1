@@ -71,7 +71,9 @@ exit /b 0
     Expect-SetupError 'SHA-256'
     Set-Content -LiteralPath "$archive.sha256" -Value "$((Get-FileHash -LiteralPath $archive).Hash)  different.zip"
     Expect-SetupError 'SHA-256'
-    if (Test-Path -LiteralPath $installRoot) { throw 'Unverified code ran.' }
+    if (@(Get-ChildItem -LiteralPath $installRoot -Directory | Where-Object { $_.Name -like 'windows-amd64-*' }).Count) {
+        throw 'Unverified code ran.'
+    }
     Write-Release $a
     Install-Karibako -AssetDirectory $assets.FullName
     $first = Join-Path $installRoot "windows-amd64-$a"
@@ -116,6 +118,11 @@ exit /b 0
     }
     Install-Karibako -AssetDirectory $assets.FullName
     if ($env:KARIBAKO_QEMU_DIR -ne $qemuCache.FullName) { throw 'Did not recover the existing QEMU installation.' }
+    $history = Get-ChildItem -LiteralPath (Join-Path $installRoot 'install-history') -Directory
+    $states = @($history | ForEach-Object { Get-Content -LiteralPath (Join-Path $_.FullName 'status') })
+    foreach ($status in 'verification=passed','verification=failed','activation=activated','activation=failed') {
+        if ($states -notcontains $status) { throw "Installation history is missing $status." }
+    }
     Write-Host 'Windows bootstrap checks passed.'
 } finally {
     $env:Path = $originalPath

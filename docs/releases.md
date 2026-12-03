@@ -60,6 +60,12 @@ Build `karibako-linux-arm64.tar.gz` with `sh scripts/build-linux.sh --arch arm64
 
 Qualify the candidate on a Linux arm64 host with working KVM and AArch64 UEFI firmware. Run the full host report with the verified Alpine arm64 image and confirm that it records a successful lifecycle with `kvm`. Include the recorded processor model and host information with the result.
 
+### Inspect installer attempts
+
+The public installers record activation attempts under `install-history` in their installation root. On Linux, use administrator access to read `/usr/local/lib/karibako/install-history`. On macOS, look under `~/Library/Application Support/Karibako/releases` or the configured installation root. On Windows, look under `%LOCALAPPDATA%\Programs\Karibako`.
+
+Each attempt directory records the candidate, previous version, selected data home, UTC start time, and verification and activation states. An interrupted attempt can remain `in_progress`. Rerunning the installer creates a separate entry. Read-only compatibility checks skip history.
+
 ## Publish
 
 Upload all release archives and checksum files to a draft at the tested revision. Compare the uploaded bytes with the tested artifacts, then publish the release. Mark preview versions as prereleases. Verify that the published archives and checksums are downloadable before merging changes to the installer pins or README release links on `main`. Release notes list exact supported hosts, verification results and any migration steps or limitations.
