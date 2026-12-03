@@ -71,6 +71,7 @@ const usage = `Karibako · local coding sandboxes
   karibako logs NAME [--source console|supervisor|android] [--tail LINES] [--follow]
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
   karibako disk-usage
+  karibako browse
   karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
   karibako cleanup apply SELECTION.json
 
@@ -530,6 +531,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	op := args[0]
 	a := args[1:]
+	if op == "browse" {
+		return browseSandboxes(a, in, out)
+	}
 	if op == "version" || op == "--version" {
 		fmt.Fprintln(out, version)
 		return nil
