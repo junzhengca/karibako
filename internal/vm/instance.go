@@ -58,6 +58,11 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if err != nil {
 		return sp, err
 	}
+	if image, supported := systemdPreparationImage(config.Guest); supported {
+		if prepared, err := checkPreparedImage(s.preparedSystemdDir(image)); err == nil {
+			base = prepared
+		}
+	}
 	if config.Guest.OS == project.GuestWindows {
 		pin, err := assets.OpenLocalImage(s.Home, config.Guest.Image, config.Guest.SHA256)
 		if err != nil {
