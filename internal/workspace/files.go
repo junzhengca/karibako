@@ -81,6 +81,26 @@ func (t tree) digest() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// SnapshotExclusion is a literal root-relative path. A trailing slash selects a directory.
+type SnapshotExclusion string
+
+func ParseSnapshotExclusion(value string) (SnapshotExclusion, error) {
+	name := strings.TrimSuffix(value, "/")
+	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00") {
+		return "", fmt.Errorf("invalid snapshot exclusion %q: use a relative path with slash separators", value)
+	}
+	return SnapshotExclusion(value), nil
+}
+
+func snapshotExcluded(name string, dir bool, exclusions []SnapshotExclusion) bool {
+	for _, rule := range exclusions {
+		if string(rule) == name || (dir && string(rule) == name+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // SnapshotFile reports the relative path and byte size of an imported file.
 type SnapshotFile struct {
 	Path      string `json:"path"`
@@ -88,8 +108,8 @@ type SnapshotFile struct {
 }
 
 // SnapshotFiles validates the same archive as snapshot import without saving it.
-func SnapshotFiles(dir string) ([]SnapshotFile, error) {
-	entries, err := snapshotTree(dir, &quota{io.Discard, maxTransfer})
+func SnapshotFiles(dir string, exclusions ...SnapshotExclusion) ([]SnapshotFile, error) {
+	entries, err := snapshotTree(dir, &quota{io.Discard, maxTransfer}, exclusions...)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +127,7 @@ func SnapshotFiles(dir string) ([]SnapshotFile, error) {
 
 // snapshotTree reads ordinary files only and never follows a directory link.
 // os.Root also bounds a file open if a host entry is renamed during the walk.
-func snapshotTree(dir string, out io.Writer) (tree, error) {
+func snapshotTree(dir string, out io.Writer, exclusions ...SnapshotExclusion) (tree, error) {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return nil, err
@@ -130,7 +150,7 @@ func snapshotTree(dir string, out io.Writer) (tree, error) {
 		if name == "." {
 			return nil
 		}
-		if strings.EqualFold(d.Name(), ".git") {
+		if strings.EqualFold(d.Name(), ".git") || snapshotExcluded(name, d.IsDir(), exclusions) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}

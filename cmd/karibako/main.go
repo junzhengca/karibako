@@ -52,6 +52,7 @@ const usage = `Karibako · local coding sandboxes
 
 Create copies a committed Git ref, or initializes an empty guest repository.
 Snapshot explicitly imports a directory including uncommitted files.
+Repeat --exclude PATH with --snapshot to omit literal paths from preview and import.
 Export copies both commits and artifacts by default. Each flag selects its own output.
 Run retains the VM for export and recovery. Use destroy to remove it.
 `
@@ -133,10 +134,11 @@ func afterDash(a []string) ([]string, []string) {
 }
 
 type options struct {
-	repo, ref         string
-	configPath        string
-	offline, snapshot bool
-	config            project.Config
+	repo, ref          string
+	configPath         string
+	offline, snapshot  bool
+	snapshotExclusions []workspace.SnapshotExclusion
+	config             project.Config
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -152,6 +154,14 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 	fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
 	fs.BoolVar(&o.offline, "offline", false, "use cached image")
 	fs.BoolVar(&o.snapshot, "snapshot", false, "copy selected directory")
+	fs.Func("exclude", "omit a root-relative path from a snapshot; repeat for each path", func(path string) error {
+		rule, err := workspace.ParseSnapshotExclusion(path)
+		if err != nil {
+			return err
+		}
+		o.snapshotExclusions = append(o.snapshotExclusions, rule)
+		return nil
+	})
 	memory := fs.Int("memory", 1024, "guest RAM in MiB")
 	cpus := fs.Int("cpus", 2, "guest cores")
 	disk := fs.Int("disk", 12, "guest disk GiB")
@@ -167,6 +177,9 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 	}
 	if o.snapshot && (o.repo == "" || o.ref != "HEAD") {
 		return o, errors.New("--snapshot needs --repo and cannot select a Git ref")
+	}
+	if len(o.snapshotExclusions) > 0 && !o.snapshot {
+		return o, errors.New("--exclude requires --snapshot")
 	}
 	if o.repo != "" {
 		abs, err := filepath.Abs(o.repo)
@@ -316,7 +329,7 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	var head string
 	guestOS := sp.EffectiveGuestOS()
 	if o.snapshot {
-		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS)
+		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS, o.snapshotExclusions...)
 	} else {
 		head, err = workspace.ImportFor(remote(ctx, s, sp), o.repo, o.ref, guestOS)
 	}
@@ -532,11 +545,14 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				}
 			}
 			if o.snapshot {
-				files, err := workspace.SnapshotFiles(o.repo)
+				files, err := workspace.SnapshotFiles(o.repo, o.snapshotExclusions...)
 				if err != nil {
 					return fmt.Errorf("preview snapshot: %w", err)
 				}
 				plan["snapshot_files"] = files
+				if len(o.snapshotExclusions) > 0 {
+					plan["snapshot_excludes"] = o.snapshotExclusions
+				}
 			}
 			return jsonOut(out, plan)
 		}
