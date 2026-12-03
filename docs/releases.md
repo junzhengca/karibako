@@ -2,6 +2,8 @@
 
 A release consists of a tagged source revision, matching Windows, Linux, and macOS bundles, and the install scripts that select those bundles. Normal users install and upgrade using the commands in the [README](../README.md#install-or-upgrade).
 
+SHA-256 Git workspaces use a separate `staging-sha256.git` repository and commit export receipts identify their object format. SHA-1 staging and legacy receipts retain their existing paths and format. The guest bridge still accepts the existing SHA-1 import command, and a newly created SHA-256 workspace uses the bridge bundled with its creating CLI.
+
 ## Prepare the candidate
 
 1. Choose the new version. Update the release version used by both top-level installers together. The stable README URLs serve installers from `main`. Each installer must select an explicit release tag so a GitHub prerelease can be installed and its downloads cannot move independently.
@@ -14,6 +16,14 @@ Background task runs use a versioned status file in each sandbox's `runs` direct
 New background runs use task status version 3 to store the requested task and its arguments. Versions 1 and 2 remain readable. A version 1 worker can finish normally, and versions 2 and 3 accept cancellation. A timed task uses the guest bridge to stop and report cancellation of its process tree.
 
 Local disk checkpoints use a versioned `checkpoint.json` under `KARIBAKO_HOME/checkpoints`. Creation reads existing stopped sandbox state and publishes a separate copy. Existing instances need no migration.
+
+New sandboxes that request packs record their recipe pins in a versioned `packs.json` alongside `instance.json`. The inventory includes these pins even when a pack has been removed from the local cache. Older sandbox records remain readable and have no recorded pack references. The guest and existing supervisors need no migration or restart.
+
+A new sandbox's optional `pack-receipt.json` records its pack plan and verified transfer outcome. Setup progress version 3 stores known exit codes and explicitly skipped commands for these receipts. The CLI still reads versions 1 and 2, and older CLIs refuse to resume version 3. The files are held on the host and need no supervisor or guest protocol conversion. Existing sandboxes without a receipt continue to work.
+
+Pack disk budgets use setup progress version 2 to record each disk check together with the exact pending guest commands. The CLI resumes existing version 1 records without conversion. An older CLI refuses version 2 progress before running a setup command. The checks use existing guest commands over SSH, so a live supervisor needs no restart.
+
+Offline kit archives use a versioned manifest. Imports verify the exact stock base pin and guest architecture using the candidate CLI. Alpine packages imported into the data home's `apks` directory serve as a fallback when the installed package set is unavailable. Existing data homes, installed packages, and instance protocols need no conversion.
 
 ## Build and test
 
@@ -43,6 +53,12 @@ python3 scripts/qualify-host.py /path/to/karibako --image /path/to/base.qcow2 --
 It uses the existing sandbox lifecycle fixture for the host and records the guest type, host architecture, available accelerators, observed boot accelerators, commands, and exit codes. On Linux or macOS, pass `--distro ubuntu` or `--distro debian` with the matching base. The Windows fixture uses Alpine. The report excludes raw command output and local directory paths. A failed run still writes its available evidence. Choose a new output file on retry.
 
 For a native package that only needs its CLI version checked, use `--build-only` in place of `--image`. That report records that a guest boot was not run. A lifecycle report can show both `hvf` and `tcg` if an Intel guest needs software recovery.
+
+### Inspect installer attempts
+
+The public installers record activation attempts under `install-history` in their installation root. On Linux, use administrator access to read `/usr/local/lib/karibako/install-history`. On macOS, look under `~/Library/Application Support/Karibako/releases` or the configured installation root. On Windows, look under `%LOCALAPPDATA%\Programs\Karibako`.
+
+Each attempt directory records the candidate, previous version, selected data home, UTC start time, and verification and activation states. An interrupted attempt can remain `in_progress`. Rerunning the installer creates a separate entry. Read-only compatibility checks skip history.
 
 ## Publish
 

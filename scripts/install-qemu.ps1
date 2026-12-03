@@ -20,7 +20,19 @@ if (!(Test-Path -LiteralPath $destination)) {
     try {
         if (!$Installer) {
             $Installer = Join-Path $stage 'download.exe'
-            Invoke-WebRequest -UseBasicParsing -TimeoutSec 600 -Uri 'https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe' -OutFile $Installer
+            $publisher = 'https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe'
+            $archive = 'https://web.archive.org/web/20261130024255id_/https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe'
+            try {
+                Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 600 -Uri $publisher -OutFile $Installer
+            } catch {
+                $publisherError = $_.Exception.Message
+                Write-Host 'The QEMU publisher download failed. Trying the archived copy.'
+                try {
+                    Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 600 -Uri $archive -OutFile $Installer
+                } catch {
+                    throw "Could not download QEMU from the publisher ($publisherError) or the archive ($($_.Exception.Message))."
+                }
+            }
         }
         $expected = '5bcf9eed634e8575a37b74f445af41a2fe4106da512d0c30c368301d4c105037fdfab40a5287367a28a957624cddebbc8c07e16c88ab6634f554cdf3d16bf543'
         if ((Get-FileHash -LiteralPath $Installer -Algorithm SHA512).Hash -ne $expected) { throw "QEMU installer SHA-512 mismatch for $Installer" }

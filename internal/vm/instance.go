@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
 	"golang.org/x/crypto/ssh"
@@ -132,7 +133,7 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 				return sp, err
 			}
 		}
-		err = seed.CreateLinux(tmp, bridge, config.Guest.Distro, config.Guest.Init, config.Guest.Bootstrap, config.Guest.ServiceSetup, packages, bindings)
+		err = seed.CreateLinux(tmp, bridge, s.Home, config.Guest.Distro, config.Guest.Init, config.Guest.Bootstrap, config.Guest.ServiceSetup, packages, bindings)
 	}
 	if err != nil {
 		return sp, fmt.Errorf("prepare guest media: %w", err)
@@ -147,9 +148,20 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if config.Guest.Init != "openrc" {
 		sp.GuestInit = config.Guest.Init
 	}
+	sp.Forwards = config.Forwards
 	sp.Labels = labels
 	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err
+	}
+	if pins := config.PackPins(); len(pins) != 0 {
+		if err := writeJSON(filepath.Join(tmp, "packs.json"), recordedPacks{Version: 1, Packs: pins}); err != nil {
+			return sp, err
+		}
+	}
+	if len(config.PackSelections) > 0 {
+		if err := initPackReceipt(tmp, sp, config.PackSelections); err != nil {
+			return sp, err
+		}
 	}
 	return sp, os.Rename(tmp, dir)
 }
@@ -176,8 +188,7 @@ func (s Store) clientWithRuntime(sp Spec, info runtimeInfo, timeout time.Duratio
 	return s.clientWithContext(ctx, sp, info)
 }
 
-func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo) (*ssh.Client, error) {
-	dir, _ := s.Dir(sp.Name)
+func sandboxSSHConfig(dir string) (*ssh.ClientConfig, error) {
 	priv, err := os.ReadFile(filepath.Join(dir, "identity"))
 	if err != nil {
 		return nil, err
@@ -197,6 +208,15 @@ func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo)
 	if len(hosts) != 1 || hosts[0] != "karibako" {
 		return nil, errors.New("invalid host key alias")
 	}
+	return &ssh.ClientConfig{User: "agent", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(hostKey)}, nil
+}
+
+func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo) (*ssh.Client, error) {
+	dir, _ := s.Dir(sp.Name)
+	config, err := sandboxSSHConfig(dir)
+	if err != nil {
+		return nil, err
+	}
 	host, _, err := net.SplitHostPort(info.SSH)
 	if err != nil || host != "127.0.0.1" {
 		return nil, errors.New("invalid guest proxy endpoint")
@@ -206,7 +226,7 @@ func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo)
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	c, ch, r, err := ssh.NewClientConn(conn, "karibako", &ssh.ClientConfig{User: "agent", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(hostKey)})
+	c, ch, r, err := ssh.NewClientConn(conn, "karibako", config)
 	stop()
 	if ctx.Err() != nil {
 		conn.Close()
@@ -409,10 +429,14 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 		select {
 		case err := <-exited:
 			detail, readErr := io.ReadAll(io.NewSectionReader(log, logOffset, 4096))
+			startErr := fmt.Errorf("supervisor for %s exited (%v); see %s", sp.Name, err, log.Name())
 			if readErr == nil && len(detail) > 0 {
-				return fmt.Errorf("boot %s: %s", sp.Name, strings.TrimSpace(string(detail)))
+				startErr = fmt.Errorf("boot %s: %s", sp.Name, strings.TrimSpace(string(detail)))
 			}
-			return fmt.Errorf("supervisor for %s exited (%v); see %s", sp.Name, err, log.Name())
+			if missingOverlayBacking(ctx, dir) {
+				startErr = clierr.With(startErr, clierr.MissingBase)
+			}
+			return startErr
 		case <-ctx.Done():
 			return fmt.Errorf("boot %s: %w (%v); see %s", sp.Name, ctx.Err(), last, console)
 		case <-time.After(350 * time.Millisecond):

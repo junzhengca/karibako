@@ -19,12 +19,13 @@ import (
 )
 
 type Grant struct {
-	Name       string                   `json:"name"`
-	Kind       string                   `json:"kind"`
-	Endpoint   string                   `json:"endpoint"`
-	Methods    []string                 `json:"methods,omitempty"`
-	ExpiresAt  time.Time                `json:"expires_at,omitzero"`
-	OpenDevice func() (net.Conn, error) `json:"-"`
+	Name       string                        `json:"name"`
+	Kind       string                        `json:"kind"`
+	Endpoint   string                        `json:"endpoint"`
+	Methods    []string                      `json:"methods,omitempty"`
+	ExpiresAt  time.Time                     `json:"expires_at,omitzero"`
+	OpenDevice func() (net.Conn, error)      `json:"-"`
+	Admit      func() (time.Duration, error) `json:"-"`
 }
 
 const (
@@ -98,9 +99,9 @@ func (g Grant) target(req *http.Request) (string, bool) {
 	return strings.TrimRight(g.Endpoint, "/") + resource, true
 }
 
-func streamDevice(stream io.ReadWriteCloser, input io.Reader, open func() (net.Conn, error)) error {
+func streamDevice(stream io.ReadWriteCloser, input io.Reader, open func() (net.Conn, error), expiry time.Time, observation *Observation) error {
 	if conn, ok := stream.(net.Conn); ok {
-		if err := conn.SetDeadline(time.Time{}); err != nil {
+		if err := conn.SetDeadline(expiry); err != nil {
 			return err
 		}
 	}
@@ -109,22 +110,42 @@ func streamDevice(stream io.ReadWriteCloser, input io.Reader, open func() (net.C
 		return err
 	}
 	defer device.Close()
-	done := make(chan struct{})
+	done := make(chan int64, 1)
 	go func() {
-		_, _ = io.Copy(device, input)
+		n, _ := io.Copy(device, input)
 		_ = device.Close()
-		close(done)
+		done <- n
 	}()
-	_, err = io.Copy(stream, device)
+	observation.ResponseBytes, err = io.Copy(stream, device)
 	_ = stream.Close()
 	_ = device.Close()
-	<-done
+	observation.RequestBytes = <-done
 	return err
 }
 
 func reject(conn io.Writer, status int, why error) error {
 	_, err := fmt.Fprintf(conn, "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", status, http.StatusText(status))
 	return errors.Join(why, err)
+}
+
+// Apply a host-owned allowance only after the request is otherwise admitted.
+func admitRequest(conn io.Writer, g Grant) error {
+	if g.Admit == nil {
+		return nil
+	}
+	retry, err := g.Admit()
+	if err != nil {
+		return reject(conn, http.StatusServiceUnavailable, err)
+	}
+	if retry <= 0 {
+		return nil
+	}
+	seconds := retry / time.Second
+	if retry%time.Second != 0 {
+		seconds++
+	}
+	_, err = fmt.Fprintf(conn, "HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nX-Karibako-Result: service-request-limit\r\nRetry-After: %d\r\nContent-Length: 0\r\n\r\n", seconds)
+	return errors.Join(errors.New("service request limit reached"), err)
 }
 
 // Parse headers separately from the body. ReadRequest has no header-size limit
@@ -171,6 +192,20 @@ func Serve(conn io.ReadWriteCloser, grants map[string]Grant) error {
 
 // ServeWithLookup consults the current instance bindings at request admission.
 func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool)) error {
+	return ServeObserved(conn, lookup, nil)
+}
+
+// Observation contains aggregate inputs only. It never includes request headers,
+// endpoint paths, body content, or upstream diagnostics.
+type Observation struct {
+	Service       string
+	Denied        bool
+	RequestBytes  int64
+	ResponseBytes int64
+	Elapsed       time.Duration
+}
+
+func ServeObserved(conn io.ReadWriteCloser, lookup func(string) (Grant, bool), observe func(Observation)) error {
 	defer conn.Close()
 	preamble, endPreamble := context.WithTimeout(context.Background(), 3*time.Second)
 	defer endPreamble()
@@ -183,15 +218,34 @@ func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool))
 		return reject(conn, 400, errors.New("invalid service preamble"))
 	}
 	id := string(line[:len(line)-1])
+	observed := Observation{Service: id}
+	started := time.Now()
+	if observe != nil {
+		defer func() {
+			observed.Elapsed = time.Since(started)
+			observe(observed)
+		}()
+	}
+	deny := func(status int, err error) error {
+		observed.Denied = true
+		return reject(conn, status, err)
+	}
 	g, ok := lookup(id)
 	if !ok || g.Name != id {
-		return reject(conn, 403, errors.New("service is not granted"))
+		return deny(403, errors.New("service is not granted"))
+	}
+	if !g.ExpiresAt.IsZero() && !time.Now().Before(g.ExpiresAt) {
+		return deny(403, errors.New("service grant expired"))
 	}
 	if g.OpenDevice != nil {
-		return streamDevice(conn, br, g.OpenDevice)
+		if err := admitRequest(conn, g); err != nil {
+			observed.Denied = true
+			return err
+		}
+		return streamDevice(conn, br, g.OpenDevice, g.ExpiresAt, &observed)
 	}
 	if err := g.Validate(); err != nil {
-		return reject(conn, 403, err)
+		return deny(403, err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), streamLifetime)
 	defer cancel()
@@ -204,12 +258,10 @@ func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool))
 	case slots <- struct{}{}:
 		defer func() { <-slots }()
 	default:
+		observed.Denied = true
 		return errors.New("service broker is busy")
 	}
 	if !g.ExpiresAt.IsZero() {
-		if !time.Now().Before(g.ExpiresAt) {
-			return reject(conn, 403, errors.New("service grant expired"))
-		}
 		var end context.CancelFunc
 		ctx, end = context.WithDeadline(ctx, g.ExpiresAt)
 		defer end()
@@ -221,21 +273,23 @@ func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool))
 	}
 	req, err := readRequest(br)
 	if err != nil {
-		return reject(conn, 400, err)
+		return deny(400, err)
 	}
 	target, allowed := g.target(req)
 	if !allowed {
-		return reject(conn, 403, errors.New("method or resource is not granted"))
+		return deny(403, errors.New("method or resource is not granted"))
 	}
 	if req.ContentLength > requestLimit {
-		return reject(conn, 413, errors.New("service request body exceeds limit"))
+		return deny(413, errors.New("service request body exceeds limit"))
 	}
 	if req.Method != "POST" && req.ContentLength != 0 {
-		return reject(conn, 400, errors.New("unexpected request body"))
+		return deny(400, errors.New("unexpected request body"))
 	}
 	payload := make([]byte, int(req.ContentLength))
-	if _, err := io.ReadFull(br, payload); err != nil {
-		return reject(conn, 400, err)
+	n, err := io.ReadFull(br, payload)
+	observed.RequestBytes = int64(n)
+	if err != nil {
+		return deny(400, err)
 	}
 	up, err := http.NewRequestWithContext(ctx, req.Method, target, bytes.NewReader(payload))
 	if err != nil {
@@ -246,7 +300,11 @@ func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool))
 	}
 	// HTTP headers and body may have arrived after the grant was withdrawn.
 	if _, ok := lookup(id); !ok {
-		return reject(conn, 403, errors.New("service is not granted"))
+		return deny(403, errors.New("service is not granted"))
+	}
+	if err := admitRequest(conn, g); err != nil {
+		observed.Denied = true
+		return err
 	}
 	resp, err := transport.RoundTrip(up)
 	if err != nil {
@@ -265,7 +323,8 @@ func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool))
 		if err != nil || len(b) > responseLimit {
 			return reject(conn, 502, errors.New("incomplete or oversized upstream response"))
 		}
-		reply.ContentLength = int64(len(b))
+		observed.ResponseBytes = int64(len(b))
+		reply.ContentLength = observed.ResponseBytes
 		reply.Body = io.NopCloser(bytes.NewReader(b))
 	}
 	return reply.Write(conn)

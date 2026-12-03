@@ -168,6 +168,11 @@ karibako shell fix-parser
   - 不传 `--repo`：初始化一个全新的空白 `/workspace`。
 - 在 `/workspace` 中提交代码改动，并将需要带回宿主机的构建产物、日志或测试报告写入 `/artifacts`。
 
+
+支持 OpenSSH 的编辑器可以使用 `karibako ssh-config NAME` 生成的连接配置。将输出保存为 SSH 配置文件，在编辑器中选择其中的 `Host` 别名，再打开 Linux 客户机的 `/workspace` 或 Windows 客户机的 `C:\workspace`。重新创建同名沙箱后，请生成新的配置。
+
+自动化脚本可以使用 `karibako --error-format=json COMMAND`。命令失败时，标准错误的最后一行是包含 `code`、`message` 和 `exit_code` 的 JSON，进程退出码与默认模式相同。根据 `code` 判断失败原因，使用 `message` 向用户显示详情。稳定错误码见[英文说明](README.md#1-create-a-vm-and-run-commands)。
+
 ### 2. 导出并在合并前审查
 
 ```sh
@@ -204,6 +209,8 @@ karibako export fix-parser --commits --artifacts
 - 如果你明确希望丢弃整块磁盘（包括未导出的修改与文件），请使用 `karibako destroy fix-parser --discard`。
 
 ## 项目配置、工具包与宿主机服务
+
+运行 `karibako init --task test -- go test ./...` 生成最小配置，再用 `karibako plan --repo .` 检查配置。使用 `--distro ubuntu` 可选择其他 Linux 预设。使用 `--guest windows --image FILE --image-sha256 HEX` 可选择已准备的 Windows 基础镜像。命令会保留已有的 `karibako.toml`。
 
 在代码库根目录创建 `karibako.toml`，即可声明虚拟机资源、一次性初始化钩子和命名任务。即使导入的是历史 Git 提交，CLI 也会从宿主机当前目录读取该文件；如果初始化命令失败，沙箱会保留以便排查。
 
