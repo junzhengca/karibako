@@ -11,8 +11,6 @@ A release consists of a tagged source revision, matching Windows, Linux, and mac
 
 Background task runs use a versioned status file in each sandbox's `runs` directory. Existing sandboxes need no conversion. The task worker uses the same SSH connection as foreground tasks, including with a live supervisor from a previous release. A CLI that predates background tasks can still use the sandbox once its active session locks are released.
 
-Idle shutdown is off for existing sandboxes. The policy lives in a versioned `idle-stop.json` beside the instance record. A policy saved while a supervisor from an earlier release is running takes effect on the next start with the candidate. The supervisor uses the same graceful shutdown path as `karibako stop`.
-
 ## Build and test
 
 Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Shared changes run natively on Intel and cross-build for Apple Silicon. Apple Silicon-specific changes also run on a native Apple Silicon runner. Dispatch the macOS workflow manually for the full qualification and its release artifacts.
@@ -24,6 +22,8 @@ Pull requests select platform workflows by changed paths. The macOS workflow sel
 5. On a Windows x64 WHPX host, run `python scripts/test-windows-base.py NEW_CLI --previous OLD_WINDOWS_GUEST_CLI`. Use a development build from before Windows base pins were recorded, such as `41b2a20`. The test replaces a qcow2 base at the same filename and checks that the refused restart leaves the overlay untouched. After restoring the original bytes, it reads a serial message from the boot sector to confirm the same instance booted its original disk. The published `v0.1.0-preview.1` predates Windows guest support and remains the baseline for the Alpine upgrade test.
 
 An upgrade can leave running Windows guests in place. For a stopped Windows sandbox created by a development build that recorded no digest, recover the original SHA-256 from the configuration used at creation or a trusted backup. Use it on the first restart as described in the [Windows guest guide](windows-guests.md). Include this step in the first release notes that cover Windows base verification.
+
+Idle shutdown is off for existing sandboxes. The policy lives in a versioned `idle-stop.json` beside the instance record. A policy saved while a supervisor from an earlier release is running takes effect on the next start with the candidate. The supervisor uses the same graceful shutdown path as `karibako stop`.
 
 ## Publish
 

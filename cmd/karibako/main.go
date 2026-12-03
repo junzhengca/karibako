@@ -42,7 +42,6 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
-  karibako idle NAME [DURATION|off]
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
@@ -52,6 +51,7 @@ const usage = `Karibako · local coding sandboxes
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
+  karibako idle NAME [DURATION|off]
   karibako list | inspect NAME | logs NAME
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
 
