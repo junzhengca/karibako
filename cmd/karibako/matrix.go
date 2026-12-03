@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/junzhengca/karibako/internal/task"
@@ -19,9 +20,11 @@ import (
 
 type matrixOptions struct {
 	refs, tasks []string
+	workers     int
 }
 
 func (m *matrixOptions) registerFlags(fs *flag.FlagSet) {
+	fs.IntVar(&m.workers, "workers", 1, "maximum simultaneous matrix cells")
 	fs.Func("ref", "Git ref, repeat to add a matrix row", func(ref string) error {
 		if ref == "" {
 			return errors.New("matrix ref cannot be empty")
@@ -62,6 +65,9 @@ func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Wr
 	if o.repo == "" || o.snapshot || o.index || o.trackedWorktree || len(flags.refs) == 0 || len(flags.tasks) == 0 {
 		return errors.New("matrix needs a committed --repo import, at least one --ref, and at least one --task")
 	}
+	if flags.workers < 1 {
+		return errors.New("--workers must be positive")
+	}
 	if err := o.config.CheckPackCompatibility(); err != nil {
 		return err
 	}
@@ -78,36 +84,81 @@ func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Wr
 	}
 
 	result := matrixManifest{Version: 1, Repo: o.repo}
-	failures := 0
 	for _, ref := range flags.refs {
+		resolved := revisions[ref]
 		for _, name := range flags.tasks {
-			resolved := revisions[ref]
 			cell := matrixCell{
 				runReceipt: runReceipt{Name: tempName(), ExitStatus: 125},
 				Ref:        ref, Commit: resolved.commit, Task: name,
 			}
-			switch {
-			case ctx.Err() != nil:
-				cell.State, cell.Error = "interrupted", ctx.Err().Error()
-			case resolved.err != nil:
+			if resolved.err != nil {
 				cell.State, cell.Error = "setup_failed", resolved.err.Error()
-			default:
-				o.ref = resolved.commit
-				cell = runMatrixCell(ctx, s, o, cell, errout)
-			}
-			if cell.State != "passed" {
-				failures++
 			}
 			result.Cells = append(result.Cells, cell)
 		}
 	}
+	runMatrixCells(ctx, s, o, result.Cells, flags.workers, errout)
 	if err := jsonOut(out, result); err != nil {
 		return err
+	}
+	failures := 0
+	for _, cell := range result.Cells {
+		if cell.State != "passed" {
+			failures++
+		}
 	}
 	if failures != 0 {
 		return fmt.Errorf("%d of %d matrix cells did not pass", failures, len(result.Cells))
 	}
 	return nil
+}
+
+type matrixProgress struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (p *matrixProgress) Write(data []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.w.Write(data)
+}
+
+func runMatrixCells(ctx context.Context, s vm.Store, o options, cells []matrixCell, workers int, errout io.Writer) {
+	var ready []int
+	for i, cell := range cells {
+		if cell.State != "" {
+			continue
+		}
+		if len(ready) >= workers {
+			fmt.Fprintf(errout, "matrix %s / %s: waiting for a worker\n", cell.Ref, cell.Task)
+		}
+		ready = append(ready, i)
+	}
+	progress := &matrixProgress{w: errout}
+	jobs := make(chan int)
+	var active sync.WaitGroup
+	o.waitForMemory = true
+	for range min(workers, len(ready)) {
+		active.Go(func() {
+			opts := o
+			for i := range jobs {
+				cell := cells[i]
+				if err := ctx.Err(); err != nil {
+					cell.State, cell.Error = "interrupted", err.Error()
+				} else {
+					opts.ref = cell.Commit
+					cell = runMatrixCell(ctx, s, opts, cell, progress)
+				}
+				cells[i] = cell
+			}
+		})
+	}
+	for _, i := range ready {
+		jobs <- i
+	}
+	close(jobs)
+	active.Wait()
 }
 
 func runMatrixCell(ctx context.Context, s vm.Store, o options, cell matrixCell, progress io.Writer) matrixCell {

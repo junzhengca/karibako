@@ -229,7 +229,9 @@ func (saved projectLock) check(active projectLock) error {
 	}{
 		{"profile", saved.Profile != active.Profile},
 		{"resources", saved.Resources != active.Resources},
-		{"pack digests", !slices.Equal(saved.Packs, active.Packs)},
+		{"pack digests", !slices.EqualFunc(saved.Packs, active.Packs, func(a, b project.PackPin) bool {
+			return a.Name == b.Name && a.Version == b.Version && a.SHA256 == b.SHA256 && slices.Equal(a.Components, b.Components)
+		})},
 		{"task definitions", !reflect.DeepEqual(saved.Tasks, active.Tasks)},
 		{"setup hooks", saved.SetupSHA256 != active.SetupSHA256},
 		{"service requests", saved.ServiceSHA256 != active.ServiceSHA256},

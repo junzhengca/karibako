@@ -191,7 +191,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 	}
 	var uefiCode string
 	if sp.EffectiveFirmware() == project.FirmwareUEFI {
-		uefiCode, _, err = uefiFirmwarePaths()
+		uefiCode, err = sandboxUEFICode(dir)
 		if err != nil {
 			return err
 		}
