@@ -151,6 +151,8 @@ What the installer does:
 - In a minimal Alpine WSL2 distro with only a root shell, run `sh karibako-install.sh --user YOUR_LINUX_USERNAME`.
 - **Upgrading:** Rerun the exact same command. Karibako keeps your existing sandboxes, exports, packs, and `KARIBAKO_HOME` intact. See the platform guides above for offline installs or source builds.
 
+Use `karibako install versions` to see the executable found on PATH, the active managed installation, and live supervisor versions in the selected `KARIBAKO_HOME`. If another directory shadows the installer, the report names it. Legacy supervisor paths may be unavailable when the host restricts process inspection.
+
 ## Quickstart: your first sandbox
 
 These examples use the default Alpine Linux guest. For Windows, see the [base-image setup and PowerShell quickstart](docs/windows-guests.md#configure-a-project-for-windows-guests).
