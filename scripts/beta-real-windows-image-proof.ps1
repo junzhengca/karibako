@@ -148,16 +148,17 @@ $vars = Join-Path $work 'efivars.fd'
 Copy-Item (Join-Path $share 'edk2-i386-vars.fd') $vars
 $serial = Join-Path $work 'console.log'
 $args = @(
-    '-machine','q35','-accel','whpx','-cpu','qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+3dnowprefetch,-svm','-m','4096','-smp','4','-display','none',
+    '-machine','q35','-accel','tcg,thread=multi','-cpu','max,-svm,-vmx','-m','4096','-smp','4','-display','none',
     '-nic','none','-rtc','base=localtime,driftfix=slew',
     '-drive',"if=pflash,format=raw,readonly=on,file=`"$(Join-Path $share 'edk2-x86_64-code.fd')`"",
     '-drive',"if=pflash,format=raw,file=`"$vars`"",
     '-drive',"file=`"$base`",format=qcow2,if=virtio",
     '-device','virtio-serial-pci','-serial',"file:`"$serial`""
 )
+Write-Host 'Finishing the evaluation image OOBE with TCG so its mandatory reboot does not exercise the pinned WHPX reboot defect.'
 $guest = Start-Process -FilePath $qemu -ArgumentList $args -PassThru -RedirectStandardError (Join-Path $work 'qemu.stderr')
 try {
-    if (!$guest.WaitForExit(600000)) { throw 'Windows evaluation preparation took longer than ten minutes.' }
+    if (!$guest.WaitForExit(1200000)) { throw 'Windows evaluation preparation took longer than twenty minutes.' }
 } finally {
     if (!$guest.HasExited) { $guest.Kill(); $guest.WaitForExit() }
     if (Test-Path $serial) { Get-Content $serial | Out-Host }

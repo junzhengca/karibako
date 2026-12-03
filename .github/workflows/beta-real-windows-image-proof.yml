@@ -1,13 +1,13 @@
 name: Beta native Windows WHPX CPU comparison
 on:
   push:
-    branches: [codex/beta-windows-whpx-cpu-proof]
+    branches: [codex/beta-windows-whpx-cpu-tcg-prep]
 permissions:
   contents: read
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 55
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
