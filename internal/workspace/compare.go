@@ -18,6 +18,12 @@ type ExportRef struct {
 	Name, Generation string
 }
 
+// ExportImportCommit verifies the pinned original Git input for an export.
+func ExportImportCommit(stateDir string, ref ExportRef) (string, error) {
+	saved, err := comparisonReceipt(stateDir, ref)
+	return saved.InitialHEAD, err
+}
+
 // CompareExports shows both patches and their path overlap against the recorded import.
 func CompareExports(stateDir string, left, right ExportRef, out io.Writer) error {
 	a, err := comparisonReceipt(stateDir, left)
