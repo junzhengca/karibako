@@ -47,24 +47,36 @@ func TestIntelHVFBootPanicClassification(t *testing.T) {
 	}
 }
 
-func TestIntelHVFTimerRetryOnlyChangesMachineTimer(t *testing.T) {
+func TestIntelHVFTimerRecoveryOnlyChangesTimerOrAcceleration(t *testing.T) {
 	sp := Spec{Name: "box", CPUs: 2, MemoryMiB: 1024}
-	normal := machineArgs(sp, "127.0.0.1:32123", "", "", false)
-	retry := machineArgs(sp, "127.0.0.1:32123", "", "", true)
+	normal := machineArgs(sp, "127.0.0.1:32123", "", "", bootDefault)
+	withoutHPET := slices.Clone(normal)
+	software := slices.Clone(normal)
 	if Accelerator == "hvf" && GuestArch == "amd64" {
 		machine := slices.Index(normal, "-machine") + 1
 		if normal[machine] != "q35" {
 			t.Fatalf("ordinary Intel HVF machine is %q, want q35", normal[machine])
 		}
-		normal[machine] = "q35,hpet=off"
+		withoutHPET[machine] = "q35,hpet=off"
+		software[slices.Index(normal, "-accel")+1] = "tcg"
+		software[slices.Index(normal, "-cpu")+1] = "max"
 	}
-	if !slices.Equal(normal, retry) {
-		t.Fatalf("unexpected retry command %v, want %v", retry, normal)
+	for _, tc := range []struct {
+		mode bootMode
+		args []string
+	}{
+		{bootWithoutHPET, withoutHPET},
+		{bootSoftware, software},
+	} {
+		got := machineArgs(sp, "127.0.0.1:32123", "", "", tc.mode)
+		if !slices.Equal(got, tc.args) {
+			t.Errorf("unexpected %s recovery command %v, want %v", tc.mode, got, tc.args)
+		}
 	}
 }
 
 func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
-	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "/fw/code.fd", "", false)
+	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "/fw/code.fd", "", bootDefault)
 	for _, want := range []string{Accelerator, "none", "-nodefaults", "-no-user-config", "virtserialport,chardev=control,name=org.karibako.control"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("missing %q", want)
@@ -94,7 +106,7 @@ func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
 
 func TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC(t *testing.T) {
 	sp := Spec{Name: "win-dev", CPUs: 4, MemoryMiB: 4096, GuestOS: project.GuestWindows, Firmware: project.FirmwareUEFI}
-	args := machineArgs(sp, "127.0.0.1:41234", `C:\QEMU,v11\share\edk2-x86_64-code.fd`, `C:\base,images\windows.qcow2`, false)
+	args := machineArgs(sp, "127.0.0.1:41234", `C:\QEMU,v11\share\edk2-x86_64-code.fd`, `C:\base,images\windows.qcow2`, bootDefault)
 	if slices.Contains(args, "-boot") {
 		t.Fatalf("unexpected legacy -boot flag in UEFI args: %v", args)
 	}
@@ -115,7 +127,7 @@ func TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC(t *testing.T) {
 		}
 	}
 
-	bios := machineArgs(Spec{Name: "win-bios", CPUs: 4, MemoryMiB: 4096, GuestOS: project.GuestWindows, Firmware: project.FirmwareBIOS}, "127.0.0.1:41234", "", `C:\images\windows.qcow2`, false)
+	bios := machineArgs(Spec{Name: "win-bios", CPUs: 4, MemoryMiB: 4096, GuestOS: project.GuestWindows, Firmware: project.FirmwareBIOS}, "127.0.0.1:41234", "", `C:\images\windows.qcow2`, bootDefault)
 	if !slices.Contains(bios, "-boot") || !slices.Contains(bios, "base=localtime,driftfix=slew") {
 		t.Fatalf("unexpected Windows BIOS args: %v", bios)
 	}

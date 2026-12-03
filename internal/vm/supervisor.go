@@ -23,15 +23,24 @@ import (
 	"github.com/junzhengca/karibako/internal/project"
 )
 
-func machineArgs(sp Spec, address, uefiCode, windowsBase string, withoutHPET bool) []string {
+func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) []string {
 	_, port, _ := net.SplitHostPort(address)
-	machine := "q35"
+	machine, accel := "q35", Accelerator
+	cpu := ""
+	if accel == "kvm" || accel == "hvf" {
+		cpu = "host"
+	}
 	if GuestArch == "arm64" {
 		machine = "virt,highmem=on"
-	} else if Accelerator == "hvf" && withoutHPET {
-		machine += ",hpet=off"
+	} else if accel == "hvf" {
+		switch mode {
+		case bootWithoutHPET:
+			machine += ",hpet=off"
+		case bootSoftware:
+			accel, cpu = "tcg", "max"
+		}
 	}
-	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", machine, "-accel", Accelerator,
+	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", machine, "-accel", accel,
 		"-smp", strconv.Itoa(sp.CPUs), "-m", strconv.Itoa(sp.MemoryMiB), "-display", "none", "-nic", "none", "-no-reboot",
 		"-serial", "file:console.log", "-qmp", "stdio"}
 	if sp.EffectiveFirmware() == project.FirmwareUEFI {
@@ -60,8 +69,8 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string, withoutHPET boo
 	args = append(args,
 		"-device", "virtio-serial-pci", "-chardev", "socket,id=control,host=127.0.0.1,port="+port,
 		"-device", "virtserialport,chardev=control,name=org.karibako.control")
-	if Accelerator == "kvm" || Accelerator == "hvf" {
-		args = append(args, "-cpu", "host")
+	if cpu != "" {
+		args = append(args, "-cpu", cpu)
 	}
 	return args
 }
@@ -187,8 +196,11 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 			return errors.New("missing instance UEFI NVRAM file efivars.fd")
 		}
 	}
-	withoutHPET := os.Getenv(intelHVFDisableHPETEnv) == "true"
-	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode, windowsBase, withoutHPET)...)
+	mode := bootMode(os.Getenv(bootModeEnv))
+	if Accelerator == "hvf" && GuestArch == "amd64" && mode == bootSoftware {
+		fmt.Fprintln(os.Stderr, "Intel HVF timer recovery: using QEMU software acceleration (TCG)")
+	}
+	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode, windowsBase, mode)...)
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
 	if Accelerator == "hvf" && GuestArch == "amd64" {

@@ -219,9 +219,16 @@ func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo)
 	return ssh.NewClient(c, ch, r), nil
 }
 
-var errIntelHVFTimerPanic = errors.New("guest panicked while initializing the IO-APIC timer under Intel HVF")
+var errIntelHVFTimerPanic = errors.New("guest panicked while initializing the IO-APIC timer")
 
-const intelHVFDisableHPETEnv = "KARIBAKO_INTERNAL_HVF_DISABLE_HPET"
+type bootMode string
+
+const (
+	bootModeEnv              = "KARIBAKO_INTERNAL_BOOT_MODE"
+	bootDefault     bootMode = ""
+	bootWithoutHPET bootMode = "without-hpet"
+	bootSoftware    bootMode = "software"
+)
 
 func intelHVFBootPanic(path string) error {
 	f, err := os.Open(path)
@@ -272,8 +279,9 @@ func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(strin
 			completed = count
 		}
 	}
-	for attempt := 1; ; attempt++ {
-		err := s.startOnce(ctx, sp, progress, report != nil, attempt > 1, memoryTicket)
+	modes := [...]bootMode{bootDefault, bootWithoutHPET, bootSoftware}
+	for attempt := 0; ; attempt++ {
+		err := s.startOnce(ctx, sp, progress, report != nil, modes[attempt], memoryTicket)
 		if !errors.Is(err, errIntelHVFTimerPanic) {
 			return err
 		}
@@ -281,13 +289,13 @@ func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(strin
 		if stopErr := s.Stop(ctx, sp, true); stopErr != nil {
 			return errors.Join(err, stopErr)
 		}
-		if attempt == 4 || ctx.Err() != nil {
+		if attempt+1 == len(modes) || ctx.Err() != nil {
 			return err
 		}
 	}
 }
 
-func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge, withoutHPET bool, memoryTicket string) error {
+func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge bool, mode bootMode, memoryTicket string) error {
 	dir, _ := s.Dir(sp.Name)
 	console := filepath.Join(dir, "console.log")
 	var exited <-chan error
@@ -315,7 +323,7 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 		child := exec.Command(exe, args...)
 		child.Stdout = log
 		child.Stderr = log
-		child.Env = append(os.Environ(), "KARIBAKO_HOME="+s.Home, fmt.Sprintf("%s=%t", intelHVFDisableHPETEnv, withoutHPET))
+		child.Env = append(os.Environ(), "KARIBAKO_HOME="+s.Home, bootModeEnv+"="+string(mode))
 		child.SysProcAttr = detachedProcess()
 		if err = child.Start(); err != nil {
 			return err
