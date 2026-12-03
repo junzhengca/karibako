@@ -342,6 +342,15 @@ test = ["sh", "scripts/test.sh", "integration"]
 
 Select a profile with `--profile` when planning, creating, or running a sandbox. The profile replaces the resources and task names it declares and inherits the rest of the project settings. Explicit resource flags take precedence. For example, `karibako plan --repo . --profile integration --memory 3072` shows the selected profile and the source of each resolved resource value.
 
+### Lock the resolved project inputs
+
+```sh
+karibako plan --repo . --profile quick --write-lock karibako.lock.json
+karibako create verify --repo . --profile quick --lock karibako.lock.json --offline
+```
+
+A lock records the committed checkout, guest image digest, pack recipe digests, and resolved task definitions. Task environment values are pinned by digest. Use `--lock` with `plan`, `create`, or `run` to check the current settings. A moved ref, changed task, or other input drift is reported before startup. Host service permissions and endpoints still come from the current host's grants.
+
 ### Run tasks across multiple Git refs
 
 ```sh

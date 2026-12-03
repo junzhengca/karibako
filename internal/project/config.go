@@ -290,6 +290,11 @@ type manifest struct {
 	Packs    []PackPin `toml:"packs"`
 }
 
+// RequestedServices returns the project declarations before applying host grants.
+func (c Config) RequestedServices() []Service {
+	return slices.Clone(c.manifest.Services)
+}
+
 // Load reads manifests without running commands or contacting services.
 func Load(repo, home string) (Config, error) {
 	return LoadFrom(repo, home, "")

@@ -52,6 +52,7 @@ const usage = `Karibako · local coding sandboxes
   karibako plan [--policy FILE] [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
+  Use plan --write-lock FILE to save inputs and create or run --lock FILE to verify them.
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
@@ -205,14 +206,17 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 	return parseSandboxOptions(args, home, report, nil, nil)
 }
 
-func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions) (options, error) {
-	return parseSandboxOptionsWithPolicy(args, home, report, receiptPath, matrix, nil)
+func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions, registerFlags ...func(*flag.FlagSet)) (options, error) {
+	return parseSandboxOptionsWithPolicy(args, home, report, receiptPath, matrix, nil, registerFlags...)
 }
 
-func parseSandboxOptionsWithPolicy(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions, policyPath *string) (options, error) {
+func parseSandboxOptionsWithPolicy(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions, policyPath *string, registerFlags ...func(*flag.FlagSet)) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	for _, register := range registerFlags {
+		register(fs)
+	}
 	fs.Func("label", "save a key=value label", labelFlag(&o.labels))
 	fs.StringVar(&o.repo, "repo", "", "host checkout")
 	fs.StringVar(&o.bundle, "bundle", "", "local Git bundle")
@@ -936,23 +940,27 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if op == "run" {
 			receiptPath = new(string)
 		}
+		var locks projectLockFlags
 		var policyPath *string
 		if op == "plan" {
 			policyPath = new(string)
 		}
-		o, err := parseSandboxOptionsWithPolicy(a, s.Home, nil, receiptPath, nil, policyPath)
+		o, err := parseSandboxOptionsWithPolicy(a, s.Home, nil, receiptPath, nil, policyPath, locks.register)
 		if err != nil {
 			return err
 		}
 		if err := o.config.CheckPackCompatibility(); err != nil {
 			return err
 		}
-		if op == "plan" {
-			if *policyPath != "" {
-				if err := o.config.CheckTeamPolicy(*policyPath, o.repo); err != nil {
-					return err
-				}
+		if policyPath != nil && *policyPath != "" {
+			if err := o.config.CheckTeamPolicy(*policyPath, o.repo); err != nil {
+				return err
 			}
+		}
+		if err := locks.apply(op, &o); err != nil {
+			return err
+		}
+		if op == "plan" {
 			plan := map[string]any{
 				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": o.config.Guest.OS + "/" + vm.GuestArch,
 				"firmware": o.config.Guest.Firmware, "network": "none",
