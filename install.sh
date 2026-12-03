@@ -9,7 +9,7 @@ cli=/usr/local/bin/karibako
 boot=/usr/local/sbin/karibako-kvm
 
 die() { echo "karibako setup: $*" >&2; exit 1; }
-usage() { echo "Usage: sh install.sh [--check] [--user REGULAR_ACCOUNT] [--asset-directory DIR]"; }
+usage() { echo "Usage: sh install.sh [--check] [--select VERSION | --asset-directory DIR] [--user REGULAR_ACCOUNT]"; }
 shquote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 download() {
     if command -v curl >/dev/null 2>&1; then
@@ -101,6 +101,59 @@ check_only_installation() {
     compatibility_check "$work/karibako"
 }
 
+select_retained_release() {
+    read_active_release
+    [ -n "$active" ] || die "no active managed Karibako installation at $cli"
+    release=$selection
+    retained=
+    for entry in "$lib/$release".*; do
+        marker=$entry/.karibako-release
+        [ -d "$entry" ] && [ ! -L "$entry" ] && [ -f "$marker" ] && [ ! -L "$marker" ] &&
+            [ -x "$entry/karibako" ] && [ ! -L "$entry/karibako" ] &&
+            [ -x "$entry/guestbridge" ] && [ ! -L "$entry/guestbridge" ] || continue
+        [ "$(head -n 1 "$marker")" = "$release" ] || continue
+        entry_digest=$(sed -n '2p' "$marker")
+        case "$entry_digest" in *[!a-f0-9]*) continue ;; esac
+        [ "${#entry_digest}" -eq 64 ] || continue
+        if [ -n "$retained" ] && [ "$entry_digest" != "$digest" ]; then
+            die "multiple different archives are retained for $release"
+        fi
+        digest=$entry_digest
+        if [ -z "$retained" ] || [ "$entry" = "$active" ]; then retained=$entry; fi
+    done
+    [ -n "$retained" ] || die "no retained installation for $release at $lib"
+    case "$(uname -s)" in
+        Linux) verifier=sha256sum ;;
+        Darwin) verifier=shasum ;;
+    esac
+    manifest=$retained/apks.sha256
+    [ -s "$manifest" ] && [ ! -L "$manifest" ] && [ -d "$retained/apks" ] && [ ! -L "$retained/apks" ] ||
+        die "retained release $retained is missing its verified APKs"
+    awk 'NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ || $2 !~ /^[a-zA-Z0-9][a-zA-Z0-9_.+-]*[.]apk$/ || seen[$2]++ { exit 1 }' "$manifest" ||
+        die "invalid APK manifest at $manifest"
+    if [ "$verifier" = shasum ]; then
+        (cd "$retained/apks" && shasum -a 256 -c "$manifest") ||
+            die "retained release $retained failed APK verification"
+    else
+        (cd "$retained/apks" && sha256sum -c "$manifest") ||
+            die "retained release $retained failed APK verification"
+    fi
+    compatibility_check "$retained/karibako"
+    if [ "$check_only" = true ]; then return; fi
+    if [ "$retained" != "$active" ]; then
+        link_dir=$(mktemp -d "$(dirname "$cli")/.karibako.XXXXXX")
+        trap 'rm -rf "$link_dir"' EXIT
+        trap 'exit 1' HUP INT TERM
+        ln -s "$retained/karibako" "$link_dir/karibako"
+        case "$(uname -s)" in
+            Linux) mv -fT "$link_dir/karibako" "$cli" ;;
+            Darwin) mv -f "$link_dir/karibako" "$cli" ;;
+        esac
+    fi
+    echo "Selected $release at $cli."
+}
+
+
 install_macos() {
     [ "$(id -u)" != 0 ] || die "run this installer as your regular macOS user, not root"
     if [ -n "$user" ] && [ "$user" != "$(id -un)" ]; then
@@ -141,7 +194,7 @@ install_macos() {
     state=${KARIBAKO_HOME:-}
     case "$state" in ''|/*) ;; *) state=$PWD/$state ;; esac
     if [ "$check_only" = true ]; then
-        check_only_installation
+        if [ -n "$selection" ]; then select_retained_release; else check_only_installation; fi
         return
     fi
 
@@ -165,6 +218,10 @@ install_macos() {
     trap cleanup_macos EXIT
     trap 'exit 1' HUP INT TERM
 
+    if [ -n "$selection" ]; then
+        select_retained_release
+        return
+    fi
     read_active_release
 
     have_qemu=false
@@ -243,16 +300,23 @@ install_macos() {
 
 assets=
 user=
+selection=
 check_only=false
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --check) check_only=true; shift ;;
+        --select)
+            selection=${2:?--select needs an installed version}
+            case "$selection" in [!a-zA-Z0-9]*|*[!a-zA-Z0-9._-]*) die "invalid retained version" ;; esac
+            shift 2
+            ;;
         --user) user=${2:?--user needs a Linux account}; shift 2 ;;
         --asset-directory) assets=$(cd "${2:?--asset-directory needs a directory}" && pwd -P); shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
 done
+[ -z "$selection" ] || [ -z "$assets" ] || die "--select uses installed files and cannot be combined with --asset-directory"
 
 case "$(uname -s)" in
     Darwin) install_macos; exit 0 ;;
@@ -295,13 +359,14 @@ if [ "$check_only" = true ]; then
     elif [ -n "$user" ] && [ "$user" != "$(id -un)" ]; then
         die "run --check as the selected account"
     fi
-    check_only_installation
+    if [ -n "$selection" ]; then select_retained_release; else check_only_installation; fi
     exit 0
 fi
 if [ "$(id -u)" != 0 ]; then
     user=${user:-$(id -un)}
     set -- sh "$0" --user "$user"
     if [ -n "$assets" ]; then set -- "$@" --asset-directory "$assets"; fi
+    if [ -n "$selection" ]; then set -- "$@" --select "$selection"; fi
     for admin in sudo doas; do
         if command -v "$admin" >/dev/null 2>&1; then exec "$admin" env "KARIBAKO_HOME=$state" "$@"; fi
     done
@@ -320,6 +385,10 @@ umask 022
 mkdir -p "$lib" /usr/local/bin /usr/local/sbin
 exec 9<"$lib"
 flock 9
+if [ -n "$selection" ]; then
+    select_retained_release
+    exit 0
+fi
 read_active_release
 
 case "$distro" in
