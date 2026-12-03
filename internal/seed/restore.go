@@ -12,6 +12,9 @@ import (
 //go:embed linux-disk-helper.sh
 var linuxDiskHelper []byte
 
+//go:embed grow-linux.sh
+var growLinuxScript []byte
+
 //go:embed restore-linux.sh
 var restoreLinuxScript []byte
 
@@ -37,6 +40,10 @@ func CreateLinuxRestore(instance, helper string) error {
 		return err
 	}
 	return writeLinuxDiskHelperSeed(helper, restoreLinuxScript, map[string][]byte{"hostkey": hostKey, "authorized": clientPublic})
+}
+
+func CreateLinuxGrowthHelper(helper string) error {
+	return writeLinuxDiskHelperSeed(helper, growLinuxScript, map[string][]byte{})
 }
 
 func CreateLinuxDiscardHelper(helper string) error {
