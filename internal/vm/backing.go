@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
 )
@@ -26,10 +28,14 @@ type qcowInfo struct {
 }
 
 func inspectQCOW(img, path string, options ...string) (qcowInfo, error) {
+	return inspectQCOWContext(context.Background(), img, path, options...)
+}
+
+func inspectQCOWContext(ctx context.Context, img, path string, options ...string) (qcowInfo, error) {
 	var info qcowInfo
 	// info without --backing-chain opens only this image, read-only.
 	args := append([]string{"info", "-f", "qcow2", "--output=json"}, options...)
-	out, err := exec.Command(img, append(args, path)...).Output()
+	out, err := exec.CommandContext(ctx, img, append(args, path)...).Output()
 	if err != nil {
 		return info, fmt.Errorf("inspect %s: %w", path, err)
 	}
@@ -51,6 +57,27 @@ func inspectStandaloneBase(img, path string) (qcowInfo, error) {
 		return info, fmt.Errorf("base image %s must be a standalone qcow2 without a backing image or external data file", path)
 	}
 	return info, nil
+}
+
+// A supervisor exit contains text from a separate process. Confirm a missing
+// backing file using the overlay metadata without interpreting QEMU's stderr.
+func missingOverlayBacking(ctx context.Context, dir string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	img, err := tool("qemu-img")
+	if err != nil {
+		return false
+	}
+	info, err := inspectQCOWContext(ctx, img, filepath.Join(dir, "disk.qcow2"), "-U")
+	if err != nil || info.Backing == "" {
+		return false
+	}
+	base := info.Backing
+	if !filepath.IsAbs(base) {
+		base = filepath.Join(dir, base)
+	}
+	_, err = os.Stat(base)
+	return errors.Is(err, os.ErrNotExist)
 }
 
 const windowsBaseDigestFile = "windows-base.sha256"

@@ -21,6 +21,7 @@ import (
 	"github.com/hashicorp/yamux"
 	"github.com/junzhengca/karibako/internal/broker"
 	"github.com/junzhengca/karibako/internal/project"
+	"golang.org/x/crypto/ssh"
 )
 
 func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) []string {
@@ -111,7 +112,7 @@ func waitBridgeReady(mux *yamux.Session, ready chan struct{}) {
 	}()
 }
 
-func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}, revoke func(string) error) http.Handler {
+func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}, revoke func(string) error, forwards *managedForwards) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -142,6 +143,12 @@ func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Path == "/forwards" && forwards != nil:
+			if r.URL.Query().Get("instance") != id {
+				http.Error(w, "instance identity mismatch", http.StatusConflict)
+				return
+			}
+			forwards.serveHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -275,9 +282,19 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 	idle := &idleActivity{last: time.Now()}
 	idleCtx, cancelIdle := context.WithCancel(context.Background())
 	defer cancelIdle()
+	forwards := managedForwards{
+		ready: ready,
+		connect: func(ctx context.Context) (*ssh.Client, error) {
+			return s.clientWithContext(ctx, sp, state)
+		},
+		active: make(map[string]*activeForward),
+	}
+	defer forwards.close()
+
 	powerdown := func() { send("system_powerdown") }
 	go s.watchIdleStop(idleCtx, sp, ready, idle, powerdown, instructionTimed)
 	server.Handler = controlHandler(state.Token, sp.ID, func(force bool) {
+		forwards.stopAll()
 		if force {
 			killVMM(cmd)
 		} else {
@@ -285,7 +302,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 		}
 	}, ready, func(name string) error {
 		return s.revokeService(sp, name, &bindings)
-	})
+	}, &forwards)
 	go server.Serve(management)
 	defer server.Close()
 	path := filepath.Join(dir, "runtime.json")

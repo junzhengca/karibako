@@ -142,7 +142,7 @@ func (r archiveReader) Read(buffer []byte) (int, error) {
 
 // VerifyArchive checks the whole package and required local base without extracting an instance.
 func (s Store) VerifyArchive(ctx context.Context, path string) (SandboxArchive, error) {
-	manifest, err := readSandboxArchive(ctx, path)
+	manifest, err := readSandboxArchive(ctx, path, "")
 	if err != nil {
 		return manifest, err
 	}
@@ -150,7 +150,7 @@ func (s Store) VerifyArchive(ctx context.Context, path string) (SandboxArchive, 
 	return manifest, err
 }
 
-func readSandboxArchive(ctx context.Context, path string) (SandboxArchive, error) {
+func readSandboxArchive(ctx context.Context, path, stage string) (SandboxArchive, error) {
 	var manifest SandboxArchive
 	file, err := os.Open(path)
 	if err != nil {
@@ -183,11 +183,15 @@ func readSandboxArchive(ctx context.Context, path string) (SandboxArchive, error
 			if _, duplicate := files[member.Name]; duplicate || member.Size <= 0 {
 				return manifest, fmt.Errorf("invalid archive member %q", member.Name)
 			}
-			hash := sha256.New()
-			if _, err := io.Copy(hash, archive); err != nil {
+			var path string
+			if stage != "" {
+				path = filepath.Join(stage, member.Name)
+			}
+			digest, err := readArchiveFile(path, archive)
+			if err != nil {
 				return manifest, err
 			}
-			files[member.Name] = fmt.Sprintf("%x", hash.Sum(nil))
+			files[member.Name] = digest
 		case "manifest.json":
 			if member.Size > archiveManifestLimit {
 				return manifest, errors.New("archive manifest exceeds size limit")
@@ -223,8 +227,17 @@ func readSandboxArchive(ctx context.Context, path string) (SandboxArchive, error
 	if manifest.GuestArch != GuestArch {
 		return manifest, fmt.Errorf("archive requires guest architecture %s", manifest.GuestArch)
 	}
-	if manifest.Source.IsWindowsGuest() && hostOS != "windows" {
-		return manifest, errors.New("archive requires a Windows host")
+	if manifest.Source.StateVersion < 0 || manifest.Source.StateVersion > 1 {
+		return manifest, fmt.Errorf("unsupported archived sandbox state_version %d", manifest.Source.StateVersion)
+	}
+	switch manifest.Source.EffectiveGuestOS() {
+	case project.GuestLinux:
+	case project.GuestWindows:
+		if hostOS != "windows" {
+			return manifest, errors.New("archive requires a Windows host")
+		}
+	default:
+		return manifest, fmt.Errorf("unsupported archived guest OS %s", manifest.Source.EffectiveGuestOS())
 	}
 	if !maps.Equal(manifest.Files, files) || files["disk.qcow2"] == "" {
 		return manifest, errors.New("archive member SHA-256 mismatch or missing disk")
@@ -233,10 +246,34 @@ func readSandboxArchive(ctx context.Context, path string) (SandboxArchive, error
 		if files["uefi-code.fd"] == "" || files["efivars.fd"] == "" {
 			return manifest, errors.New("archive is missing UEFI firmware")
 		}
-	} else if len(files) != 1 {
-		return manifest, errors.New("unexpected firmware in BIOS archive")
+	} else if manifest.Source.EffectiveFirmware() != project.FirmwareBIOS || len(files) != 1 {
+		return manifest, errors.New("unsupported archived firmware or unexpected BIOS firmware payload")
 	}
 	return manifest, nil
+}
+
+func readArchiveFile(path string, body io.Reader) (string, error) {
+	hash := sha256.New()
+	var writer io.Writer = hash
+	var file *os.File
+	if path != "" {
+		var err error
+		file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return "", err
+		}
+		defer file.Close()
+		writer = io.MultiWriter(hash, file)
+	}
+	if _, err := io.Copy(writer, body); err != nil {
+		return "", err
+	}
+	if file != nil {
+		if err := errors.Join(file.Sync(), file.Close()); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
 func (s Store) archiveBacking(backing checkpointBacking) (string, error) {

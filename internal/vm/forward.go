@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Forward exposes a guest listener on host loopback for the life of this command.
@@ -19,7 +21,7 @@ func (s Store) Forward(ctx context.Context, sp Spec, hostPort, guestPort int, ou
 		return err
 	}
 	defer client.Close()
-	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: hostPort})
+	listener, err := listenForward(hostPort)
 	if err != nil {
 		return err
 	}
@@ -27,10 +29,28 @@ func (s Store) Forward(ctx context.Context, sp Spec, hostPort, guestPort int, ou
 	if _, err = fmt.Fprintln(out, listener.Addr()); err != nil {
 		return err
 	}
+	return serveForward(ctx, listener, client, guestPort)
+}
+
+func listenForward(hostPort int) (*net.TCPListener, error) {
+	return net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: hostPort})
+}
+
+func serveForward(ctx context.Context, listener *net.TCPListener, client *ssh.Client, guestPort int) error {
+	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(ctx, func() { listener.Close(); client.Close() })
-	defer stop()
+	go func() {
+		_ = client.Wait()
+		cancel()
+	}()
 	var sessions sync.WaitGroup
-	defer sessions.Wait()
+	defer func() {
+		cancel()
+		_ = listener.Close()
+		_ = client.Close()
+		stop()
+		sessions.Wait()
+	}()
 	target := net.JoinHostPort("127.0.0.1", strconv.Itoa(guestPort))
 	for {
 		local, err := listener.AcceptTCP()

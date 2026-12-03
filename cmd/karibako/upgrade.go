@@ -7,6 +7,7 @@ import (
 	"flag"
 	"io"
 
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/vm"
 )
 
@@ -34,7 +35,7 @@ func upgradeCheck(args []string, out, errout io.Writer) error {
 		return err
 	}
 	if !report.Compatible {
-		return errors.New("candidate cannot safely use this data home; review the compatibility report")
+		return clierr.With(errors.New("candidate cannot safely use this data home; review the compatibility report"), clierr.IncompatibleState)
 	}
 	return nil
 }

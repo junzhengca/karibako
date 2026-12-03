@@ -54,20 +54,31 @@ func TestPrivateRestoreWaitsForFreshHostAndClientKeys(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				verifiedClient := false
 				config := &ssh.ServerConfig{PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 					if conn.User() != "agent" || !bytes.Equal(key.Marshal(), client.PublicKey().Marshal()) {
 						return nil, errors.New("unexpected restored client identity")
 					}
 					return nil, nil
 				}}
+				config.VerifiedPublicKeyCallback = func(_ ssh.ConnMetadata, _ ssh.PublicKey, perms *ssh.Permissions, _ string) (*ssh.Permissions, error) {
+					verifiedClient = true
+					return perms, nil
+				}
 				config.AddHostKey(host)
 				sshConn, _, _, err := ssh.NewServerConn(conn, config)
 				if sshConn != nil {
+					// Let the restore probe consume the SSH success before tearing down yamux.
+					_ = sshConn.Wait()
 					sshConn.Close()
 				}
 				conn.Close()
-				if (host == oldHost) == (err == nil) {
-					return fmt.Errorf("host key acceptance before/after replacement: %v", err)
+				if host == oldHost {
+					if err == nil || verifiedClient {
+						return errors.New("accepted the old host key")
+					}
+				} else if !verifiedClient || (err != nil && !errors.Is(err, yamux.ErrSessionShutdown)) {
+					return fmt.Errorf("fresh host did not verify the expected client: %v", err)
 				}
 			}
 			return nil

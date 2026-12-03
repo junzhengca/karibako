@@ -77,7 +77,7 @@ func TestControlBindsRevocationToAuthenticatedInstance(t *testing.T) {
 		}
 		calls++
 		return nil
-	})
+	}, nil)
 	for _, tc := range []struct {
 		token, id string
 		status    int

@@ -193,7 +193,7 @@ func TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC(t *testing.T) {
 }
 func TestControlRequiresSecretBeforeShutdown(t *testing.T) {
 	calls := 0
-	h := controlHandler("secret", "instance-id", func(bool) { calls++ }, nil, nil)
+	h := controlHandler("secret", "instance-id", func(bool) { calls++ }, nil, nil, nil)
 	for _, token := range []string{"", "wrong", "secret"} {
 		req := httptest.NewRequest(http.MethodPost, "/stop", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -218,7 +218,7 @@ func TestShutdownGraceForInstructionTimedRecovery(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(controlHandler("secret", sp.ID, func(bool) {}, nil, nil))
+	server := httptest.NewServer(controlHandler("secret", sp.ID, func(bool) {}, nil, nil, nil))
 	defer server.Close()
 	info := runtimeInfo{Control: strings.TrimPrefix(server.URL, "http://"), Token: "secret", Instance: sp.ID}
 	path := filepath.Join(dir, "runtime.json")
@@ -334,7 +334,7 @@ func TestWaitBridgeReadyBlocksUntilGuestMuxStarts(t *testing.T) {
 
 func TestBridgeStatusRequiresSecretAndReadiness(t *testing.T) {
 	ready := make(chan struct{})
-	h := controlHandler("secret", "instance-id", func(bool) {}, ready, nil)
+	h := controlHandler("secret", "instance-id", func(bool) {}, ready, nil, nil)
 	check := func(token string, want int) {
 		req := httptest.NewRequest(http.MethodGet, "/bridge", nil)
 		req.Header.Set("Authorization", "Bearer "+token)

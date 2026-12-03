@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/vm"
 	"github.com/junzhengca/karibako/internal/workspace"
 )
@@ -133,7 +134,7 @@ func guardDestroy(ctx context.Context, s vm.Store, sp vm.Spec) error {
 		return err
 	}
 	if dirty {
-		return errors.New("unexported work; commit and export, or explicitly use --discard")
+		return clierr.With(errors.New("unexported work; commit and export, or explicitly use --discard"), clierr.DirtyDestroy)
 	}
 	return nil
 }

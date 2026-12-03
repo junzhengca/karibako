@@ -27,20 +27,11 @@ func (s Store) Restore(ctx context.Context, checkpoint, name string) (Spec, erro
 	if !ValidName(checkpoint) {
 		return sp, fmt.Errorf("invalid checkpoint name %q", checkpoint)
 	}
-	destination, err := s.Dir(name)
-	if err != nil {
-		return sp, err
-	}
-	lock, err := s.Lock(name)
+	destination, lock, err := s.restoreDestination(name)
 	if err != nil {
 		return sp, err
 	}
 	defer lock.Close()
-	if _, err := os.Lstat(destination); err == nil {
-		return sp, fmt.Errorf("sandbox %s already exists", name)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return sp, err
-	}
 	dir := filepath.Join(s.Home, "checkpoints", checkpoint)
 	var saved checkpointManifest
 	if err := readJSON(filepath.Join(dir, "checkpoint.json"), &saved); err != nil {
@@ -68,11 +59,8 @@ func (s Store) Restore(ctx context.Context, checkpoint, name string) (Spec, erro
 	if err := s.verifyCheckpointBacking(img, dir, saved.Backing); err != nil {
 		return sp, err
 	}
-	stage := filepath.Join(filepath.Dir(destination), ".restore-"+name)
-	if err := os.RemoveAll(stage); err != nil {
-		return sp, err
-	}
-	if err := os.Mkdir(stage, 0700); err != nil {
+	stage, err := prepareRestoreDirectory(destination)
+	if err != nil {
 		return sp, err
 	}
 	defer os.RemoveAll(stage)
@@ -88,14 +76,50 @@ func (s Store) Restore(ctx context.Context, checkpoint, name string) (Spec, erro
 			return sp, fmt.Errorf("copy checkpoint %s: %w", file, err)
 		}
 	}
-	sp = saved.Source
-	sp.Name, sp.ID, sp.Services = name, newID(), nil
+	return s.publishRestore(ctx, stage, destination, saved.Source, saved.Backing)
+}
+
+func (s Store) restoreDestination(name string) (string, *os.File, error) {
+	destination, err := s.Dir(name)
+	if err != nil {
+		return "", nil, err
+	}
+	lock, err := s.Lock(name)
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := os.Lstat(destination); errors.Is(err, os.ErrNotExist) {
+		return destination, lock, nil
+	} else if err != nil {
+		lock.Close()
+		return "", nil, err
+	}
+	lock.Close()
+	return "", nil, fmt.Errorf("sandbox %s already exists", name)
+}
+
+func prepareRestoreDirectory(destination string) (string, error) {
+	stage := filepath.Join(filepath.Dir(destination), ".restore-"+filepath.Base(destination))
+	if err := os.RemoveAll(stage); err != nil {
+		return "", err
+	}
+	return stage, os.Mkdir(stage, 0700)
+}
+
+func (s Store) publishRestore(ctx context.Context, stage, destination string, sp Spec, backing checkpointBacking) (Spec, error) {
+	sp.Name, sp.ID, sp.Services = filepath.Base(destination), newID(), nil
 	if sp.IsWindowsGuest() {
-		if err := s.rekeyWindowsRestore(ctx, stage, sp, saved.Backing); err != nil {
+		if err := s.rekeyWindowsRestore(ctx, stage, sp, backing); err != nil {
 			return Spec{}, err
 		}
-	} else if err := s.rekeyLinuxRestore(ctx, img, stage); err != nil {
-		return Spec{}, err
+	} else {
+		img, err := tool("qemu-img")
+		if err != nil {
+			return Spec{}, err
+		}
+		if err := s.rekeyLinuxRestore(ctx, img, stage); err != nil {
+			return Spec{}, err
+		}
 	}
 	if err := writeJSON(filepath.Join(stage, "instance.json"), sp); err != nil {
 		return Spec{}, err

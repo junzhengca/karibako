@@ -64,16 +64,25 @@ func probeHypervisor() error {
 	// linux/kvm.h defines these system ioctls as _IO(KVMIO, 0) and _IO(KVMIO, 1).
 	const kvmGetAPIVersion = 0xae00
 	const kvmCreateVM = 0xae01
-	version, err := unix.IoctlRetInt(int(dev.Fd()), kvmGetAPIVersion)
+	version, err := kvmIoctl(int(dev.Fd()), kvmGetAPIVersion)
 	if err != nil {
 		return fmt.Errorf("KVM_GET_API_VERSION: %w", err)
 	}
 	if version != 12 {
 		return fmt.Errorf("KVM_GET_API_VERSION returned %d, need 12", version)
 	}
-	vm, err := unix.IoctlRetInt(int(dev.Fd()), kvmCreateVM)
+	vm, err := kvmIoctl(int(dev.Fd()), kvmCreateVM)
 	if err != nil {
 		return fmt.Errorf("KVM_CREATE_VM: %w", err)
 	}
 	return unix.Close(vm)
+}
+
+func kvmIoctl(fd int, request uint) (int, error) {
+	for {
+		result, err := unix.IoctlRetInt(fd, request)
+		if err != unix.EINTR {
+			return result, err
+		}
+	}
 }
