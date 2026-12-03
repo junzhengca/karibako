@@ -28,6 +28,7 @@ type packRecipe struct {
 	Requires   *packRequirements        `toml:"requires,omitempty"`
 	Variants   []packVariant            `toml:"variants,omitempty"`
 	Components map[string]packComponent `toml:"components,omitempty"`
+	Disk       *PackDiskBudget          `toml:"disk,omitempty"`
 	Setup      [][]string               `toml:"setup,omitempty"`
 	Files      []packFile               `toml:"files"`
 }
@@ -65,6 +66,9 @@ func resolvePacks(home string, requested []PackPin, cfg *Config, guestOS string,
 			continue
 		}
 		files, components, err := recipe.selectPayloads(guestOS, hostArch, p.Components)
+		if err == nil {
+			err = recipe.validateDiskBudget()
+		}
 		if err != nil {
 			err = fmt.Errorf("pack %s/%s: %w", p.Name, p.Version, err)
 			if report == nil {
@@ -130,6 +134,14 @@ func resolvePacks(home string, requested []PackPin, cfg *Config, guestOS string,
 			cfg.packRequirements = append(cfg.packRequirements, resolvedPackRequirements{
 				name: p.Name + "/" + p.Version, requirements: *recipe.Requires,
 			})
+		}
+		if recipe.Disk != nil && recipe.Disk.RequiredBytes() != 0 {
+			if cfg.PackDisk == nil {
+				cfg.PackDisk = make(map[int]PackDiskBudget)
+			}
+			budget := *recipe.Disk
+			budget.Pack = p.Name + "/" + p.Version
+			cfg.PackDisk[len(cfg.Hooks)] = budget
 		}
 		cfg.Hooks = append(cfg.Hooks, recipe.Setup...)
 	}
