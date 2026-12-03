@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
@@ -153,33 +154,36 @@ func (s Store) Read(name string) (Spec, error) {
 	}
 	var sp Spec
 	if err := readJSON(filepath.Join(dir, "instance.json"), &sp); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			err = clierr.With(err, clierr.UnknownInstance)
+		}
 		return sp, err
 	}
 	// The original instance layout is also represented by an omitted version.
 	if sp.StateVersion < 0 || sp.StateVersion > 1 {
-		return sp, fmt.Errorf("unsupported instance state_version %d", sp.StateVersion)
+		return sp, clierr.With(fmt.Errorf("unsupported instance state_version %d", sp.StateVersion), clierr.IncompatibleState)
 	}
 	if sp.Name != name || len(sp.ID) != 32 {
-		return sp, errors.New("invalid instance record")
+		return sp, clierr.With(errors.New("invalid instance record"), clierr.IncompatibleState)
 	}
 	switch sp.GuestOS {
 	case "", project.GuestLinux:
 	case project.GuestWindows:
 		if hostOS != "windows" {
-			return sp, errors.New("Windows guest VMs are only supported on Windows hosts")
+			return sp, clierr.With(errors.New("Windows guest VMs are only supported on Windows hosts"), clierr.IncompatibleState)
 		}
 	default:
-		return sp, fmt.Errorf("unsupported guest_os %q in instance record", sp.GuestOS)
+		return sp, clierr.With(fmt.Errorf("unsupported guest_os %q in instance record", sp.GuestOS), clierr.IncompatibleState)
 	}
 	switch sp.GuestInit {
 	case "", "systemd", "custom":
 	default:
-		return sp, fmt.Errorf("unsupported guest_init %q in instance record", sp.GuestInit)
+		return sp, clierr.With(fmt.Errorf("unsupported guest_init %q in instance record", sp.GuestInit), clierr.IncompatibleState)
 	}
 	switch sp.Firmware {
 	case "", project.FirmwareBIOS, project.FirmwareUEFI:
 	default:
-		return sp, fmt.Errorf("unsupported firmware %q in instance record", sp.Firmware)
+		return sp, clierr.With(fmt.Errorf("unsupported firmware %q in instance record", sp.Firmware), clierr.IncompatibleState)
 	}
 	return sp, nil
 }
@@ -213,6 +217,9 @@ func fileLock(path string, exclusive bool) (*os.File, error) {
 	err = lockFile(f, exclusive)
 	if err != nil {
 		f.Close()
+		if lockBusy(err) {
+			err = clierr.With(err, clierr.BusyLock)
+		}
 		return nil, fmt.Errorf("sandbox operation in progress: %w", err)
 	}
 	return f, nil

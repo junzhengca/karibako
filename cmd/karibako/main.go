@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -22,7 +21,6 @@ import (
 	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/ios"
 	"github.com/junzhengca/karibako/internal/project"
-	"github.com/junzhengca/karibako/internal/task"
 	"github.com/junzhengca/karibako/internal/vm"
 	"github.com/junzhengca/karibako/internal/workspace"
 	"golang.org/x/crypto/ssh"
@@ -31,6 +29,8 @@ import (
 var version = "dev"
 
 const usage = `Karibako · local coding sandboxes
+
+  karibako [--error-format json] COMMAND
 
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako check offline [--repo CHECKOUT] [--config FILE]
@@ -86,32 +86,9 @@ Review a saved commit with karibako review-worktree NAME GENERATION DEST. Remove
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	err := cli(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	code := runCLI(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	cancel()
-	if err == nil {
-		return
-	}
-	var taskTimeout *task.TimeoutError
-	if errors.As(err, &taskTimeout) {
-		fmt.Fprintln(os.Stderr, "karibako:", err)
-		os.Exit(task.TimeoutExitCode)
-	}
-	var guestExit *ssh.ExitError
-	if errors.As(err, &guestExit) {
-		code := guestExit.ExitStatus()
-		if code >= 0 && code <= 255 {
-			if err != guestExit {
-				fmt.Fprintln(os.Stderr, "karibako:", err)
-			}
-			os.Exit(code)
-		}
-	}
-	var childExit *exec.ExitError
-	if errors.As(err, &childExit) && len(os.Args) > 1 && (os.Args[1] == "shell" || os.Args[1] == "_guard") {
-		os.Exit(childExit.ExitCode())
-	}
-	fmt.Fprintln(os.Stderr, "karibako:", err)
-	os.Exit(125)
+	os.Exit(code)
 }
 func jsonOut(w io.Writer, value any) error {
 	e := json.NewEncoder(w)

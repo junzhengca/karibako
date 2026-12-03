@@ -60,7 +60,8 @@ func (i LinuxImage) Ensure(home string, offline bool) (string, error) {
 	if i.Filename == BaseFilename {
 		return EnsureBase(home, offline)
 	}
-	return cache(home, i.Filename, i.URL, i.Digest, i.limit(), offline, i.Local)
+	path, err := cache(home, i.Filename, i.URL, i.Digest, i.limit(), offline, i.Local)
+	return path, classifyMissingBase(err)
 }
 
 // Verify checks a local file against the pinned image digest and size limit.
@@ -73,7 +74,7 @@ func (i LinuxImage) Verify(path string) error {
 func (i LinuxImage) CheckOffline(home string) error {
 	_, err := cache(home, i.Filename, i.URL, i.Digest, i.limit(), true, "")
 	if i.Local == "" || (!errors.Is(err, os.ErrNotExist) && !errors.Is(err, errInvalidImage)) {
-		return err
+		return classifyMissingBase(err)
 	}
 	f, err := openImageFile(home, i.Local)
 	if err != nil {

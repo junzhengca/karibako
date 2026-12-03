@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
 	"golang.org/x/crypto/ssh"
@@ -409,10 +410,14 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 		select {
 		case err := <-exited:
 			detail, readErr := io.ReadAll(io.NewSectionReader(log, logOffset, 4096))
+			startErr := fmt.Errorf("supervisor for %s exited (%v); see %s", sp.Name, err, log.Name())
 			if readErr == nil && len(detail) > 0 {
-				return fmt.Errorf("boot %s: %s", sp.Name, strings.TrimSpace(string(detail)))
+				startErr = fmt.Errorf("boot %s: %s", sp.Name, strings.TrimSpace(string(detail)))
 			}
-			return fmt.Errorf("supervisor for %s exited (%v); see %s", sp.Name, err, log.Name())
+			if missingOverlayBacking(ctx, dir) {
+				startErr = clierr.With(startErr, clierr.MissingBase)
+			}
+			return startErr
 		case <-ctx.Done():
 			return fmt.Errorf("boot %s: %w (%v); see %s", sp.Name, ctx.Err(), last, console)
 		case <-time.After(350 * time.Millisecond):
