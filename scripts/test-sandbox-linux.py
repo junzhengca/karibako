@@ -368,7 +368,8 @@ bystander-check = {bystander_argv}
         assert json.loads(cli("task", "one", "--result", run_id)) == task_result
         checkpoint = home / "checkpoints" / "before-restart"
         pending = checkpoint.with_name(".before-restart.pending")
-        pending.mkdir(parents=True, mode=0o700)
+        checkpoint.parent.mkdir(mode=0o700)
+        pending.mkdir(mode=0o700)
         (pending / "disk.qcow2").write_bytes(b"interrupted checkpoint")
         assert Path(os.fsdecode(cli("checkpoint", "one", "before-restart"))) == checkpoint
         assert not pending.exists()
