@@ -13,23 +13,26 @@ import (
 
 type GrantOptions struct {
 	Repo, Config, Name, Endpoint, SSHHost, SimulatorTemplate, ExpiresAt string
+	RequestLimit                                                        int
+	RequestWindow                                                       string
 }
 
 type GrantReview struct {
-	Repo              string   `json:"repo"`
-	Operation         string   `json:"operation"`
-	Service           string   `json:"service"`
-	Endpoint          string   `json:"endpoint"`
-	Methods           []string `json:"methods"`
-	GuestPort         int      `json:"guest_port"`
-	Image             string   `json:"image,omitempty"`
-	Runtime           string   `json:"runtime,omitempty"`
-	Device            string   `json:"device_type,omitempty"`
-	SimulatorTemplate string   `json:"simulator_template,omitempty"`
-	ExpiresAt         string   `json:"expires_at,omitempty"`
-	HostConfig        string   `json:"host_config"`
-	Action            string   `json:"action"`
-	Approval          string   `json:"approval,omitempty"`
+	Repo              string         `json:"repo"`
+	Operation         string         `json:"operation"`
+	Service           string         `json:"service"`
+	Endpoint          string         `json:"endpoint"`
+	Methods           []string       `json:"methods"`
+	GuestPort         int            `json:"guest_port"`
+	Image             string         `json:"image,omitempty"`
+	Runtime           string         `json:"runtime,omitempty"`
+	Device            string         `json:"device_type,omitempty"`
+	SimulatorTemplate string         `json:"simulator_template,omitempty"`
+	ExpiresAt         string         `json:"expires_at,omitempty"`
+	HostConfig        string         `json:"host_config"`
+	Action            string         `json:"action"`
+	Approval          string         `json:"approval,omitempty"`
+	RequestBudget     *RequestBudget `json:"request_budget,omitempty"`
 }
 
 type GrantEdit struct {
@@ -66,7 +69,7 @@ func ReviewGrant(home string, o GrantOptions) (GrantEdit, error) {
 	if err != nil {
 		return edit, err
 	}
-	desired := grant{Service: request, Repo: repo, HostEndpoint: o.Endpoint, SSHHost: o.SSHHost, TemplateID: o.SimulatorTemplate, Expiry: o.ExpiresAt}
+	desired := grant{Service: request, Repo: repo, HostEndpoint: o.Endpoint, SSHHost: o.SSHHost, TemplateID: o.SimulatorTemplate, Expiry: o.ExpiresAt, RequestLimit: o.RequestLimit, RequestWindow: o.RequestWindow}
 	if err := bindService(&request, desired); err != nil {
 		return edit, err
 	}
@@ -115,7 +118,7 @@ func ReviewGrant(home string, o GrantOptions) (GrantEdit, error) {
 	review := GrantReview{
 		Repo: repo, Operation: request.Kind, Service: o.Name, Endpoint: endpoint,
 		Methods: methods, GuestPort: request.Port, Image: request.Image, Runtime: request.Runtime,
-		Device: request.Device, SimulatorTemplate: request.Template, ExpiresAt: desired.Expiry, HostConfig: path, Action: action,
+		Device: request.Device, SimulatorTemplate: request.Template, ExpiresAt: desired.Expiry, HostConfig: path, Action: action, RequestBudget: request.RequestBudget,
 	}
 	signature, err := json.Marshal(struct {
 		Review   GrantReview
@@ -204,6 +207,7 @@ func findExistingGrant(grants []grant, repo, name string) (int, error) {
 
 func equalGrant(a, b grant) bool {
 	return a.Repo == b.Repo && a.HostEndpoint == b.HostEndpoint && a.SSHHost == b.SSHHost && a.TemplateID == b.TemplateID && a.Expiry == b.Expiry &&
+		a.RequestLimit == b.RequestLimit && a.RequestWindow == b.RequestWindow &&
 		a.Name == b.Name && a.Kind == b.Kind && a.Port == b.Port && a.Image == b.Image && a.Runtime == b.Runtime && a.Device == b.Device &&
 		slices.Equal(a.Methods, b.Methods)
 }
