@@ -158,6 +158,12 @@ func (s Store) client(sp Spec, timeout time.Duration) (*ssh.Client, error) {
 }
 
 func (s Store) clientWithRuntime(sp Spec, info runtimeInfo, timeout time.Duration) (*ssh.Client, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return s.clientWithContext(ctx, sp, info)
+}
+
+func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo) (*ssh.Client, error) {
 	dir, _ := s.Dir(sp.Name)
 	priv, err := os.ReadFile(filepath.Join(dir, "identity"))
 	if err != nil {
@@ -182,17 +188,21 @@ func (s Store) clientWithRuntime(sp Spec, info runtimeInfo, timeout time.Duratio
 	if err != nil || host != "127.0.0.1" {
 		return nil, errors.New("invalid guest proxy endpoint")
 	}
-	conn, err := net.DialTimeout("tcp4", info.SSH, timeout)
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", info.SSH)
 	if err != nil {
 		return nil, err
 	}
-	conn.SetDeadline(time.Now().Add(timeout))
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	c, ch, r, err := ssh.NewClientConn(conn, "karibako", &ssh.ClientConfig{User: "agent", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(hostKey)})
+	stop()
+	if ctx.Err() != nil {
+		conn.Close()
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		conn.Close()
 		return nil, err
 	}
-	conn.SetDeadline(time.Time{})
 	return ssh.NewClient(c, ch, r), nil
 }
 

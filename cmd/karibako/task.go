@@ -26,10 +26,20 @@ func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.R
 		return jsonOut(out, result)
 	}
 	background := args[0] == "--background"
+	var wait taskWait
 	if background {
 		args = args[1:]
 		if len(args) == 0 {
 			return errors.New("usage: task NAME --background TASK [ARG...]")
+		}
+	} else {
+		var err error
+		wait, args, err = parseTaskWait(args)
+		if err != nil {
+			return err
+		}
+		if len(args) == 0 {
+			return errors.New("usage: task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]")
 		}
 	}
 	argv, ok := sp.Tasks[args[0]]
@@ -38,6 +48,14 @@ func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.R
 	}
 	argv = append(argv, args[1:]...)
 	if !background {
+		if wait.port != 0 {
+			waitCtx, cancel := context.WithTimeout(ctx, wait.timeout)
+			err := s.WaitGuestLoopback(waitCtx, sp, uint16(wait.port))
+			cancel()
+			if err != nil {
+				return err
+			}
+		}
 		return s.Run(ctx, sp, argv, in, out, errout)
 	}
 	id, err := s.StartBackgroundTask(ctx, sp, args[0], argv)
