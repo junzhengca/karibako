@@ -12,12 +12,12 @@ const (
 	executableSuffix = ".exe"
 )
 
-func formatHypervisorProblem(err error) string {
-	return fmt.Sprintf("WHPX partition unavailable: %v. Enable firmware virtualization and Windows Hypervisor Platform, then restart Windows.", err)
+func describeHypervisorProblem(err error) (check, detail, remedy string) {
+	return "whpx", fmt.Sprintf("WHPX partition unavailable: %v", err), "Enable firmware virtualization and Windows Hypervisor Platform, then restart Windows."
 }
 
-func gitMissingProblem() string {
-	return "Git for Windows is missing"
+func gitRemedy() string {
+	return "Install Git for Windows and make git available on PATH."
 }
 
 type acceleratorStatus struct {
