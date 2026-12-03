@@ -41,7 +41,7 @@ func checkOffline(home string, args []string, out io.Writer) error {
 		case "alpine":
 			exe, err := os.Executable()
 			if err == nil {
-				err = seed.CheckAlpinePackages(filepath.Dir(exe))
+				_, err = seed.AlpinePackageBundle(filepath.Dir(exe), home)
 			}
 			problems = append(problems, err)
 		case "debian":

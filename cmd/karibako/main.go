@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -33,38 +34,51 @@ var version = "dev"
 const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
+  karibako support-bundle NAME OUTPUT.tar.gz [--check]
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako upgrade-check [--active-version VERSION]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
+  karibako image refs SHA256
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
+  karibako pack receipt NAME
   karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
+  karibako pack list
+  karibako kit create FILE --repo CHECKOUT
+  karibako kit import --sha256 DIGEST FILE
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
+  karibako task NAME --receipt FILE TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
-  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK]
+  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
+  karibako ssh-config NAME
   karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
   karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
   karibako export NAME --patch
   karibako export-files NAME GENERATION
+  karibako junit NAME GENERATION PATH [NAME GENERATION PATH ...]
   karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
+  karibako compare-timings --before FILE --after FILE [--before FILE] [--after FILE]
   karibako review NAME
   karibako exports NAME [--instance-id ID]
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
+  karibako inspect-checkpoint CHECKPOINT
+  karibako compare-checkpoints LEFT RIGHT
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako checkpoint NAME CHECKPOINT
+  karibako restore CHECKPOINT NAME
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
   karibako list | inspect NAME
@@ -180,6 +194,7 @@ type options struct {
 	lfs                    bool
 	workspacePaths         []string
 	bundle                 string
+	waitForMemory          bool
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -313,13 +328,7 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	if visited["profile"] && *profile == "" {
 		return o, errors.New("--profile requires a name")
 	}
-	var cfg project.Config
-	var err error
-	if report != nil {
-		cfg, err = project.LoadForOfflineCheck(o.repo, home, o.configPath, *profile, report)
-	} else {
-		cfg, err = project.LoadProfile(o.repo, home, o.configPath, *profile)
-	}
+	cfg, err := project.LoadForProfilePlan(o.repo, home, o.configPath, *guestOS, *profile, report)
 	if err != nil {
 		return o, err
 	}
@@ -489,7 +498,14 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if o.config.Guest.OS == project.GuestWindows {
 		report("image verification")
 	}
-	if err = bootWithProgress(ctx, s, sp, report); err != nil {
+	if o.waitForMemory {
+		err = s.StartWaitingWithProgress(ctx, sp, func() {
+			fmt.Fprintf(progressOut, "sandbox %s: waiting for host memory\n", name)
+		}, report)
+	} else {
+		err = bootWithProgress(ctx, s, sp, report)
+	}
+	if err != nil {
 		return sp, err
 	}
 	var head string
@@ -519,15 +535,18 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		return sp, err
 	}
 	report("import")
-	if err = workspace.InstallPackFilesFor(remote(ctx, s, sp), o.config.Files, guestOS); err != nil {
-		return sp, fmt.Errorf("install pack files: %w", err)
+	packErr := workspace.InstallPackFilesFor(remote(ctx, s, sp), o.config.Files, guestOS)
+	hasPackReceipt := len(o.config.PackSelections) != 0
+	if hasPackReceipt {
+		packErr = errors.Join(packErr, s.RecordPackTransfer(sp, packErr == nil))
 	}
-	if err = s.InitSetup(sp, o.config.Hooks); err != nil {
+	if packErr != nil {
+		return sp, fmt.Errorf("install pack files: %w", packErr)
+	}
+	if err = s.InitSetup(sp, o.config.Hooks, o.config.PackDisk, hasPackReceipt); err != nil {
 		return sp, err
 	}
-	if err = s.ResumeSetup(sp, "", nil, func(argv []string) error {
-		return s.Run(ctx, sp, argv, nil, progressOut, progressOut)
-	}); err != nil {
+	if err = resumePackSetup(ctx, s, sp, "", nil, progressOut, progressOut); err != nil {
 		return sp, err
 	}
 	report("setup")
@@ -565,8 +584,36 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if op == "pack" {
 		return packCLI(a, out, errout)
 	}
+	if op == "kit" {
+		return kitCLI(a, out, errout)
+	}
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
+	}
+	if op == "_ssh-proxy" {
+		if len(a) != 3 {
+			return errors.New("missing editor proxy data home, sandbox or instance ID")
+		}
+		home, err := base64.RawURLEncoding.DecodeString(a[0])
+		if err != nil || !filepath.IsAbs(string(home)) {
+			return errors.New("invalid editor proxy data home")
+		}
+		return (vm.Store{Home: string(home)}).ProxyEditorSSH(ctx, a[1], a[2], in, out)
+	}
+	if op == "ssh-config" {
+		if len(a) != 1 {
+			return errors.New("usage: ssh-config NAME")
+		}
+		home, err := vm.StoreHome()
+		if err != nil {
+			return err
+		}
+		store := vm.Store{Home: home}
+		sp, err := store.Read(a[0])
+		if err != nil {
+			return err
+		}
+		return store.WriteSSHConfig(sp, out)
 	}
 	s, err := vm.Open()
 	if err != nil {
@@ -623,6 +670,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintf(out, "%s %s %s\n", *state, a[0], *id)
 		return nil
+	case "compare-timings":
+		return compareTaskTimings(a, out)
 	case "compare-artifacts":
 		if len(a) != 4 {
 			return errors.New("usage: compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION")
@@ -639,6 +688,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		// Older exports have no saved baseline. Use the original instance if present.
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
+	case "junit":
+		return summarizeJUnit(s.Home, a, out)
 	case "export-files":
 		if len(a) != 2 {
 			return errors.New("usage: export-files NAME GENERATION")
@@ -658,6 +709,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintln(out, a[3])
 		return nil
+	case "inspect-checkpoint", "compare-checkpoints":
+		return showCheckpoints(s, a, op == "compare-checkpoints", out)
 	case "exports":
 		var instanceID string
 		if len(a) == 3 && a[1] == "--instance-id" && a[2] != "" {
@@ -686,6 +739,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		default:
 			return errors.New("invalid supervisor arguments")
 		}
+	case "support-bundle":
+		return supportBundle(s, a, out)
 	case "doctor":
 		fs := flag.NewFlagSet(op, flag.ContinueOnError)
 		fs.SetOutput(errout)
@@ -733,6 +788,16 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "recreate":
 		return recreate(ctx, s, a, out, errout)
 	case "image":
+		if len(a) > 0 && a[0] == "refs" {
+			if len(a) != 2 {
+				return errors.New("usage: image refs SHA256")
+			}
+			references, err := s.ImageReferences(ctx, a[1])
+			if err != nil {
+				return err
+			}
+			return jsonOut(out, references)
+		}
 		if len(a) < 1 || (a[0] != "pull" && a[0] != "prepare") {
 			return errors.New("usage: image pull|prepare [--repo CHECKOUT] [--config FILE] [--offline]")
 		}
@@ -874,6 +939,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 					plan["base_sha512"] = image.Digest
 				}
 			}
+			if len(o.config.PackComponents) > 0 {
+				plan["pack_components"] = o.config.PackComponents
+			}
+
 			if len(o.labels) > 0 {
 				plan["labels"] = o.labels
 			}
@@ -944,6 +1013,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New("usage: service revoke INSTANCE_ID BINDING")
 		}
 		return s.RevokeService(a[1], a[2])
+	case "restore":
+		if len(a) != 2 {
+			return errors.New("usage: restore CHECKPOINT NAME")
+		}
+		sp, err := s.Restore(ctx, a[0], a[1])
+		if err == nil {
+			return jsonOut(out, sp)
+		}
+		return err
 	case "cleanup":
 		if len(a) > 0 && a[0] == "preview" {
 			return cleanupPreview(s, a[1:], out, errout)
@@ -1060,9 +1138,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		default:
 			return errors.New("usage: resume-setup NAME [--retry-uncertain|--skip-uncertain]")
 		}
-		err := s.ResumeSetup(sp, choice, func() error { return boot(ctx, s, sp) }, func(argv []string) error {
-			return s.Run(ctx, sp, argv, nil, out, errout)
-		})
+		err := resumePackSetup(ctx, s, sp, choice, func() error { return boot(ctx, s, sp) }, out, errout)
 		if err != nil {
 			return fmt.Errorf("sandbox %s retained: %w", sp.Name, err)
 		}
