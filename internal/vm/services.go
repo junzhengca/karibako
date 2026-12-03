@@ -39,11 +39,12 @@ func (s Store) grantedServices(sp Spec) []project.Service {
 	return grants
 }
 
-func serveServices(mux *yamux.Session, bindings *serviceBindings, dir string) {
+func serveServices(mux *yamux.Session, bindings *serviceBindings, dir string, sp Spec) {
 	key, err := os.ReadFile(filepath.Join(dir, "service.key"))
 	if err != nil || len(key) != 64 {
 		key = nil
 	}
+	usage := newServiceUsageLog(dir, sp)
 	slots := make(chan struct{}, 8)
 	for {
 		stream, err := mux.Accept()
@@ -56,7 +57,7 @@ func serveServices(mux *yamux.Session, bindings *serviceBindings, dir string) {
 				defer func() { <-slots }()
 				defer stream.Close()
 				if len(key) == 64 && authenticateService(stream, key) {
-					_ = broker.ServeWithLookup(stream, bindings.lookup)
+					_ = broker.ServeObserved(stream, bindings.lookup, usage.record)
 				}
 			}()
 		default:

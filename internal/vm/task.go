@@ -252,7 +252,14 @@ func (s Store) RunBackgroundTask(name, id string) error {
 	if err != nil {
 		return err
 	}
-	defer session.Close()
+	var worker *os.File
+	defer func() {
+		// Readers use the worker lock to observe release of the session lock.
+		session.Close()
+		if worker != nil {
+			worker.Close()
+		}
+	}()
 	sp, err := s.Read(name)
 	if err != nil {
 		return err
@@ -261,11 +268,10 @@ func (s Store) RunBackgroundTask(name, id string) error {
 	if err != nil {
 		return err
 	}
-	worker, err := acquire(filepath.Join(dir, "worker.lock"))
+	worker, err = acquire(filepath.Join(dir, "worker.lock"))
 	if err != nil {
 		return err
 	}
-	defer worker.Close()
 	record, err := readTaskRecord(dir, sp, id)
 	if err != nil {
 		return err
@@ -371,28 +377,26 @@ func taskWorkerActive(dir string) (bool, error) {
 	return false, err
 }
 
-func taskStatusWithWorker(dir string, sp Spec, id string) (taskStatus, error) {
+func taskStatusWithWorker(dir string, sp Spec, id string) (status taskStatus, finishing bool, err error) {
 	record, err := readTaskRecord(dir, sp, id)
 	if err != nil {
-		return taskStatus{}, err
+		return taskStatus{}, false, err
 	}
-	if record.inProgress() {
-		active, err := taskWorkerActive(dir)
+	active, err := taskWorkerActive(dir)
+	if err != nil {
+		return taskStatus{}, false, err
+	}
+	if !active && record.inProgress() {
+		// The worker may have published its final result just before releasing the lock.
+		record, err = readTaskRecord(dir, sp, id)
 		if err != nil {
-			return taskStatus{}, err
+			return taskStatus{}, false, err
 		}
-		if !active {
-			// The worker may have published its final result just before releasing the lock.
-			record, err = readTaskRecord(dir, sp, id)
-			if err != nil {
-				return taskStatus{}, err
-			}
-			if record.inProgress() {
-				record.State, record.Error = "interrupted", "worker exited before recording a result"
-			}
+		if record.inProgress() {
+			record.State, record.Error = "interrupted", "worker exited before recording a result"
 		}
 	}
-	return record.taskStatus, nil
+	return record.taskStatus, active && !record.inProgress(), nil
 }
 
 func (s Store) BackgroundTaskResult(sp Spec, id string) (BackgroundTaskResult, error) {
@@ -401,10 +405,14 @@ func (s Store) BackgroundTaskResult(sp Spec, id string) (BackgroundTaskResult, e
 	if err != nil {
 		return result, err
 	}
-	result.taskStatus, err = taskStatusWithWorker(dir, sp, id)
+	status, finishing, err := taskStatusWithWorker(dir, sp, id)
 	if err != nil {
 		return result, err
 	}
+	if finishing {
+		status.State, status.ExitCode, status.Error = "running", nil, ""
+	}
+	result.taskStatus = status
 	for _, stream := range []struct {
 		file string
 		out  *string

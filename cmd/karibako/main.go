@@ -47,7 +47,7 @@ const usage = `Karibako · local coding sandboxes
   karibako pack list
   karibako kit create FILE --repo CHECKOUT
   karibako kit import --sha256 DIGEST FILE
-  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako plan [--policy FILE] [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
   karibako recreate NAME INSTANCE_ID [--offline]
@@ -59,7 +59,9 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --cancel RUN_ID
   karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
   karibako forward NAME HOST_PORT GUEST_PORT
+  karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
   karibako service revoke INSTANCE_ID BINDING
+  karibako service usage [NAME]
   karibako shell NAME
   karibako forward NAME --project LABEL
   karibako forward NAME --list
@@ -68,6 +70,8 @@ const usage = `Karibako · local coding sandboxes
   karibako ssh-config NAME
   karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
+  karibako provenance record TASK RUN.json GENERATION ARTIFACT_PATH
+  karibako provenance find FILE
   karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
   karibako export NAME --patch
   karibako export-files NAME GENERATION
@@ -183,6 +187,7 @@ type options struct {
 	workspacePaths         []string
 	bundle                 string
 	waitForMemory          bool
+	probeBoot              bool
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -194,6 +199,10 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 }
 
 func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions) (options, error) {
+	return parseSandboxOptionsWithPolicy(args, home, report, receiptPath, matrix, nil)
+}
+
+func parseSandboxOptionsWithPolicy(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions, policyPath *string) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -254,6 +263,15 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 				return errors.New("receipt file path is empty")
 			}
 			*receiptPath = path
+			return nil
+		})
+	}
+	if policyPath != nil {
+		fs.Func("policy", "apply a host team policy TOML file", func(path string) error {
+			if path == "" {
+				return errors.New("team policy file path is empty")
+			}
+			*policyPath = path
 			return nil
 		})
 	}
@@ -482,6 +500,11 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if err != nil {
 		return sp, err
 	}
+	if o.probeBoot {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	var head string
 	guestOS := sp.EffectiveGuestOS()
 	if submodules != nil {
@@ -609,6 +632,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	switch op {
 	case "matrix":
 		return runMatrix(ctx, s, a, out, errout)
+	case "provenance":
+		return provenance(s, a, out)
 	case "_task-worker":
 		if len(a) != 2 {
 			return errors.New("missing background task sandbox or run ID")
@@ -848,7 +873,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if op == "run" {
 			receiptPath = new(string)
 		}
-		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath, nil)
+		var policyPath *string
+		if op == "plan" {
+			policyPath = new(string)
+		}
+		o, err := parseSandboxOptionsWithPolicy(a, s.Home, nil, receiptPath, nil, policyPath)
 		if err != nil {
 			return err
 		}
@@ -856,6 +885,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		if op == "plan" {
+			if *policyPath != "" {
+				if err := o.config.CheckTeamPolicy(*policyPath, o.repo); err != nil {
+					return err
+				}
+			}
 			plan := map[string]any{
 				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": o.config.Guest.OS + "/" + vm.GuestArch,
 				"firmware": o.config.Guest.Firmware, "network": "none",
@@ -999,10 +1033,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintln(out, sp.Name)
 		return nil
 	case "service":
-		if len(a) != 3 || a[0] != "revoke" {
-			return errors.New("usage: service revoke INSTANCE_ID BINDING")
-		}
-		return s.RevokeService(a[1], a[2])
+		return serviceCLI(s, a, out, errout)
 	case "restore":
 		if len(a) != 2 {
 			return errors.New("usage: restore CHECKPOINT NAME")
@@ -1275,14 +1306,15 @@ func writeRunReceipt(f *os.File, sp vm.Spec, status int, elapsed time.Duration) 
 }
 
 func probeBoot(ctx context.Context, s vm.Store, out io.Writer) error {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
-	defer cancel()
 	name := tempName()
 	cfg := project.DefaultConfig(project.GuestLinux)
 	cfg.DiskGiB = 4
-	sp, err := create(ctx, s, name, options{ref: "HEAD", config: cfg}, io.Discard)
+	// Boot uses the VM's stage-specific deadlines, including software recovery.
+	sp, err := create(ctx, s, name, options{ref: "HEAD", config: cfg, probeBoot: true}, io.Discard)
 	if err == nil {
-		err = s.Run(ctx, sp, []string{"uname", "-sm"}, nil, out, out)
+		commandCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		err = s.Run(commandCtx, sp, []string{"uname", "-sm"}, nil, out, out)
+		cancel()
 	}
 	if err != nil {
 		if dir, dirErr := s.Dir(name); dirErr == nil {

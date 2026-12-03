@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 const (
@@ -106,7 +108,7 @@ func CreateReviewPacket(state, name, generation, dest string, artifacts []string
 	if manifest.Files[0].SHA256 != generation || manifest.Files[0].Size > 8<<20 {
 		return manifest, errors.New("saved receipt changed while building the review packet")
 	}
-	stage := filepath.Join(state, "staging.git")
+	stage := stagingPath(state, gitformat.FromOID(saved.Head))
 	if err := add(packetPatchName, func(w io.Writer) error {
 		return hostGit(stage, []string{
 			"--no-pager", "diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv", "--color=never", manifest.Base, manifest.Head, "--",

@@ -2,6 +2,7 @@ package broker
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -262,5 +263,17 @@ func TestRegistryGrantsAllowOnlyReadOnlyCacheResources(t *testing.T) {
 				t.Fatal("registry allowed an explicit write grant")
 			}
 		})
+	}
+}
+
+func TestExpiredGrantCannotOpenDevice(t *testing.T) {
+	var opened atomic.Int32
+	g := Grant{Name: "device", ExpiresAt: time.Now().Add(-time.Minute), OpenDevice: func() (net.Conn, error) {
+		opened.Add(1)
+		return nil, errors.New("unexpected device lookup")
+	}}
+	r, _ := exchange(t, g, "device", "GET", "/", "", "")
+	if r.StatusCode != 403 || opened.Load() != 0 {
+		t.Fatalf("expired device status %d, opens %d", r.StatusCode, opened.Load())
 	}
 }
