@@ -249,6 +249,8 @@ Run `karibako cleanup preview --older-than 168h --repo PATH` to see stopped sand
 
 Save the preview JSON to a file, review the selection, and run `karibako cleanup apply SELECTION.json`. Apply checks the original instance ID and overlay timestamp, starts each eligible stopped guest to check for unexported work, and uses the same preservation guard as `destroy`. The JSON result explains each skipped sandbox. Exports remain available after cleanup.
 
+Run `karibako restore CHECKPOINT NEW_NAME` to turn a checkpoint into a separate stopped sandbox. The new sandbox has a fresh instance ID and SSH keys. It has no inherited service grants. Linux restore uses a cached Alpine helper and supports ext4 root filesystems. Windows restore uses the guest’s existing CIDATA provisioning runner in an isolated boot before publishing the new sandbox.
+
 ### Set a shared VM memory budget
 
 Add an optional limit to `KARIBAKO_HOME/limits.toml` on the host:

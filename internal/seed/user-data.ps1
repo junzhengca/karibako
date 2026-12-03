@@ -27,6 +27,7 @@ function Set-StrictAcl([string]$Path, [string[]]$Grants) {
 }
 
 $seed = Find-SeedDrive
+$restore = Test-Path -LiteralPath (Join-Path $seed 'restore') -PathType Leaf
 $metaPath = Find-SeedFile $seed @('meta-data', 'META-DATA', 'META_DATA')
 $metaText = Get-Content -Raw -LiteralPath $metaPath
 $instanceId = ''
@@ -72,10 +73,17 @@ Copy-Item -LiteralPath (Find-SeedFile $seed @('hostkey', 'HOSTKEY')) -Destinatio
 Copy-Item -LiteralPath (Find-SeedFile $seed @('services', 'SERVICES')) -Destination $servicesDest -Force
 
 $svc = Get-Service -Name 'KaribakoGuestBridge' -ErrorAction SilentlyContinue
-if ($svc -and $svc.Status -ne 'Stopped') {
-    Stop-Service -Name 'KaribakoGuestBridge' -Force -ErrorAction SilentlyContinue
+if ($restore) {
+    # The restored copy's existing service carries the isolated host's key check.
+    if (!$svc -or !(Test-Path -LiteralPath $bridgeDest -PathType Leaf)) {
+        throw 'Cannot restore a checkpoint without an existing Karibako guest bridge'
+    }
+} else {
+    if ($svc -and $svc.Status -ne 'Stopped') {
+        Stop-Service -Name 'KaribakoGuestBridge' -Force -ErrorAction SilentlyContinue
+    }
+    Copy-Item -LiteralPath (Find-SeedFile $seed @('guestbridge.exe', 'GUESTBRIDGE.EXE', 'GUESTBRI.EXE')) -Destination $bridgeDest -Force
 }
-Copy-Item -LiteralPath (Find-SeedFile $seed @('guestbridge.exe', 'GUESTBRIDGE.EXE', 'GUESTBRI.EXE')) -Destination $bridgeDest -Force
 
 Set-StrictAcl $kbDir @('*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${agentSid}:(RX)")
 Set-StrictAcl $authDest @('*S-1-5-18:F', '*S-1-5-32-544:F', "${agentSid}:R")
@@ -114,14 +122,16 @@ if ($LASTEXITCODE -ne 0) { throw "sshd_config validation failed (exit $LASTEXITC
 Set-Service -Name 'sshd' -StartupType Automatic
 Restart-Service -Name 'sshd' -Force
 
-if (!(Get-Service -Name 'KaribakoGuestBridge' -ErrorAction SilentlyContinue)) {
-    & sc.exe create KaribakoGuestBridge binPath= "`"$bridgeDest`"" start= auto obj= LocalSystem | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "sc create KaribakoGuestBridge failed (exit $LASTEXITCODE)" }
-} else {
-    & sc.exe config KaribakoGuestBridge binPath= "`"$bridgeDest`"" start= auto obj= LocalSystem | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "sc config KaribakoGuestBridge failed (exit $LASTEXITCODE)" }
+if (!$restore) {
+    if (!(Get-Service -Name 'KaribakoGuestBridge' -ErrorAction SilentlyContinue)) {
+        & sc.exe create KaribakoGuestBridge binPath= "`"$bridgeDest`"" start= auto obj= LocalSystem | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "sc create KaribakoGuestBridge failed (exit $LASTEXITCODE)" }
+    } else {
+        & sc.exe config KaribakoGuestBridge binPath= "`"$bridgeDest`"" start= auto obj= LocalSystem | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "sc config KaribakoGuestBridge failed (exit $LASTEXITCODE)" }
+    }
+    & sc.exe failure KaribakoGuestBridge reset= 60 actions= restart/1000/restart/2000/restart/5000 | Out-Null
 }
-& sc.exe failure KaribakoGuestBridge reset= 60 actions= restart/1000/restart/2000/restart/5000 | Out-Null
 Start-Service -Name 'KaribakoGuestBridge'
 
 [IO.File]::WriteAllText($marker, $instanceId, [Text.UTF8Encoding]::new($false))
