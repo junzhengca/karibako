@@ -223,6 +223,11 @@ exit 1""", "echo", echo)
         assert artifact.read_bytes() == b"recovered\n"
         assert git(home / "staging.git", "rev-parse", "refs/heads/one") == head
         cli("destroy", "one")
+        generation = artifact.parent.parent.name
+        assert cli("verify-export", "one", generation) == f"Verified export one/{generation}".encode()
+        artifact.write_bytes(b"tampered")
+        failed = run(binary, "verify-export", "one", generation, status=125)
+        assert b"artifacts: saved artifacts differ from receipt" in failed.stderr, failed.stderr
         if not sequential:
             cli("destroy", "two")
         assert json.loads(cli("list", "--json")) == [] and not any(disks.iterdir())

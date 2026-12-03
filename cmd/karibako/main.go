@@ -41,6 +41,7 @@ const usage = `Karibako · local coding sandboxes
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako shell NAME
   karibako export NAME [--commits] [--artifacts]
+  karibako verify-export NAME GENERATION
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard]
   karibako list | inspect NAME | logs NAME
@@ -357,6 +358,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return err
 	}
 	switch op {
+	case "verify-export":
+		if len(a) != 2 {
+			return errors.New("usage: verify-export NAME GENERATION")
+		}
+		if err := workspace.VerifyExport(s.Home, a[0], a[1]); err != nil {
+			return fmt.Errorf("verify export %s/%s: %w", a[0], a[1], err)
+		}
+		fmt.Fprintf(out, "Verified export %s/%s\n", a[0], a[1])
+		return nil
 	case "_supervise":
 		if len(a) != 1 {
 			return errors.New("missing sandbox name")
