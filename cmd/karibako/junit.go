@@ -91,17 +91,25 @@ func loadJUnitReports(home string, args []string) ([]junitReport, error) {
 			continue
 		}
 		seen[key] = true
-		data, receipt, err := workspace.ReadExportArtifact(home, key[0], key[1], key[2], maxJUnitBytes)
+		report, err := readJUnitReport(home, key[0], key[1], key[2])
 		if err != nil {
-			return nil, fmt.Errorf("JUnit artifact %s/%s/%s: %w", key[0], key[1], key[2], err)
+			return nil, err
 		}
-		cases, err := parseJUnitCases(data)
-		if err != nil {
-			return nil, fmt.Errorf("JUnit artifact %s/%s/%s: %w", key[0], key[1], key[2], err)
-		}
-		reports = append(reports, junitReport{Name: key[0], Generation: key[1], Artifact: key[2], Receipt: receipt, Cases: cases})
+		reports = append(reports, report)
 	}
 	return reports, nil
+}
+
+func readJUnitReport(home, name, generation, artifact string) (junitReport, error) {
+	data, receipt, err := workspace.ReadExportArtifact(home, name, generation, artifact, maxJUnitBytes)
+	if err != nil {
+		return junitReport{}, fmt.Errorf("JUnit artifact %s/%s/%s: %w", name, generation, artifact, err)
+	}
+	cases, err := parseJUnitCases(data)
+	if err != nil {
+		return junitReport{}, fmt.Errorf("JUnit artifact %s/%s/%s: %w", name, generation, artifact, err)
+	}
+	return junitReport{Name: name, Generation: generation, Artifact: artifact, Receipt: receipt, Cases: cases}, nil
 }
 
 func parseJUnitCases(data []byte) ([]junitCase, error) {

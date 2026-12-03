@@ -20,23 +20,25 @@ func (s Store) CancelBackgroundTask(ctx context.Context, sp Spec, id string) err
 	if err != nil {
 		return err
 	}
-	status, err := taskStatusWithWorker(dir, sp, id)
-	if err != nil || !status.inProgress() {
+	status, finishing, err := taskStatusWithWorker(dir, sp, id)
+	if err != nil || (!status.inProgress() && !finishing) {
 		return err
 	}
-	if status.Version == firstTaskFormatVersion {
-		return errors.New("background task is running with a previous CLI that cannot accept cancellation")
-	}
-	if status.CancelError != "" {
-		return errors.New(status.CancelError)
-	}
-	f, err := os.OpenFile(filepath.Join(dir, taskCancelRequest), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err == nil {
-		if err := f.Close(); err != nil {
+	if status.inProgress() {
+		if status.Version == firstTaskFormatVersion {
+			return errors.New("background task is running with a previous CLI that cannot accept cancellation")
+		}
+		if status.CancelError != "" {
+			return errors.New(status.CancelError)
+		}
+		f, err := os.OpenFile(filepath.Join(dir, taskCancelRequest), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err == nil {
+			if err := f.Close(); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, os.ErrExist) {
 			return err
 		}
-	} else if !errors.Is(err, os.ErrExist) {
-		return err
 	}
 
 	wait, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -44,11 +46,11 @@ func (s Store) CancelBackgroundTask(ctx context.Context, sp Spec, id string) err
 	poll := time.NewTicker(100 * time.Millisecond)
 	defer poll.Stop()
 	for {
-		status, err = taskStatusWithWorker(dir, sp, id)
-		if err != nil || !status.inProgress() {
+		status, finishing, err = taskStatusWithWorker(dir, sp, id)
+		if err != nil || (!status.inProgress() && !finishing) {
 			return err
 		}
-		if status.CancelError != "" {
+		if status.inProgress() && status.CancelError != "" {
 			return errors.New(status.CancelError)
 		}
 		select {
