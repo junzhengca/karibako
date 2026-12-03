@@ -76,7 +76,7 @@ func checkWindowsImage(ctx context.Context, s vm.Store, args []string, out io.Wr
 	dir, _ := s.Dir(name)
 	console := windowsCheckConsole(filepath.Join(dir, "console.log"))
 	checks := windowsImageChecks(console, bridge, bootErr)
-	if asJSON {
+	if *asJSON {
 		if err := jsonOut(out, checks); err != nil {
 			return err
 		}
