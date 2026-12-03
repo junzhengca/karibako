@@ -180,6 +180,18 @@ For automation, `karibako run --receipt result.json -- COMMAND` writes the sandb
 
 Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.
 
+
+Use `karibako --error-format=json COMMAND` to append a JSON error record as the final line of stderr when a command fails. The record contains `code`, `message`, and `exit_code`. The process exits with its usual status, and commands can still write progress or guest output before the record. Branch on `code` and use `message` for display.
+
+| Error code | Meaning |
+| --- | --- |
+| `unknown_instance` | The requested sandbox does not exist. |
+| `busy_lock` | Another operation holds a required lock. |
+| `missing_base` | The command needs a base image that is not available locally. |
+| `dirty_destroy` | The destroy guard detected unexported work or could not verify that it was safe to discard. |
+| `incompatible_state` | The CLI cannot safely read or use the recorded state. |
+| `command_failed` | The command failed for another reason, including a nonzero guest command exit. |
+
 Use `karibako recreate NEW_NAME INSTANCE_ID --offline` to import a retained sandbox's original Git commit into a fresh VM. Get the ID from `karibako inspect NAME`. Karibako uses the original checkout and current project settings, and checks that the recorded commit still exists locally before creating a disk.
 
 
@@ -217,7 +229,11 @@ To bring the exported branch into your host checkout, fetch it from the staging 
 
 Run `karibako review-worktree NAME GENERATION DEST` to open a verified commit export in a separate detached worktree. Use an empty directory or a new path. Remove it with `karibako review-worktree remove DEST` after saving or discarding any review edits.
 
+Run `karibako review-packet create NAME GENERATION review.zip --artifact path/to/output` to package a saved commit delta and selected artifacts. Repeat `--artifact` to include more files. The ZIP contains a binary-capable patch, the original export receipt, and a SHA-256 manifest. A teammate can run `karibako review-packet verify review.zip` offline with an empty data home.
+
 The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
+
+Karibako supports SHA-1 and SHA-256 Git repositories. For a SHA-256 repository, use the `staging-sha256.git` directory under your Karibako data home when fetching a commit export. The fetch destination must use the same Git object format.
 
 For scripts, `karibako export NAME --json` returns the immutable generation ID and directory published by that invocation, plus its pinned commit ref when commits were exported. Later exports leave the earlier directory and commit ref available.
 
@@ -228,6 +244,8 @@ Run `karibako fetch-artifact NAME GENERATION RELATIVE_PATH DESTINATION` to retri
 Use `karibako export-files NAME GENERATION` to list verified artifact paths, sizes, and SHA-256 digests.
 
 Summarize selected exported JUnit reports with `karibako junit NAME GENERATION report.xml OTHER_NAME OTHER_GENERATION junit.xml`. It counts passes, skips, and failures per saved generation and records the original receipt and report path for each failed case. Each report must be verified and at most 8 MiB.
+
+Compare repeated outcomes with `karibako compare-junit TASK NAME GENERATION report.xml TASK OTHER_NAME OTHER_GENERATION report.xml`. Select exports that include commits and artifacts so each result can be grouped by the pinned input commit, task, class, and test name. The counts show how many runs recorded each outcome and identify every source receipt.
 
 Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION` to compare verified artifact inventories. The JSON output lists only added, removed, or changed files.
 
@@ -249,6 +267,7 @@ Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox 
 - Pass `karibako destroy fix-parser --discard` when you intentionally want to wipe the entire disk, including unexported work.
 - If a lifecycle command reports a busy sandbox, close the named Karibako session and retry. An unknown owner can occur when an older CLI or a starting or ending session holds the lock.
 - Save a local checkpoint with `karibako stop NAME` followed by `karibako checkpoint NAME CHECKPOINT`. Checkpoint names are unique within `KARIBAKO_HOME`. Each checkpoint keeps an independent copy of the sandbox overlay, identifies its cached backing image by SHA-256, and saves the firmware files required by UEFI guests. Keep the recorded backing image with the checkpoint. Run `karibako inspect-checkpoint CHECKPOINT` or `karibako compare-checkpoints LEFT RIGHT` to see allocation, the recorded import HEAD, and backing identity.
+- Create a portable package with `karibako archive NAME FILE` after stopping the sandbox. `karibako verify-archive FILE` checks the package and its required base image in the selected `KARIBAKO_HOME`. The package contains the sandbox disk and UEFI firmware, plus the filename and SHA-256 of the required qcow2 backing image. On a compatible host, copy in the verified backing and use `karibako import-archive FILE NAME` with the receiving `KARIBAKO_HOME`. Import recreates access identities and leaves the new sandbox stopped.
 - Run `karibako disk-usage` to see host filesystem allocation for sandbox overlays, export directories, and backing images. The JSON total counts each referenced backing file once, even across several sandboxes. The total covers those paths, excluding unrelated cached images and the staging Git repository. Allocation can change while a guest is running.
 
 Run `karibako cleanup preview --older-than 168h --repo PATH` to see stopped sandboxes whose overlays were last written at least a week ago. Add repeatable `--label KEY=VALUE` filters to narrow the selection. The JSON includes each immutable sandbox ID, allocated overlay bytes, and whether guest work must still be checked. Preview leaves the guests stopped and keeps their exports.
@@ -270,6 +289,8 @@ The limit caps the sum of configured VM RAM for starting and running sandboxes t
 Run `karibako start NAME --wait` to queue for memory. When capacity becomes available, the earliest request that fits starts. Press Ctrl+C to leave the queue. A sandbox configured to use more than the entire budget is rejected immediately. A queued CLI holds a temporary filesystem lock, which the OS releases when that CLI exits.
 
 ## Project configuration, packs, and host services
+
+Create a minimal manifest with `karibako init --task test -- go test ./...`, then inspect it with `karibako plan --repo .`. Use `--distro ubuntu` for a different Linux preset or select a prepared Windows base with `--guest windows --image FILE --image-sha256 HEX`. The command preserves an existing `karibako.toml`.
 
 Add a `karibako.toml` in your checkout root to declare VM resources, one-time setup hooks, and reusable tasks. The CLI reads this file from your host checkout even when importing an older Git ref, and a failing setup hook leaves the sandbox running so you can inspect it.
 
