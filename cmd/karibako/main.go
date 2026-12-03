@@ -551,6 +551,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
+		if err := o.config.CheckPackCompatibility(); err != nil {
+			return err
+		}
 		if op == "plan" {
 			plan := map[string]any{
 				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": o.config.Guest.OS + "/" + vm.GuestArch,

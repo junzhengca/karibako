@@ -111,3 +111,31 @@ When you use `--config`, grants still match the checkout selected by `--repo`. S
 ## Reach a development server in the guest
 
 Start the server on guest loopback, then use `karibako forward NAME 8000 3000` to reach guest port 3000 from Windows at `127.0.0.1:8000`. Use host port `0` to choose an available port and print the address. The listener lives for the duration of the foreground command. Stop it with Ctrl+C before stopping the VM. Forwards use the SSH identity and pinned host key of that sandbox.
+
+### Declare what a pack needs from the guest
+
+A pinned `pack.toml` can declare guest requirements:
+
+```toml
+[requires]
+os = "linux"
+arch = "amd64"
+libc = "glibc"
+
+[requires.tools]
+git = "2.39"
+```
+
+All requirements are optional. `karibako plan --repo CHECKOUT` identifies the pack and each unmet requirement. The same check runs before sandbox boot or pack transfer. Tool requirements are minimum versions with one to three numeric components, optionally prefixed with `v`.
+
+The Alpine, Ubuntu, and Debian presets provide libc and Git metadata. For a custom image, declare its installed properties in `karibako.toml`:
+
+```toml
+[guest.compatibility]
+libc = "glibc"
+
+[guest.compatibility.tools]
+git = "2.43.0"
+```
+
+Unknown properties do not satisfy a requirement. The compatibility check uses the selected image metadata and configuration without running a guest.

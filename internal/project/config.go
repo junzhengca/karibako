@@ -41,28 +41,30 @@ func defaultLinuxFirmware() string {
 }
 
 type Guest struct {
-	Distro       string `toml:"distro" json:"distro,omitempty"`
-	URL          string `toml:"url" json:"url,omitempty"`
-	Init         string `toml:"init" json:"init,omitempty"`
-	ServiceSetup string `toml:"service_setup" json:"service_setup,omitempty"`
-	Bootstrap    string `toml:"bootstrap" json:"bootstrap,omitempty"`
-	OS           string `toml:"os" json:"os"`
-	Image        string `toml:"image" json:"image,omitempty"`
-	SHA256       string `toml:"sha256" json:"sha256,omitempty"`
-	Firmware     string `toml:"firmware" json:"firmware,omitempty"`
+	Compatibility *GuestCompatibility `toml:"compatibility" json:"compatibility,omitempty"`
+	Distro        string              `toml:"distro" json:"distro,omitempty"`
+	URL           string              `toml:"url" json:"url,omitempty"`
+	Init          string              `toml:"init" json:"init,omitempty"`
+	ServiceSetup  string              `toml:"service_setup" json:"service_setup,omitempty"`
+	Bootstrap     string              `toml:"bootstrap" json:"bootstrap,omitempty"`
+	OS            string              `toml:"os" json:"os"`
+	Image         string              `toml:"image" json:"image,omitempty"`
+	SHA256        string              `toml:"sha256" json:"sha256,omitempty"`
+	Firmware      string              `toml:"firmware" json:"firmware,omitempty"`
 }
 
 type Config struct {
-	manifest  manifest
-	Source    string              `json:"-"`
-	Guest     Guest               `json:"guest"`
-	CPUs      int                 `json:"vcpus"`
-	MemoryMiB int                 `json:"memory_mib"`
-	DiskGiB   int                 `json:"disk_gib"`
-	Tasks     map[string][]string `json:"tasks,omitempty"`
-	Hooks     [][]string          `json:"hooks,omitempty"`
-	Files     []File              `json:"files,omitempty"`
-	Services  []Service           `json:"services,omitempty"`
+	manifest         manifest
+	packRequirements []resolvedPackRequirements
+	Source           string              `json:"-"`
+	Guest            Guest               `json:"guest"`
+	CPUs             int                 `json:"vcpus"`
+	MemoryMiB        int                 `json:"memory_mib"`
+	DiskGiB          int                 `json:"disk_gib"`
+	Tasks            map[string][]string `json:"tasks,omitempty"`
+	Hooks            [][]string          `json:"hooks,omitempty"`
+	Files            []File              `json:"files,omitempty"`
+	Services         []Service           `json:"services,omitempty"`
 }
 
 func DefaultConfig(guestOS string) Config {

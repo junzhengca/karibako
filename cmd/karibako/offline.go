@@ -49,7 +49,8 @@ func checkOffline(home string, args []string, out io.Writer) error {
 			problems = append(problems, err)
 		}
 	}
-	if err := errors.Join(append(problems, workspace.CheckPackFiles(o.config.Files))...); err != nil {
+	problems = append(problems, o.config.CheckPackCompatibility(), workspace.CheckPackFiles(o.config.Files))
+	if err := errors.Join(problems...); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(out, "Offline inputs ready")
