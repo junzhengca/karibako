@@ -61,7 +61,7 @@ From a native Windows x64 WHPX host, point Karibako at the prepared image and it
 karibako check windows-image --image windows-eval.qcow2 --image-sha256 <SHA256> --json
 ```
 
-Karibako starts a disposable, networkless VM with a fresh identity and a writable overlay. The report covers the CIDATA seed runner, the VirtIO control channel, Git on the guest system PATH, and authenticated SSH bound only to guest loopback. The source image remains unchanged. Use `--firmware bios` for a BIOS base, or `--disk SIZE_GIB` when the base requires a larger virtual disk.
+Karibako starts a disposable, networkless VM with a fresh identity and a writable overlay. The report covers the CIDATA seed runner, the VirtIO control channel, Git on the guest system PATH, and authenticated SSH bound only to guest loopback. When SSH works, the check also initializes a Git workspace as the agent. The source image remains unchanged. Use `--firmware bios` for a BIOS base, or `--disk SIZE_GIB` when the base requires a larger virtual disk.
 
 ## Configure a project for Windows guests
 

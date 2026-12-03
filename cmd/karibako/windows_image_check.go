@@ -11,9 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/vm"
+	"github.com/junzhengca/karibako/internal/workspace"
 )
 
 type windowsCapabilityCheck struct {
@@ -75,7 +77,13 @@ func checkWindowsImage(ctx context.Context, s vm.Store, args []string, out io.Wr
 	})
 	dir, _ := s.Dir(name)
 	console := windowsCheckConsole(filepath.Join(dir, "console.log"))
-	checks := windowsImageChecks(console, bridge, bootErr)
+	var workspaceErr error
+	if bootErr == nil {
+		gitCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		_, workspaceErr = workspace.ImportFor(remote(gitCtx, s, sp), "", "HEAD", project.GuestWindows)
+		cancel()
+	}
+	checks := windowsImageChecks(console, bridge, bootErr, workspaceErr)
 	if *asJSON {
 		if err := jsonOut(out, checks); err != nil {
 			return err
@@ -113,7 +121,7 @@ func windowsCheckConsole(path string) string {
 	return string(data)
 }
 
-func windowsImageChecks(console string, bridge bool, bootErr error) []windowsCapabilityCheck {
+func windowsImageChecks(console string, bridge bool, bootErr, workspaceErr error) []windowsCapabilityCheck {
 	markers := make(map[string]bool)
 	for _, line := range strings.Split(console, "\n") {
 		if marker, ok := strings.CutPrefix(strings.TrimSpace(line), "KARIBAKO-WINDOWS-CHECK "); ok {
@@ -132,7 +140,9 @@ func windowsImageChecks(console string, bridge bool, bootErr error) []windowsCap
 	if bridge {
 		checks[1].Status, checks[1].Detail = "passed", ""
 	}
-	if markers["git"] {
+	if workspaceErr != nil {
+		checks[2].Detail = fmt.Sprintf("initialize the guest Git workspace: %v", workspaceErr)
+	} else if markers["git"] || bootErr == nil {
 		checks[2].Status, checks[2].Detail = "passed", ""
 	} else if markers["no-git"] {
 		checks[2].Detail = "git.exe --version failed on the guest system PATH"
