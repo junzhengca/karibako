@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/junzhengca/karibako/internal/task"
 )
 
 type guestPaths struct {
@@ -28,7 +30,7 @@ var helperOID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 func isHelperCommand(name string) bool {
 	switch name {
-	case "exec", "exec-in", "exec-task", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs":
+	case "exec", "exec-in", "exec-task", "exec-task-guard", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs":
 		return true
 	case "install-lfs", "lfs-clean", "lfs-smudge":
 		return true
@@ -48,6 +50,8 @@ func runHelper(args []string, paths guestPaths, stdin io.Reader, stdout, stderr 
 		return helperExecIn(args[1:], paths.workspace, stdin, stdout, stderr)
 	case "exec-task":
 		return helperExecTask(args[1:], paths.workspace, stdin, stdout, stderr)
+	case "exec-task-guard":
+		return helperTaskGuard(args[1:], stdin, stdout, stderr)
 	case "init-empty":
 		if len(args) != 1 {
 			return 1, errors.New("usage: guestbridge init-empty")
@@ -103,10 +107,10 @@ func helperExec(args []string, workspace string, stdin io.Reader, stdout, stderr
 	if err := json.Unmarshal(raw, &argv); err != nil {
 		return 1, fmt.Errorf("parse argv: %w", err)
 	}
-	return runGuestArgv(argv, workspace, "", nil, stdin, stdout, stderr)
+	return runGuestArgv(argv, workspace, "", task.Options{}, stdin, stdout, stderr)
 }
 
-func runGuestArgv(argv []string, workspace, pwd string, env map[string]string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+func runGuestArgv(argv []string, workspace, pwd string, options task.Options, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if len(argv) == 0 || argv[0] == "" {
 		return 1, errors.New("missing guest command")
 	}
@@ -117,19 +121,32 @@ func runGuestArgv(argv []string, workspace, pwd string, env map[string]string, s
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = workspace
-	if pwd != "" || len(env) != 0 {
+	if pwd != "" || len(options.Env) != 0 {
 		cmd.Env = cmd.Environ()
 		if pwd != "" {
 			cmd.Env = append(cmd.Env, "PWD="+pwd)
 		}
-		for _, name := range slices.Sorted(maps.Keys(env)) {
-			cmd.Env = append(cmd.Env, name+"="+env[name])
+		for _, name := range slices.Sorted(maps.Keys(options.Env)) {
+			cmd.Env = append(cmd.Env, name+"="+options.Env[name])
 		}
 	}
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
+	duration, err := options.Duration()
+	if err != nil {
+		return 1, err
+	}
+	if duration == 0 {
+		err = cmd.Run()
+	} else {
+		err = runTaskWithDeadline(cmd, duration)
+	}
+	if err != nil {
+		var expired *task.TimeoutError
+		if errors.As(err, &expired) {
+			return task.TimeoutExitCode, err
+		}
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			return exitErr.ExitCode(), nil
