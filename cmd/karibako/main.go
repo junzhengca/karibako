@@ -77,6 +77,7 @@ Repeat --submodule PATH with --repo to materialize locally available pinned subm
 Repeat --include PATH with --tracked-worktree to approve particular untracked files.
 Repeat --path PATH with a committed --repo import for a sparse workspace.
 Use --lfs with a committed --repo import to materialize verified local LFS objects.
+Use --bundle PATH --ref REF with plan, create, or run to import a named ref from a local bundle.
 Export copies both commits and artifacts by default. Each flag selects its own output.
 Run retains the VM for export and recovery. Use destroy to remove it. Use --receipt FILE to save a JSON receipt.
 Review a saved commit with karibako review-worktree NAME GENERATION DEST. Remove it with karibako review-worktree remove DEST.
@@ -179,6 +180,7 @@ type options struct {
 	approvedPaths          []string
 	lfs                    bool
 	workspacePaths         []string
+	bundle                 string
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -195,6 +197,7 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	fs.SetOutput(io.Discard)
 	fs.Func("label", "save a key=value label", labelFlag(&o.labels))
 	fs.StringVar(&o.repo, "repo", "", "host checkout")
+	fs.StringVar(&o.bundle, "bundle", "", "local Git bundle")
 	fs.StringVar(&o.configPath, "config", "", "project TOML file")
 	fs.StringVar(&o.ref, "ref", "HEAD", "Git ref")
 	fs.BoolVar(&o.offline, "offline", false, "use cached image")
@@ -289,6 +292,16 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	}
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if visited["bundle"] {
+		if o.bundle == "" || o.repo != "" || o.snapshot || !visited["ref"] || o.ref == "" {
+			return o, errors.New("--bundle needs a path and explicit --ref and cannot be combined with --repo or --snapshot")
+		}
+		absolute, err := filepath.Abs(o.bundle)
+		if err != nil {
+			return o, err
+		}
+		o.bundle = absolute
+	}
 	if visited["config"] && o.configPath == "" {
 		return o, errors.New("--config requires a nonempty file path")
 	}
@@ -412,6 +425,15 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 			return sp, err
 		}
 	}
+	var source *workspace.BundleSource
+	if o.bundle != "" {
+		source, err = workspace.PrepareBundle(o.bundle, o.ref)
+		if err != nil {
+			return sp, err
+		}
+		defer source.Close()
+		report("bundle verification")
+	}
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
 		return sp, errors.New(strings.Join(problems, "; "))
 	}
@@ -460,6 +482,8 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		head, err = lfsSource.Import(remote(ctx, s, sp), guestOS)
 	} else if sparseSource != nil {
 		head, err = sparseSource.Import(remote(ctx, s, sp), guestOS)
+	} else if source != nil {
+		head, err = source.Import(remote(ctx, s, sp), guestOS)
 	} else if o.snapshot {
 		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS, o.snapshotExclusions...)
 	} else if o.trackedWorktree {
@@ -810,6 +834,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				}
 				plan["workspace_paths"] = o.workspacePaths
 				plan["history_includes_omitted_paths"] = true
+			}
+			if o.bundle != "" {
+				plan["bundle"] = o.bundle
 			}
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image
