@@ -38,6 +38,7 @@ const usage = `Karibako · local coding sandboxes
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
+  karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
@@ -540,21 +541,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return ios.Worker(ctx, a, ios.Pipes{Reader: in, Writer: out}, errout)
 	}
 	if op == "pack" {
-		if len(a) == 0 || a[0] != "init" {
-			return errors.New("usage: pack init [--dir DIRECTORY] FILE [FILE...]")
-		}
-		fs := flag.NewFlagSet("pack init", flag.ContinueOnError)
-		fs.SetOutput(errout)
-		dir := fs.String("dir", ".", "directory containing selected relative paths")
-		if err := fs.Parse(a[1:]); err != nil {
-			return err
-		}
-		recipe, err := project.GeneratePackRecipe(*dir, fs.Args())
-		if err != nil {
-			return err
-		}
-		_, err = out.Write(recipe)
-		return err
+		return packCLI(a, out, errout)
 	}
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
