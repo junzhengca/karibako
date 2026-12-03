@@ -407,25 +407,25 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	allowed := make(map[string]grant)
-	for _, g := range host.Grants {
+	allowed := make(map[string]locatedGrant)
+	candidates := make(map[string][]locatedGrant)
+	for i, g := range host.Grants {
 		if !filepath.IsAbs(g.Repo) {
 			return nil, errors.New("host grant repo must be an absolute canonical path")
 		}
 		granted, err := os.Stat(g.Repo)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("resolve host grant checkout %s: %w", g.Repo, err)
 		}
-		if !os.SameFile(checkout, granted) {
+		candidate := locatedGrant{grant: g, entry: i + 1, checkoutMatches: err == nil && os.SameFile(checkout, granted)}
+		if !candidate.checkoutMatches {
+			candidates[g.Name] = append(candidates[g.Name], candidate)
 			continue
 		}
 		if _, exists := allowed[g.Name]; exists {
 			return nil, fmt.Errorf("duplicate grant for %q", g.Name)
 		}
-		allowed[g.Name] = g
+		allowed[g.Name] = candidate
 	}
 	names := make(map[string]bool)
 	ports := make(map[int]bool)
@@ -437,8 +437,11 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 		}
 		names[s.Name], ports[s.Port] = true, true
 		g, ok := allowed[s.Name]
-		if !ok || g.Kind != s.Kind || g.Port != s.Port || g.Image != s.Image || g.Runtime != s.Runtime || g.Device != s.Device {
-			return nil, fmt.Errorf("no matching host grant for service %q on port %d", s.Name, s.Port)
+		if !ok {
+			return nil, grantMismatch(filepath.Join(hostDir, "config.toml"), *s, candidates[s.Name])
+		}
+		if differences := g.differences(*s); len(differences) != 0 {
+			return nil, grantMismatch(filepath.Join(hostDir, "config.toml"), *s, []locatedGrant{g})
 		}
 		if s.Kind == IOSSimulator {
 			if hasIOS || !iosRuntime.MatchString(s.Runtime) || !iosDevice.MatchString(s.Device) ||
@@ -474,11 +477,6 @@ func resolveServices(repo, home string, requests []Service) ([]Service, error) {
 		}
 		if len(s.Methods) == 0 {
 			return nil, fmt.Errorf("service %q needs explicit methods", s.Name)
-		}
-		for _, method := range s.Methods {
-			if !slices.Contains(g.Methods, method) {
-				return nil, fmt.Errorf("method %q is unavailable for service %q", method, s.Name)
-			}
 		}
 		effective := broker.Grant{Name: s.Name, Kind: s.Kind, Endpoint: g.HostEndpoint, Methods: s.Methods}
 		if err := effective.Validate(); err != nil {
