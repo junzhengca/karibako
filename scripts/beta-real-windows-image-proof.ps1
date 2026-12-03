@@ -32,7 +32,7 @@ $vhd = Join-Path $work 'server2025-eval.vhdx'
 $drivers = Join-Path $work 'virtio-win.iso'
 Write-Host 'Downloading the Microsoft Evaluation Center VHDX, then VirtIO and Git for Windows.'
 Download 'https://aka.ms/WinServ2025vhd-enus' $vhd
-Download 'https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso' $drivers
+Download 'https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso' $drivers
 Download 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/MinGit-2.56.1-64-bit.zip' $archive
 if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '4a92850b6e917da4fd010669b614b55dccf5b0ec333a534cc4be4700dfefdafd') {
     throw 'MinGit digest changed.'
@@ -55,22 +55,6 @@ try {
         $driverDir = Join-Path $parent '2k25\amd64'
         if (!(Test-Path $driverDir)) { $driverDir = Join-Path $parent '2k22\amd64' }
         Add-WindowsDriver -Path $guestRoot -Driver $driverDir -Recurse | Out-Host
-    }
-    # Supply the default UEFI boot path for fresh per-VM firmware variables.
-    $efi = Get-Partition -DiskNumber $disk.Number | Where-Object GptType -eq '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
-    if ($efi) {
-        $mount = Join-Path $work 'guest-efi'
-        $null = New-Item -ItemType Directory $mount
-        Add-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber -AccessPath "$mount\"
-        try {
-            $fallback = Join-Path $mount 'EFI\Boot\bootx64.efi'
-            if (!(Test-Path $fallback)) {
-                $null = New-Item -ItemType Directory (Split-Path $fallback) -Force
-                Copy-Item (Join-Path $mount 'EFI\Microsoft\Boot\bootmgfw.efi') $fallback
-            }
-        } finally {
-            Remove-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber -AccessPath "$mount\"
-        }
     }
     $prep = Join-Path $guestRoot 'KaribakoPrep'
     $null = New-Item -ItemType Directory $prep
@@ -106,6 +90,7 @@ shutdown.exe /s /f /t 3
             Run-Command reg.exe @('add', $sys, '/v', $property[0], '/t', 'REG_DWORD', '/d', $property[1], '/f')
         }
         Run-Command reg.exe @('add', $sys, '/v', 'ObjectName', '/t', 'REG_SZ', '/d', 'LocalSystem', '/f')
+        Run-Command reg.exe @('add', $sys, '/v', 'DependOnService', '/t', 'REG_MULTI_SZ', '/d', 'Schedule', '/f')
     } finally {
         Run-Command reg.exe @('unload', 'HKLM\KBWindowsEval')
     }
