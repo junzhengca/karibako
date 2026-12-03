@@ -1,0 +1,166 @@
+name: Qualify alpha release assets
+on:
+  push:
+    branches: [codex/qualify-v0.1-alpha]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - name: Verify published-candidate macOS archive on its native architecture
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d)
+          archive=karibako-darwin-$ARCH.tar.gz
+          for attempt in {1..50}; do
+            if gh run download 47112443948 -n "karibako-darwin-$ARCH" -D "$root/alpha"; then break; fi
+            sleep 15
+          done
+          (cd "$root/alpha" && shasum -a 256 -c "$archive.sha256")
+          mkdir "$root/candidate"; tar -xzf "$root/alpha/$archive" -C "$root/candidate"
+          test "$("$root/candidate/karibako" version)" = v0.1-alpha
+          export KARIBAKO_HOME="$root/custom state"
+          export KARIBAKO_INSTALL_ROOT="$root/clean/releases"
+          export KARIBAKO_BIN_DIR="$root/clean/bin"
+          sh install.sh --check --asset-directory "$root/alpha"
+          test ! -e "$KARIBAKO_HOME"
+          if [ "$(sysctl -n kern.hv_support 2>/dev/null || echo 0)" != 1 ]; then
+            echo '::notice::Native macOS archive and public installer check passed. This runner lacks nested HVF, so real guest activation requires another host.'
+            exit 0
+          fi
+          if ! command -v qemu-img >/dev/null; then brew install qemu; fi
+          sh install.sh --asset-directory "$root/alpha"
+          cli="$KARIBAKO_BIN_DIR/karibako"
+          first=$(readlink "$cli")
+          test "$("$cli" version)" = v0.1-alpha
+          sh install.sh --asset-directory "$root/alpha"
+          test "$(readlink "$cli")" = "$first"
+          image=$("$cli" image pull --offline)
+          export KARIBAKO_INSTALL_ROOT="$root/upgrade/releases"
+          export KARIBAKO_BIN_DIR="$root/upgrade/bin"
+          export KARIBAKO_HOME="$root/custom upgrade state"
+          mkdir -p "$root/baseline"
+          git archive ace6bf26 | tar -x -C "$root/baseline"
+          sh "$root/baseline/scripts/build-macos.sh" --arch "$ARCH" --version v0.1.0-macos-development
+          sed 's/^release=.*/release=v0.1.0-macos-development/' "$root/baseline/install.sh" > "$root/baseline/bootstrap.sh"
+          sh "$root/baseline/bootstrap.sh" --asset-directory "$root/baseline/build/darwin-$ARCH"
+          cli="$KARIBAKO_BIN_DIR/karibako"
+          previous=$(readlink "$cli")
+          sh install.sh --check --asset-directory "$root/alpha"
+          mkdir "$root/bad"; cp "$root/alpha/$archive" "$root/alpha/$archive.sha256" "$root/bad/"
+          printf 'damage' >> "$root/bad/$archive"
+          if sh install.sh --asset-directory "$root/bad"; then exit 1; fi
+          test "$(readlink "$cli")" = "$previous"
+          test "$("$cli" version)" = v0.1.0-macos-development
+          python3 scripts/test-upgrade.py "$previous" "$cli" "$image" sh "$PWD/install.sh" --asset-directory "$root/alpha"
+          test "$("$cli" version)" = v0.1-alpha
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - name: Qualify exact Windows ZIP and inspect WHPX availability
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'qualify alpha'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $assets = Join-Path $root 'alpha'
+          gh run download 47112443971 -n karibako-windows-amd64 -D $assets
+          if ($LASTEXITCODE) { throw 'Candidate download failed.' }
+          $archive = Join-Path $assets 'karibako-windows-amd64.zip'
+          $env:KARIBAKO_HOME = Join-Path $root 'custom state'
+          $env:LOCALAPPDATA = Join-Path $root 'clean'
+          $originalPath = $env:Path
+          . .\install.ps1
+          Install-Karibako -AssetDirectory $assets -Check
+          if (Test-Path $env:KARIBAKO_HOME) { throw 'Clean compatibility inspection modified the data home.' }
+          gh release download v0.1.0-preview.1 -p 'karibako-windows-amd64.zip*' -D (Join-Path $root 'preview')
+          if ($LASTEXITCODE) { throw 'Preview download failed.' }
+          $oldArchive = Join-Path $root 'preview\karibako-windows-amd64.zip'
+          $hash = (Get-FileHash $oldArchive -Algorithm SHA256).Hash
+          if ((Get-Content "$oldArchive.sha256") -ne "$hash  karibako-windows-amd64.zip") { throw 'Invalid preview checksum.' }
+          Expand-Archive -LiteralPath $oldArchive -DestinationPath (Join-Path $root 'old')
+          $env:LOCALAPPDATA = Join-Path $root 'upgrade'
+          $old = & (Join-Path $root 'old\install.ps1')
+          $env:Path = "$(Split-Path $old);$originalPath"
+          if ((& $old version) -ne 'v0.1.0-preview.1') { throw 'Unexpected previous version.' }
+          New-Item -ItemType Directory -Path $env:KARIBAKO_HOME | Out-Null
+          $sentinel = Join-Path $env:KARIBAKO_HOME 'sentinel'
+          Set-Content $sentinel 'original state'
+          Install-Karibako -AssetDirectory $assets -Check
+          $bad = (New-Item -ItemType Directory -Path (Join-Path $root 'bad')).FullName
+          Copy-Item $archive,"$archive.sha256" $bad
+          Add-Content -LiteralPath (Join-Path $bad 'karibako-windows-amd64.zip') -Value 'damaged'
+          $rejected = $false
+          try { Install-Karibako -AssetDirectory $bad } catch {
+            if ($_.Exception.Message -notmatch 'SHA-256 mismatch') { throw }
+            $rejected = $true
+          }
+          if (!$rejected -or (Get-Command karibako.exe).Source -ne $old -or (Get-Content $sentinel) -ne 'original state') {
+            throw 'Failed update displaced the preview CLI or changed its state.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $root 'candidate')
+          $candidate = & (Join-Path $root 'candidate\install.ps1')
+          if ((& $candidate version) -ne 'v0.1-alpha') { throw 'Unexpected candidate version.' }
+          $env:KARIBAKO_QEMU_DIR = & (Join-Path $root 'candidate\install-qemu.ps1')
+          $diag = & $candidate doctor --json | Out-String | ConvertFrom-Json
+          $diag | ConvertTo-Json
+          if (!$diag.whpx) {
+            if (!($diag.problems -like 'WHPX partition unavailable:*')) { throw 'Unexpected Windows doctor failure.' }
+            Write-Host '::notice::The Windows Server hosted runner cannot create a WHPX partition. The exact release archive, bundled installer, bootstrap compatibility inspection, and corrupt update while the real preview CLI was active passed.'
+            exit 0
+          }
+          $env:LOCALAPPDATA = Join-Path $root 'clean'
+          $env:Path = $originalPath
+          Install-Karibako -AssetDirectory $assets
+          if ((karibako version) -ne 'v0.1-alpha') { throw 'Public clean install did not activate alpha.' }
+          $image = & $candidate image pull
+          $env:LOCALAPPDATA = Join-Path $root 'upgrade'
+          $env:Path = "$(Split-Path $old);$originalPath"
+          $install = Join-Path $PWD 'install.ps1'
+          $upgradePath = Join-Path $root 'upgrade\Programs\Karibako\alpha-test'
+          New-Item -ItemType Directory -Path $upgradePath | Out-Null
+          $legacyRef = Join-Path $root 'legacy'
+          git worktree add --detach $legacyRef 41b2a20
+          Push-Location $legacyRef
+          try {
+            .\scripts\build.ps1 -Version v0.1.0-windows-guest-development
+            if ($LASTEXITCODE) { throw 'Legacy Windows build failed.' }
+          } finally { Pop-Location }
+          $legacy = Join-Path $legacyRef 'build\karibako.exe'
+          python scripts\test-upgrade.py $old $candidate $image
+          if ($LASTEXITCODE) { throw 'Windows live upgrade failed.' }
+          python scripts\test-windows-base.py $candidate --previous $legacy
+          if ($LASTEXITCODE) { throw 'Windows guest base and overlay verification failed.' }
+          Install-Karibako -AssetDirectory $assets
+          if ((karibako version) -ne 'v0.1-alpha') { throw 'Public upgrade did not activate alpha.' }
