@@ -166,6 +166,8 @@ karibako shell fix-parser
 
 Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.
 
+Use `karibako recreate NEW_NAME INSTANCE_ID --offline` to import a retained sandbox's original Git commit into a fresh VM. Get the ID from `karibako inspect NAME`. Karibako uses the original checkout and current project settings, and checks that the recorded commit still exists locally before creating a disk.
+
 ### 2. Export and review before merging
 
 ```sh

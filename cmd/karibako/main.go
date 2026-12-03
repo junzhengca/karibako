@@ -38,6 +38,7 @@ const usage = `Karibako · local coding sandboxes
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree] [--offline] -- COMMAND [ARG...]
+  karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
@@ -533,6 +534,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New(strings.Join(d.Problems, "; "))
 		}
 		return nil
+	case "recreate":
+		return recreate(ctx, s, a, out, errout)
 	case "image":
 		if len(a) < 1 || a[0] != "pull" {
 			return errors.New("usage: image pull [--repo CHECKOUT] [--config FILE] [--offline]")
