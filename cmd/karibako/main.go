@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -55,6 +56,7 @@ const usage = `Karibako · local coding sandboxes
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
+  karibako ssh-config NAME
   karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
   karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
@@ -569,6 +571,31 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
+	}
+	if op == "_ssh-proxy" {
+		if len(a) != 3 {
+			return errors.New("missing editor proxy data home, sandbox or instance ID")
+		}
+		home, err := base64.RawURLEncoding.DecodeString(a[0])
+		if err != nil || !filepath.IsAbs(string(home)) {
+			return errors.New("invalid editor proxy data home")
+		}
+		return (vm.Store{Home: string(home)}).ProxyEditorSSH(ctx, a[1], a[2], in, out)
+	}
+	if op == "ssh-config" {
+		if len(a) != 1 {
+			return errors.New("usage: ssh-config NAME")
+		}
+		home, err := vm.StoreHome()
+		if err != nil {
+			return err
+		}
+		store := vm.Store{Home: home}
+		sp, err := store.Read(a[0])
+		if err != nil {
+			return err
+		}
+		return store.WriteSSHConfig(sp, out)
 	}
 	s, err := vm.Open()
 	if err != nil {

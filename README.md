@@ -182,6 +182,9 @@ Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 
 
 Use `karibako recreate NEW_NAME INSTANCE_ID --offline` to import a retained sandbox's original Git commit into a fresh VM. Get the ID from `karibako inspect NAME`. Karibako uses the original checkout and current project settings, and checks that the recorded commit still exists locally before creating a disk.
 
+
+For an editor that uses OpenSSH, save the output of `karibako ssh-config NAME` to an SSH config file and select its `Host` alias in your editor. Open `/workspace` for a Linux guest or `C:\workspace` for a Windows guest. The profile points to the existing sandbox-specific identity and pins the guest host key. Generate a fresh profile when you replace a sandbox, even if you reuse the name.
+
 ### 2. Export and review before merging
 
 ```sh
