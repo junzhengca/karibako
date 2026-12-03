@@ -155,19 +155,14 @@ func (s Store) PrepareSystemdBase(ctx context.Context, guest project.Guest) (str
 	if err := seed.CreateSystemdPreparation(filepath.Join(stage, "seed.iso")); err != nil {
 		return "", err
 	}
-	for _, args := range [][]string{
-		{"create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", helper, "alpine.qcow2", "1G"},
-		{"create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", source, "target.qcow2"},
-	} {
-		if err := prepareImageCommand(ctx, stage, img, args...); err != nil {
-			return "", err
-		}
-	}
-	if err := s.runSystemdPreparationHelper(ctx, qemu, stage); err != nil {
+	if err := prepareImageCommand(ctx, stage, img, "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", helper, "alpine.qcow2", "1G"); err != nil {
 		return "", err
 	}
 	path := filepath.Join(result, "image.qcow2")
-	if err := prepareImageCommand(ctx, stage, img, "convert", "-q", "-f", "qcow2", "-O", "qcow2", "target.qcow2", path); err != nil {
+	if err := copyFile(source, path, 0600); err != nil {
+		return "", err
+	}
+	if err := s.runSystemdPreparationHelper(ctx, qemu, stage); err != nil {
 		return "", err
 	}
 	if err := standaloneBase(img, path); err != nil {
@@ -202,7 +197,7 @@ func (s Store) runSystemdPreparationHelper(ctx context.Context, qemu, stage stri
 		"-cpu", "host", "-smp", "1", "-m", strconv.Itoa(imagePreparationMemory), "-display", "none", "-nic", "none", "-no-reboot",
 		"-boot", "strict=on", "-smbios", "type=1,serial=ds=nocloud", "-monitor", "none", "-serial", "file:console.log",
 		"-drive", "file=alpine.qcow2,format=qcow2,if=none,id=helper", "-device", "virtio-blk-pci,drive=helper,bootindex=1",
-		"-drive", "file=target.qcow2,format=qcow2,if=none,id=target", "-device", "virtio-blk-pci,drive=target,serial=karibako-prepare",
+		"-drive", "file=result/image.qcow2,format=qcow2,if=none,id=target", "-device", "virtio-blk-pci,drive=target,serial=karibako-prepare",
 		"-cdrom", "seed.iso",
 	)
 	cmd.Dir = stage
