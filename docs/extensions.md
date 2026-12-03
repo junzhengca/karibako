@@ -51,6 +51,9 @@ check = ["env", "GOTOOLCHAIN=local", "CGO_ENABLED=0", "/home/agent/go/bin/go", "
 
 Pack files are delivered outside the checkout under `/home/agent/.local/share/karibako/packs/<name>/<version>/`. Set `executable = true` for executable files. Up to 256 regular payload files totaling 128 MiB can be transferred per VM. An archive counts at its transfer size and consumes guest disk space when unpacked. Pack commands run in declaration order before the project's setup hooks. Use `karibako task NAME check` to run the task. Include application dependencies in the checkout or provide them through a separately granted service. New sandboxes pick up changes.
 
+Run `karibako pack list` to see the installed versions and recipe SHA-256 digests, plus the pins recorded for sandboxes. The JSON lists installed versions and instance references separately so a request remains visible if its pack is later removed. Sandboxes created before pack inventory have no recorded references.
+
+
 ## Connect a host Bazel cache
 
 Start your HTTP cache on the host. Put this request in the checkout's `karibako.toml`.
