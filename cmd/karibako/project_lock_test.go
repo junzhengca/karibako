@@ -37,6 +37,17 @@ func TestProjectLockChecksTaskDriftBeforeBoot(t *testing.T) {
 		}
 	}
 	lock := filepath.Join(root, "karibako.lock.json")
+	policy := filepath.Join(root, "policy.toml")
+	if err := os.WriteFile(policy, []byte("max_vcpus = 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := cli(context.Background(), []string{"plan", "--repo", repo, "--policy", policy, "--write-lock", lock}, nil, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "choose at most 1") {
+		t.Fatalf("expected policy rejection, got %v", err)
+	}
+	if _, err := os.Stat(lock); !os.IsNotExist(err) {
+		t.Fatalf("rejected plan wrote a project lock: %v", err)
+	}
 	var out bytes.Buffer
 	if err := cli(context.Background(), []string{"plan", "--repo", repo, "--write-lock", lock}, nil, &out, io.Discard); err != nil {
 		t.Fatal(err)
