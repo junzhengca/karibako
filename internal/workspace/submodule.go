@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
 func ValidateSubmodulePath(name string) error {
@@ -86,7 +88,7 @@ func gitlink(repo, commit, name string) (string, error) {
 	}
 	meta, path, ok := strings.Cut(list, "\t")
 	fields := strings.Fields(meta)
-	if !ok || path != name+"\x00" || len(fields) != 3 || fields[0] != "160000" || fields[1] != "commit" || !oid.MatchString(fields[2]) {
+	if !ok || path != name+"\x00" || len(fields) != 3 || fields[0] != "160000" || fields[1] != "commit" || gitformat.FromOID(fields[2]) != gitformat.FromOID(commit) {
 		return "", fmt.Errorf("%q is not a submodule gitlink in commit %s", name, commit)
 	}
 	return fields[2], nil
@@ -142,7 +144,7 @@ func (s bundledSubmodule) install(run Remote, workspace string) error {
 		return err
 	}
 	defer pack.Close()
-	if err := execute(run, []string{"git", "-C", workspace, "init", "-q", "--template=", "--", s.name}, nil, io.Discard); err != nil {
+	if err := execute(run, []string{"git", "-C", workspace, "init", "-q", "--template=", "--object-format=" + string(gitformat.FromOID(s.commit)), "--", s.name}, nil, io.Discard); err != nil {
 		return err
 	}
 	target := workspace + "/" + s.name

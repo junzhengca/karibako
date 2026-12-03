@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/junzhengca/karibako/internal/gitformat"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
@@ -26,8 +27,8 @@ func ReadRefManifest(repo, ref string) (string, []byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if !oid.MatchString(commit) {
-		return "", nil, errors.New("only SHA-1 Git repositories are supported")
+	if !gitformat.ValidOID(commit) {
+		return "", nil, errors.New("expected a full Git commit ID from the host")
 	}
 	const path = "karibako.toml"
 	entry, err := hostQuery(repo, "ls-tree", "--full-tree", "-z", commit, "--", path)
@@ -37,7 +38,7 @@ func ReadRefManifest(repo, ref string) (string, []byte, error) {
 	meta, name, _ := strings.Cut(entry, "\t")
 	fields := strings.Fields(meta)
 	if name != path+"\x00" || len(fields) != 3 || fields[1] != "blob" ||
-		(fields[0] != "100644" && fields[0] != "100755") || !oid.MatchString(fields[2]) {
+		(fields[0] != "100644" && fields[0] != "100755") || gitformat.FromOID(fields[2]) != gitformat.FromOID(commit) {
 		return commit, nil, fmt.Errorf("%s in the selected commit must be a regular file", path)
 	}
 	var data bytes.Buffer

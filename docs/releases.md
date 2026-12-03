@@ -2,6 +2,8 @@
 
 A release consists of a tagged source revision, matching Windows, Linux, and macOS bundles, and the install scripts that select those bundles. Normal users install and upgrade using the commands in the [README](../README.md#install-or-upgrade).
 
+SHA-256 Git workspaces use a separate `staging-sha256.git` repository and commit export receipts identify their object format. SHA-1 staging and legacy receipts retain their existing paths and format. The guest bridge still accepts the existing SHA-1 import command, and a newly created SHA-256 workspace uses the bridge bundled with its creating CLI.
+
 ## Prepare the candidate
 
 1. Choose the new version. Update the release version used by both top-level installers together. The stable README URLs serve installers from `main`. Each installer must select an explicit release tag so a GitHub prerelease can be installed and its downloads cannot move independently.
