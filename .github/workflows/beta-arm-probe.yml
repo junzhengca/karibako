@@ -77,9 +77,13 @@ jobs:
           "doctor exit=$LASTEXITCODE"
           $image = & $kb image pull
           if ($LASTEXITCODE -ne 0) { throw 'Could not stage Alpine.' }
+          $stopped = $false
           try {
             & .\scripts\test-sandbox.ps1 -Karibako $kb -BaseImage $image
-            'Two-VM lifecycle passed.'
           } catch {
+            if ($_.Exception.Message -notmatch '^karibako create one .* exited 125$') { throw }
             "Two-VM lifecycle stopped: $($_.Exception.Message)"
+            $stopped = $true
           }
+          if (!$stopped) { throw 'Expected the known Windows Arm WHPX blocker. Reevaluate platform support.' }
+          exit 0
