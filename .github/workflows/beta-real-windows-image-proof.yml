@@ -1,0 +1,32 @@
+name: Beta native Windows WHPX interrupt routing comparison
+on:
+  push:
+    branches: [codex/beta-270-windows-stack-proof]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - name: Build the baseline and experimental candidates
+        shell: powershell
+        run: |
+          $null = New-Item -ItemType Directory -Force .\build
+          python scripts/beta-windows-baseline.py
+          if ($LASTEXITCODE) { throw 'Could not remove only the WHPX CPU patch for the baseline.' }
+          go build -o .\build\karibako-baseline.exe ./cmd/karibako
+          if ($LASTEXITCODE) { throw 'Baseline Windows build failed.' }
+          git checkout HEAD -- internal/vm/supervisor.go
+          if ($LASTEXITCODE) { throw 'Could not restore the experimental supervisor.' }
+          .\scripts\build.ps1
+      - name: Prepare the Windows guest in Hyper-V and compare pinned WHPX runs
+        shell: powershell
+        run: .\scripts\beta-real-windows-image-proof.ps1
