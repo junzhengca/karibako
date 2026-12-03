@@ -20,6 +20,7 @@ import (
 	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
+	"github.com/junzhengca/karibako/internal/task"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -323,8 +324,14 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 	}
 }
 func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	argv, result, err := taskResultArgs(argv, stderr)
+	if err != nil {
+		return err
+	}
+	if result != nil {
+		stderr = result
+	}
 	var text string
-	var err error
 	if sp.IsWindowsGuest() {
 		text, err = windowsCommand(argv)
 	} else {
@@ -353,6 +360,15 @@ func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader,
 	go func() { done <- session.Wait() }()
 	select {
 	case err := <-done:
+		if result != nil {
+			if flushErr := result.flush(); flushErr != nil {
+				return errors.Join(err, flushErr)
+			}
+			var exitErr *ssh.ExitError
+			if result.expired && errors.As(err, &exitErr) && exitErr.ExitStatus() == task.TimeoutExitCode {
+				return &task.TimeoutError{After: result.after}
+			}
+		}
 		return err
 	case <-ctx.Done():
 		_ = session.Signal(ssh.SIGINT)

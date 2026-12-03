@@ -22,6 +22,7 @@ import (
 	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/ios"
 	"github.com/junzhengca/karibako/internal/project"
+	"github.com/junzhengca/karibako/internal/task"
 	"github.com/junzhengca/karibako/internal/vm"
 	"github.com/junzhengca/karibako/internal/workspace"
 	"golang.org/x/crypto/ssh"
@@ -69,6 +70,11 @@ func main() {
 	cancel()
 	if err == nil {
 		return
+	}
+	var taskTimeout *task.TimeoutError
+	if errors.As(err, &taskTimeout) {
+		fmt.Fprintln(os.Stderr, "karibako:", err)
+		os.Exit(task.TimeoutExitCode)
 	}
 	var guestExit *ssh.ExitError
 	if errors.As(err, &guestExit) {

@@ -23,7 +23,7 @@ func parseTasks(input map[string]any) (map[string][]string, map[string]TaskOptio
 		raw := input[name]
 		if table, ok := raw.(map[string]any); ok {
 			for key := range table {
-				if key != "argv" && key != "cwd" && key != "env" {
+				if key != "argv" && key != "cwd" && key != "env" && key != "timeout" {
 					return nil, nil, fmt.Errorf("unknown field %q in guest task %q", key, name)
 				}
 			}
@@ -53,7 +53,17 @@ func parseTasks(input map[string]any) (map[string][]string, map[string]TaskOptio
 					return nil, nil, fmt.Errorf("guest task %q: %w", name, err)
 				}
 			}
-			if settings.CWD != "" || len(settings.Env) != 0 {
+			if value, exists := table["timeout"]; exists {
+				timeout, ok := value.(string)
+				if !ok || timeout == "" {
+					return nil, nil, fmt.Errorf("guest task %q timeout must be a positive duration string", name)
+				}
+				settings.Timeout = timeout
+				if _, err := settings.Duration(); err != nil {
+					return nil, nil, fmt.Errorf("guest task %q: %w", name, err)
+				}
+			}
+			if settings.CWD != "" || len(settings.Env) != 0 || settings.Timeout != "" {
 				options[name] = settings
 			}
 		}

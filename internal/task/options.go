@@ -9,8 +9,10 @@ import (
 )
 
 type Options struct {
-	CWD string            `json:"cwd,omitempty"`
-	Env map[string]string `json:"env,omitempty"`
+	CWD         string            `json:"cwd,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	Timeout     string            `json:"timeout,omitempty"`
+	ResultToken string            `json:"result_token,omitempty"`
 }
 
 var environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
