@@ -50,7 +50,9 @@ func (g Grant) Validate() error {
 	if !serviceID.MatchString(g.Name) {
 		return errors.New("invalid service name")
 	}
-	if g.Kind != "bazel-http" && g.Kind != "http" {
+	switch g.Kind {
+	case "bazel-http", "http", "go-proxy", "pypi-cache":
+	default:
 		return errors.New("unknown service kind")
 	}
 	if len(g.Endpoint) > 4096 {
@@ -83,10 +85,17 @@ func (g Grant) target(req *http.Request) (string, bool) {
 	if g.Kind == "http" {
 		return g.Endpoint, req.RequestURI == "/"
 	}
-	if !cachePath.MatchString(req.RequestURI) {
+	if g.Kind == "bazel-http" {
+		if !cachePath.MatchString(req.RequestURI) {
+			return "", false
+		}
+		return strings.TrimRight(g.Endpoint, "/") + req.RequestURI, true
+	}
+	resource, ok := registryPath(g.Kind, req)
+	if !ok {
 		return "", false
 	}
-	return strings.TrimRight(g.Endpoint, "/") + req.RequestURI, true
+	return strings.TrimRight(g.Endpoint, "/") + resource, true
 }
 
 func streamDevice(stream io.ReadWriteCloser, input io.Reader, open func() (net.Conn, error)) error {

@@ -60,6 +60,38 @@ endpoint = "http://127.0.0.1:8080"
 
 Run `karibako plan --repo .` to check the match, then create the VM. Inside it, point Bazel at `http://127.0.0.1:9092` with `--remote_cache=http://127.0.0.1:9092 --remote_upload_local_results=false`. Supply a guest-compatible Bazel binary and cached dependencies. The broker accepts GET/HEAD on `/ac/<64 lowercase hex>` and `/cas/<64 lowercase hex>`. Each response is limited to 16 MiB. Larger objects require another build strategy. The integration test uses a real VM and an HTTP protocol fixture. [Bazel remote cache protocol](https://bazel.build/remote/caching)
 
+## Install pinned dependencies from a host registry cache
+
+Warm a dedicated cache outside the VM and serve it from a fixed host endpoint. The broker accepts only GET and HEAD for registry resources, strips guest headers, refuses redirects, and limits each response to 16 MiB. Use a cache that serves payloads directly and contains only data you intend to expose to the granted checkout.
+
+For a Go module proxy, point the host grant at a static Go module download cache such as the `cache/download` directory of a dedicated `GOMODCACHE`. Populate it on the host with `go mod download` against the project's pinned versions. This grant uses the same two-file configuration as the Bazel example.
+
+```toml
+# karibako.toml
+[[services]]
+name = "go-cache"
+kind = "go-proxy"
+port = 9081
+methods = ["GET", "HEAD"]
+```
+
+```toml
+# KARIBAKO_HOME/config.toml
+[[grants]]
+repo = "/absolute/path/to/checkout"
+name = "go-cache"
+kind = "go-proxy"
+port = 9081
+methods = ["GET", "HEAD"]
+endpoint = "http://127.0.0.1:8080"
+```
+
+Run `karibako plan --repo .` to confirm the resolved grant. In the offline VM, run `GOPROXY=http://127.0.0.1:9081 GOSUMDB=off GOTOOLCHAIN=local go mod download` using the pinned `go.mod` and checked-in `go.sum`. The preset accepts Go module version lists, latest metadata, and versioned `.mod`, `.info`, and `.zip` files.
+
+For Python, use `kind = "pypi-cache"` in both files, a distinct service name such as `py-cache`, and an unused guest port such as `9082`. Serve a local simple index from `/simple/<normalized-project>/` with relative or loopback links to cached wheels and source archives under `/packages/`. With pip installed in the guest, run `python -m pip install --index-url http://127.0.0.1:9082/simple/ --require-hashes -r requirements.txt`. Include the hashes and all resolved dependencies in the requirements file.
+
+To provide test fixtures, list each mock config or data file in a checksum-pinned pack and copy it into the workspace with a setup hook. For example, `setup = [["cp", "/home/agent/.local/share/karibako/packs/test-fixtures/1/test.env", "/workspace/.env"]]` copies a test-only dotenv file with values such as `MODE=test`. Keep host credentials outside the fixture pack and workspace.
+
 ## Connect another tool
 
 For a sidecar written in Python, JavaScript, Go or another language, implement a fixed HTTP operation in that process. Use the same request and grant tables with `kind = "http"`. Set `endpoint` to the exact upstream URL and path, choose a guest loopback port, and list the allowed methods. A guest request to `/` calls that one operation. POST carries at most 1 MiB as `application/octet-stream`. A sidecar that needs several operations can expose several named grants. The host administers sidecar credentials.

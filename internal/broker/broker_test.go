@@ -218,3 +218,49 @@ func TestYamuxIncompleteRequestExpires(t *testing.T) {
 		t.Fatal("stalled guest kept the stream alive after grant expiry")
 	}
 }
+
+func TestRegistryGrantsAllowOnlyReadOnlyCacheResources(t *testing.T) {
+	for _, tc := range []struct {
+		kind            string
+		allowed, denied []string
+	}{
+		{"go-proxy", []string{"/example.org/pkg/@v/v1.2.3.mod", "/example.org/pkg/@v/list", "/github.com/%21azure/pkg/v2/@v/v2.1.0.zip"}, []string{"/admin", "/example.org/pkg/@v/../admin", "/example.org/pkg/@v/v1.2.3.mod?token=x", "/example.org/pkg/@v/%252e%252e.zip"}},
+		{"pypi-cache", []string{"/simple/demo-pkg/", "/packages/a1/b2/demo_pkg-1.0-py3-none-any.whl", "/packages/demo-1.0.tar.gz"}, []string{"/simple/", "/simple/Demo/", "/packages/%2e%2e/admin.zip", "/packages/demo/setup.py"}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			var hits atomic.Int32
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				if !strings.HasPrefix(r.URL.Path, "/cache/") || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+					t.Errorf("guest authority or credentials reached upstream: %s %v", r.URL, r.Header)
+				}
+				if r.Method != "GET" && r.Method != "HEAD" {
+					t.Errorf("upstream write: %s", r.Method)
+				}
+				fmt.Fprint(w, "cached")
+			}))
+			defer up.Close()
+			g := Grant{Name: "registry", Kind: tc.kind, Endpoint: up.URL + "/cache/"}
+			for _, p := range tc.allowed {
+				r, body := exchange(t, g, g.Name, "GET", p, "Authorization: Bearer guest\r\nCookie: secret=x\r\n", "")
+				if r.StatusCode != 200 || body != "cached" {
+					t.Fatalf("GET %s: %s %q", p, r.Status, body)
+				}
+			}
+			for _, p := range append(tc.denied, "http://elsewhere.invalid"+tc.allowed[0]) {
+				r, _ := exchange(t, g, g.Name, "GET", p, "", "")
+				if r.StatusCode != 403 {
+					t.Fatalf("GET %s: %s", p, r.Status)
+				}
+			}
+			r, _ := exchange(t, g, g.Name, "POST", tc.allowed[0], "Content-Length: 0\r\n", "")
+			if r.StatusCode != 403 || int(hits.Load()) != len(tc.allowed) {
+				t.Fatalf("writes and denied paths must stay in the sandbox, %s/%d hits", r.Status, hits.Load())
+			}
+			g.Methods = []string{"POST"}
+			if g.Validate() == nil {
+				t.Fatal("registry allowed an explicit write grant")
+			}
+		})
+	}
+}
