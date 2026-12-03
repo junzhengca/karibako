@@ -364,7 +364,7 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 	}
 }
 func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	return s.runSession(sp, argv, stdin, stdout, stderr, func(session *ssh.Session) error {
+	return s.runSession(sp, argv, stdin, stdout, stderr, func(session *ssh.Session, _ bool) error {
 		done := make(chan error, 1)
 		go func() { done <- session.Wait() }()
 		select {
@@ -377,9 +377,15 @@ func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader,
 	})
 }
 
-func (s Store) runSession(sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer, wait func(*ssh.Session) error) error {
+func (s Store) runSession(sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer, wait func(*ssh.Session, bool) error) error {
+	argv, result, err := taskResultArgs(argv, stderr)
+	if err != nil {
+		return err
+	}
+	if result != nil {
+		stderr = result
+	}
 	var text string
-	var err error
 	if sp.IsWindowsGuest() {
 		text, err = windowsCommand(argv)
 	} else {
@@ -404,7 +410,11 @@ func (s Store) runSession(sp Spec, argv []string, stdin io.Reader, stdout, stder
 	if err = session.Start(text); err != nil {
 		return err
 	}
-	return wait(session)
+	err = wait(session, result != nil)
+	if result == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return result.finish(err)
 }
 func (s Store) Shell(sp Spec) error {
 	info, err := s.runtime(sp)

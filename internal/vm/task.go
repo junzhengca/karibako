@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/junzhengca/karibako/internal/task"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -287,24 +288,28 @@ func (s Store) RunBackgroundTask(name, id string) error {
 	}
 	out := &cappedTaskOutput{file: stdout, remaining: taskOutputLimit}
 	errOut := &cappedTaskOutput{file: stderr, remaining: taskOutputLimit}
-	var cancelled bool
+	var stopSignal ssh.Signal
 	var runErr error
 	if record.Version == firstTaskFormatVersion {
 		runErr = s.Run(context.Background(), sp, argv, nil, out, errOut)
 	} else {
-		runErr = s.runSession(sp, argv, nil, out, errOut, func(session *ssh.Session) error {
+		runErr = s.runSession(sp, argv, nil, out, errOut, func(session *ssh.Session, bounded bool) error {
 			var err error
-			cancelled, err = waitForBackgroundTask(dir, &record, session, sp.IsWindowsGuest())
+			stopSignal, err = waitForBackgroundTask(dir, &record, session, sp.IsWindowsGuest() || bounded)
 			return err
 		})
 	}
 	record.StdoutTruncated, record.StderrTruncated = out.truncated, errOut.truncated
 	var exit *ssh.ExitError
-	if cancelled {
+	var expired *task.TimeoutError
+	if stopSignal != "" && taskStoppedByCancellation(runErr, stopSignal, sp.IsWindowsGuest()) {
 		record.State = "cancelled"
 	} else if runErr == nil {
 		code := 0
 		record.State, record.ExitCode = "completed", &code
+	} else if errors.As(runErr, &expired) {
+		code := task.TimeoutExitCode
+		record.State, record.Error, record.ExitCode = "failed", runErr.Error(), &code
 	} else if errors.As(runErr, &exit) {
 		code := exit.ExitStatus()
 		record.State, record.ExitCode = "completed", &code

@@ -22,7 +22,7 @@ func savedTaskCommands(config project.Config) (map[string][]string, error) {
 		bridge = WindowsGuestBridgePath
 	}
 	for name, options := range config.TaskOptions {
-		if len(options.Env) != 0 {
+		if len(options.Env) != 0 || options.Timeout != "" {
 			data, err := json.Marshal(options)
 			if err != nil {
 				return nil, err
