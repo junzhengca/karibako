@@ -112,6 +112,22 @@ min_free_bytes = 536870912
 
 Before the first setup command for the pack, Karibako checks usable free space on the guest filesystem containing the agent's home. It requires at least the larger of the unpacked estimate and the minimum free byte count. A refusal reports the total required, available, and shortfall in bytes and leaves the sandbox running. Free space in the guest, then run `karibako resume-setup NAME` to check again and continue.
 
+## Transfer offline project inputs as a kit
+
+On a prepared host, run `karibako kit create project.zip --repo CHECKOUT`. The kit contains the selected stock Alpine, Ubuntu, or Debian base, its required offline packages, and the full verified payloads of the project's pinned recipes. The command prints the archive SHA-256. Keep that digest with the kit and retain the project checkout separately.
+
+On the disconnected workstation, install Karibako and its host dependencies for the same guest architecture. Import the archive and check the checkout.
+
+```sh
+karibako kit import --sha256 ARCHIVE_SHA256 project.zip
+karibako check offline --repo CHECKOUT
+karibako create sandbox --offline --repo CHECKOUT
+```
+
+Import verifies every input before publishing them in the local cache. Repeating an import reuses matching verified inputs. The archive holds no checkout, guest overlays, SSH keys, or host service grants. Configure any explicitly needed grants on the receiving host.
+
+Kits use exact upstream stock image bytes. Prepared derivatives, custom images, and Windows bases are ineligible. Share only assets you have permission to redistribute and follow their applicable terms. [Alpine cloud images](https://alpinelinux.org/cloud/), [Canonical redistribution policy](https://canonical.com/legal/intellectual-property-policy), [Debian redistribution guidance](https://www.debian.org/doc/manuals/debian-faq/redistributing.en.html)
+
 ## Connect a host Bazel cache
 
 Start your HTTP cache on the host. Put this request in the checkout's `karibako.toml`.
