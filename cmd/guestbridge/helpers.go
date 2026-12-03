@@ -26,10 +26,12 @@ var helperOID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 func isHelperCommand(name string) bool {
 	switch name {
-	case "exec", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs", "install-lfs", "lfs-clean", "lfs-smudge", "checkout-sparse", "check-sparse-paths":
+	case "exec", "init-empty", "import-git", "untar-workspace", "tar-artifacts", "install-packs", "install-lfs", "lfs-clean", "lfs-smudge":
 		return true
 	default:
 		return false
+	case "checkout-sparse", "check-sparse-paths":
+		return true
 	}
 }
 

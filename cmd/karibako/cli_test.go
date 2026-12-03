@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -231,5 +232,22 @@ func TestOfflineReadinessReportsAllMissingAndDamagedInputs(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(filepath.Join(home, "images")); err != nil || len(entries) != 1 {
 		t.Fatalf("offline check modified the image store: %v, %v", entries, err)
+	}
+}
+
+func TestRunReceiptRefusesExistingFile(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("KARIBAKO_HOME", filepath.Join(root, "state"))
+	path := filepath.Join(root, "receipt.json")
+	if err := os.WriteFile(path, []byte("previous"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := cli(context.Background(), []string{"run", "--receipt", path, "--", "true"}, nil, io.Discard, io.Discard)
+	if !errors.Is(err, os.ErrExist) {
+		t.Fatalf("receipt target error: %v", err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "previous" {
+		t.Fatalf("previous receipt = %q, %v", b, err)
 	}
 }

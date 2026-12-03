@@ -3,6 +3,8 @@
 package vm
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +41,7 @@ func TestMemoryAdmissionSerializesStartsAndReleasesOnStop(t *testing.T) {
 	for _, sp := range []Spec{a, b} {
 		go func() {
 			<-started
-			lock, err := s.admit(sp)
+			lock, err := s.admit(sp, "")
 			results <- result{sp, lock, err}
 		}()
 	}
@@ -62,9 +64,77 @@ func TestMemoryAdmissionSerializesStartsAndReleasesOnStop(t *testing.T) {
 	if err := first.lock.Close(); err != nil {
 		t.Fatal(err)
 	}
-	lock, err := s.admit(second.sp)
+	lock, err := s.admit(second.sp, "")
 	if err != nil {
 		t.Fatalf("stopping the first sandbox did not release capacity: %v", err)
 	}
 	lock.Close()
+}
+
+func TestMemoryQueueSkipsOversizedAndAbandonedWaiters(t *testing.T) {
+	t.Setenv("KARIBAKO_HOME", filepath.Join(t.TempDir(), "state"))
+	s, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.Home, "limits.toml"), []byte("memory_budget_mib = 1024\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	running := Spec{Name: "running", ID: newID(), MemoryMiB: 512}
+	large := Spec{Name: "large", ID: newID(), MemoryMiB: 768}
+	abandoned := Spec{Name: "abandoned", ID: newID(), MemoryMiB: 512}
+	first := Spec{Name: "first", ID: newID(), MemoryMiB: 512}
+	later := Spec{Name: "later", ID: newID(), MemoryMiB: 256}
+	for _, sp := range []Spec{running, large, abandoned, first, later} {
+		dir, _ := s.Dir(sp.Name)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeJSON(filepath.Join(dir, "instance.json"), sp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	active, err := s.admit(running, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer active.Close()
+
+	ctx := context.Background()
+	queue := func(sp Spec) *os.File {
+		t.Helper()
+		ticket, err := s.enqueueMemory(ctx, sp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ticket.Close() })
+		return ticket
+	}
+	largeTicket, abandonedTicket, firstTicket := queue(large), queue(abandoned), queue(first)
+	if err := abandonedTicket.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := s.admit(later, ""); err == nil {
+		lock.Close()
+		t.Fatal("a non-waiting start bypassed the first eligible waiter")
+	}
+	firstLock, err := s.admit(first, filepath.Base(firstTicket.Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer firstLock.Close()
+	if _, err := os.Stat(abandonedTicket.Name()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("abandoned ticket was not removed: %v", err)
+	}
+	if err := active.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := firstLock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	largeLock, err := s.admit(large, filepath.Base(largeTicket.Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	largeLock.Close()
 }

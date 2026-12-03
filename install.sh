@@ -9,7 +9,7 @@ cli=/usr/local/bin/karibako
 boot=/usr/local/sbin/karibako-kvm
 
 die() { echo "karibako setup: $*" >&2; exit 1; }
-usage() { echo "Usage: sh install.sh [--user REGULAR_ACCOUNT] [--asset-directory DIR]"; }
+usage() { echo "Usage: sh install.sh [--check] [--user REGULAR_ACCOUNT] [--asset-directory DIR]"; }
 shquote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 download() {
     if command -v curl >/dev/null 2>&1; then
@@ -19,6 +19,86 @@ download() {
     else
         die "neither curl nor wget is available"
     fi
+}
+
+read_active_release() {
+    active=
+    if [ -e "$cli" ] || [ -L "$cli" ]; then
+        target=$(readlink "$cli") || die "$cli already exists and is not managed by this installer"
+        active=$(dirname "$target")
+        [ "$target" = "$active/karibako" ] && [ "$(dirname "$active")" = "$lib" ] &&
+            [ -f "$active/.karibako-release" ] || die "preserving existing symlink $cli -> $target"
+    fi
+}
+
+fetch_release_archive() {
+    for file in "$archive" "$archive.sha256"; do
+        if [ -n "$assets" ]; then cp "$assets/$file" "$file"; else
+            download "https://github.com/junzhengca/karibako/releases/download/$release/$file" "$file"
+        fi
+    done
+    # Check exactly the expected file, even if the sidecar is local.
+    awk -v name="$archive" 'NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ || $2 != name {exit 1}
+        END {if (NR != 1) exit 1}' "$archive.sha256" || die "invalid release checksum"
+    case "$(uname -s)" in
+        Darwin) shasum -a 256 -c "$archive.sha256" ;;
+        Linux) sha256sum -c "$archive.sha256" ;;
+    esac || die "release checksum failed"
+    digest=$(awk '{print tolower($1)}' "$archive.sha256")
+    if [ -n "$active" ] && [ "$(head -n 1 "$active/.karibako-release")" = "$release" ] &&
+        [ "$(sed -n '2p' "$active/.karibako-release")" != "$digest" ]; then
+        die "a different archive is already installed for $release"
+    fi
+}
+
+compatibility_check() {
+    # An immutable preview bundle shipped before upgrade-check existed.
+    legacy=false
+    if [ "$archive/$digest" = "karibako-linux-amd64.tar.gz/821a0edea78508e3e1c6f5b085b6609c5e6a4705a5a01a49493f356f6f59c559" ]; then
+        legacy=true
+    fi
+    check_script=$(cat <<'CHECK_EOF'
+set -eu
+candidate=$1
+active=$2
+selected=$3
+candidate_release=$4
+legacy=$5
+check_only=$6
+if [ -n "$selected" ]; then export KARIBAKO_HOME="$selected"; fi
+version=$("$candidate" version)
+[ "$version" = "$candidate_release" ] || { echo "Expected Karibako $candidate_release, got $version" >&2; exit 1; }
+active_version=
+if [ -n "$active" ]; then active_version=$("$active" version) || active_version=unknown; fi
+if [ "$legacy" = false ]; then
+    "$candidate" upgrade-check --active-version "$active_version"
+elif [ "$check_only" = true ] || { [ -n "$active_version" ] && [ "$active_version" != "$version" ]; }; then
+    echo "Active version: ${active_version:-none}"
+    echo "Candidate version: $version"
+    echo "Data home: ${KARIBAKO_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/Karibako}"
+    echo 'This published preview predates upgrade compatibility inspection.' >&2
+    exit 1
+fi
+CHECK_EOF
+)
+    if [ "$(id -u)" = 0 ]; then
+        check_args="$(shquote "$1") $(shquote "${active:+$active/karibako}") $(shquote "$state") $(shquote "$release") $legacy $check_only"
+        su -s /bin/sh - "$user" -c "sh -c $(shquote "$check_script") karibako-check $check_args" 9<&- </dev/null
+    else
+        sh -c "$check_script" karibako-check "$1" "${active:+$active/karibako}" "$state" "$release" "$legacy" "$check_only" 9<&- </dev/null
+    fi
+}
+
+check_only_installation() {
+    read_active_release
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 1' HUP INT TERM
+    cd "$work"
+    fetch_release_archive
+    tar -xzOf "$archive" karibako > karibako
+    chmod 0755 "$work" karibako
+    compatibility_check "$work/karibako"
 }
 
 install_macos() {
@@ -60,6 +140,10 @@ install_macos() {
 
     state=${KARIBAKO_HOME:-}
     case "$state" in ''|/*) ;; *) state=$PWD/$state ;; esac
+    if [ "$check_only" = true ]; then
+        check_only_installation
+        return
+    fi
 
     umask 022
     [ ! -L "$lib" ] || die "preserving existing symlink $lib"
@@ -81,13 +165,7 @@ install_macos() {
     trap cleanup_macos EXIT
     trap 'exit 1' HUP INT TERM
 
-    active=
-    if [ -e "$cli" ] || [ -L "$cli" ]; then
-        target=$(readlink "$cli") || die "$cli already exists and is not managed by this installer"
-        active=$(dirname "$target")
-        [ "$target" = "$active/karibako" ] && [ "$(dirname "$active")" = "$lib" ] &&
-            [ -f "$active/.karibako-release" ] || die "preserving existing symlink $cli -> $target"
-    fi
+    read_active_release
 
     have_qemu=false
     if [ -n "${KARIBAKO_QEMU_DIR:-}" ] && [ -x "$KARIBAKO_QEMU_DIR/$qemu_bin" ] && [ -x "$KARIBAKO_QEMU_DIR/qemu-img" ]; then
@@ -107,21 +185,7 @@ install_macos() {
 
     work=$(mktemp -d)
     cd "$work"
-    for file in "$archive" "$archive.sha256"; do
-        if [ -n "$assets" ]; then cp "$assets/$file" "$file"; else
-            download "https://github.com/junzhengca/karibako/releases/download/$release/$file" "$file"
-        fi
-    done
-    # Check exactly the expected file, even when the sidecar comes from a local directory.
-    awk -v name="$archive" 'NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ || $2 != name {exit 1}
-        END {if (NR != 1) exit 1}' "$archive.sha256" || die "invalid release checksum"
-    shasum -a 256 -c "$archive.sha256" || die "release checksum failed"
-    digest=$(awk '{print tolower($1)}' "$archive.sha256")
-    if [ -n "$active" ] && [ "$(head -n 1 "$active/.karibako-release")" = "$release" ] &&
-        [ "$(sed -n '2p' "$active/.karibako-release")" != "$digest" ]; then
-        die "a different archive is already installed for $release"
-    fi
-
+    fetch_release_archive
     candidate=$(mktemp -d "$lib/$release.XXXXXX")
     for file in karibako guestbridge apks.sha256 THIRD-PARTY.txt; do
         # Reading named members to stdout ignores archive paths, links, owners and permissions.
@@ -158,8 +222,7 @@ install_macos() {
     if [ -n "$state" ]; then
         export KARIBAKO_HOME="$state"
     fi
-    version=$("$checked/karibako" version)
-    [ "$version" = "$release" ] || die "expected Karibako $release, got $version"
+    compatibility_check "$checked/karibako"
     "$checked/karibako" image pull
     "$checked/karibako" doctor --json --boot-test
 
@@ -180,8 +243,10 @@ install_macos() {
 
 assets=
 user=
+check_only=false
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --check) check_only=true; shift ;;
         --user) user=${2:?--user needs a Linux account}; shift 2 ;;
         --asset-directory) assets=$(cd "${2:?--asset-directory needs a directory}" && pwd -P); shift 2 ;;
         -h|--help) usage; exit 0 ;;
@@ -222,6 +287,17 @@ fi
 
 state=${KARIBAKO_HOME:-${XDG_CACHE_HOME:+$XDG_CACHE_HOME/Karibako}}
 case "$state" in ''|/*) ;; *) state=$PWD/$state ;; esac
+if [ "$check_only" = true ]; then
+    if [ "$(id -u)" = 0 ]; then
+        user=${user:-${SUDO_USER:-${DOAS_USER:-}}}
+        case "$user" in ''|-*) die "supply --user YOUR_REGULAR_LINUX_ACCOUNT" ;; esac
+        uid=$(id -u "$user") && [ "$uid" != 0 ] || die "supply an existing non-root account with --user"
+    elif [ -n "$user" ] && [ "$user" != "$(id -un)" ]; then
+        die "run --check as the selected account"
+    fi
+    check_only_installation
+    exit 0
+fi
 if [ "$(id -u)" != 0 ]; then
     user=${user:-$(id -un)}
     set -- sh "$0" --user "$user"
@@ -244,13 +320,7 @@ umask 022
 mkdir -p "$lib" /usr/local/bin /usr/local/sbin
 exec 9<"$lib"
 flock 9
-active=
-if [ -e "$cli" ] || [ -L "$cli" ]; then
-    target=$(readlink "$cli") || die "$cli already exists and is not managed by this installer"
-    active=$(dirname "$target")
-    [ "$target" = "$active/karibako" ] && [ "$(dirname "$active")" = "$lib" ] &&
-        [ -f "$active/.karibako-release" ] || die "preserving existing symlink $cli -> $target"
-fi
+read_active_release
 
 case "$distro" in
     alpine)
@@ -304,20 +374,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 cd "$work"
-for file in "$archive" "$archive.sha256"; do
-    if [ -n "$assets" ]; then cp "$assets/$file" "$file"; else
-        download "https://github.com/junzhengca/karibako/releases/download/$release/$file" "$file"
-    fi
-done
-# Check exactly the expected file, even when the sidecar comes from a local directory.
-awk -v name="$archive" 'NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ || $2 != name {exit 1}
-    END {if (NR != 1) exit 1}' "$archive.sha256" || die "invalid release checksum"
-sha256sum -c "$archive.sha256" || die "release checksum failed"
-digest=$(awk '{print tolower($1)}' "$archive.sha256")
-if [ -n "$active" ] && [ "$(head -n 1 "$active/.karibako-release")" = "$release" ] &&
-    [ "$(sed -n '2p' "$active/.karibako-release")" != "$digest" ]; then
-    die "a different archive is already installed for $release"
-fi
+fetch_release_archive
 candidate=$(mktemp -d "$lib/$release.XXXXXX")
 for file in karibako guestbridge apks.sha256 THIRD-PARTY.txt; do
     # Reading named members to stdout ignores archive paths, links, owners and permissions.
@@ -343,6 +400,8 @@ while read -r hash name; do
 done < "$candidate/apks.sha256"
 (cd "$candidate/apks" && sha256sum -c ../apks.sha256) || die "guest APK checksums failed"
 chmod 0644 "$candidate"/apks/*.apk
+chmod 0755 "$candidate"
+compatibility_check "$candidate/karibako"
 
 if ! getent group kvm >/dev/null 2>&1 && ! grep -q '^kvm:' /etc/group; then
     if command -v groupadd >/dev/null 2>&1; then
@@ -429,7 +488,6 @@ else
     chmod 0660 /dev/kvm
 fi
 
-chmod 0755 "$candidate"
 checked=$candidate
 if [ -n "$active" ] && [ -x "$active/karibako" ] && [ -x "$active/guestbridge" ] &&
     diff -qr --no-dereference "$candidate" "$active" >/dev/null; then
@@ -438,8 +496,7 @@ fi
 # A fresh login picks up the kvm group immediately and owns the image cache and test VM.
 q_bin=$(shquote "$checked/karibako")
 q_state=$(shquote "$state")
-q_rel=$(shquote "$release")
-verify_cmd="set -eu; if [ -n $q_state ]; then export KARIBAKO_HOME=$q_state; fi; version=\$($q_bin version); [ \"\$version\" = $q_rel ] || { echo \"Expected Karibako $release, got \$version\" >&2; exit 1; }; $q_bin image pull; $q_bin doctor --json --boot-test"
+verify_cmd="set -eu; if [ -n $q_state ]; then export KARIBAKO_HOME=$q_state; fi; $q_bin image pull; $q_bin doctor --json --boot-test"
 su -s /bin/sh - "$user" -c "$verify_cmd" 9<&- </dev/null
 if [ "$checked" = "$candidate" ]; then
     link_dir=$(mktemp -d /usr/local/bin/.karibako.XXXXXX)

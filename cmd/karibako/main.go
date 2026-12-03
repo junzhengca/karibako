@@ -33,25 +33,35 @@ const usage = `Karibako · local coding sandboxes
 
   karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
   karibako check offline [--repo CHECKOUT] [--config FILE]
+  karibako upgrade-check [--active-version VERSION]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
+  karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
+  karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
-  karibako task NAME TASK [ARG...]
+  karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
+  karibako task NAME --cancel RUN_ID
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
-  karibako export NAME [--commits] [--artifacts]
+  karibako export NAME [--commits] [--artifacts] [--json]
   karibako verify-export NAME GENERATION
+  karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
   karibako export NAME --patch
+  karibako export-files NAME GENERATION
+  karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
   karibako review NAME
+  karibako exports NAME
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
+  karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
+  karibako idle NAME [DURATION|off]
   karibako list | inspect NAME | logs NAME
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
 
@@ -63,7 +73,8 @@ Repeat --include PATH with --tracked-worktree to approve particular untracked fi
 Repeat --path PATH with a committed --repo import for a sparse workspace.
 Use --lfs with a committed --repo import to materialize verified local LFS objects.
 Export copies both commits and artifacts by default. Each flag selects its own output.
-Run retains the VM for export and recovery. Use destroy to remove it.
+Run retains the VM for export and recovery. Use destroy to remove it. Use --receipt FILE to save a JSON receipt.
+Review a saved commit with karibako review-worktree NAME GENERATION DEST. Remove it with karibako review-worktree remove DEST.
 `
 
 func main() {
@@ -99,12 +110,15 @@ func boot(ctx context.Context, s vm.Store, sp vm.Spec) error {
 	return bootWithProgress(ctx, s, sp, nil)
 }
 
-func bootWithProgress(ctx context.Context, s vm.Store, sp vm.Spec, report func(string)) error {
-	timeout := 150 * time.Second
+func bootTimeout(sp vm.Spec) time.Duration {
 	if sp.IsWindowsGuest() || sp.GuestInit != "" {
-		timeout = 300 * time.Second
+		return 300 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	return 150 * time.Second
+}
+
+func bootWithProgress(ctx context.Context, s vm.Store, sp vm.Spec, report func(string)) error {
+	ctx, cancel := context.WithTimeout(ctx, bootTimeout(sp))
 	defer cancel()
 	return s.StartWithProgress(ctx, sp, report)
 }
@@ -156,10 +170,14 @@ type options struct {
 }
 
 func parseOptions(args []string, home string) (options, error) {
-	return parseOptionsWithPackReport(args, home, nil)
+	return parseSandboxOptions(args, home, nil, nil)
 }
 
 func parseOptionsWithPackReport(args []string, home string, report func(error)) (options, error) {
+	return parseSandboxOptions(args, home, report, nil)
+}
+
+func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -207,6 +225,15 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 	image := fs.String("image", "", "base qcow2 filename in KARIBAKO_HOME/images")
 	imageSHA256 := fs.String("image-sha256", "", "SHA-256 digest of --image")
 	firmware := fs.String("firmware", "", "guest firmware (bios or uefi)")
+	if receiptPath != nil {
+		fs.Func("receipt", "write a JSON run receipt to a new file", func(path string) error {
+			if path == "" {
+				return errors.New("receipt file path is empty")
+			}
+			*receiptPath = path
+			return nil
+		})
+	}
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
@@ -497,6 +524,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		_, err = out.Write(recipe)
 		return err
 	}
+	if op == "upgrade-check" {
+		return upgradeCheck(a, out, errout)
+	}
 	s, err := vm.Open()
 	if err != nil {
 		return err
@@ -507,6 +537,18 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New("missing background task sandbox or run ID")
 		}
 		return s.RunBackgroundTask(a[0], a[1])
+	case "review-worktree":
+		if len(a) == 2 && a[0] == "remove" && a[1] != "" {
+			return workspace.RemoveReviewWorktree(s.Home, a[1])
+		}
+		if len(a) != 3 || a[2] == "" {
+			return errors.New("usage: review-worktree NAME GENERATION DEST | review-worktree remove DEST")
+		}
+		if err := workspace.CreateReviewWorktree(s.Home, a[0], a[1], a[2]); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, a[2])
+		return nil
 	case "verify-export":
 		if len(a) != 2 {
 			return errors.New("usage: verify-export NAME GENERATION")
@@ -538,6 +580,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintf(out, "%s %s %s\n", *state, a[0], *id)
 		return nil
+	case "compare-artifacts":
+		if len(a) != 4 {
+			return errors.New("usage: compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION")
+		}
+		changes, err := workspace.CompareExportArtifacts(s.Home, a[0], a[1], a[2], a[3])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, changes)
 	case "review":
 		if len(a) != 1 {
 			return errors.New("usage: review NAME")
@@ -545,11 +596,43 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		// Older exports have no saved baseline. Use the original instance if present.
 		sp, _ := s.Read(a[0])
 		return workspace.ReviewExport(s.Home, a[0], sp.InitialHEAD, out)
-	case "_supervise":
-		if len(a) != 1 {
-			return errors.New("missing sandbox name")
+	case "export-files":
+		if len(a) != 2 {
+			return errors.New("usage: export-files NAME GENERATION")
 		}
-		return s.Supervise(a[0])
+		files, err := workspace.ExportArtifacts(s.Home, a[0], a[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, files)
+	case "fetch-artifact":
+		overwrite := len(a) == 5 && a[4] == "--overwrite"
+		if len(a) != 4 && !overwrite {
+			return errors.New("usage: fetch-artifact NAME GENERATION PATH DEST [--overwrite]")
+		}
+		if err := workspace.FetchArtifact(s.Home, a[0], a[1], a[2], a[3], overwrite); err != nil {
+			return fmt.Errorf("fetch artifact %q: %w", a[2], err)
+		}
+		fmt.Fprintln(out, a[3])
+		return nil
+	case "exports":
+		if len(a) != 1 {
+			return errors.New("usage: exports NAME")
+		}
+		rows, err := workspace.ListExports(s.Home, a[0])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, rows)
+	case "_supervise":
+		switch len(a) {
+		case 1:
+			return s.Supervise(a[0])
+		case 2:
+			return s.SuperviseWithMemoryTicket(a[0], a[1])
+		default:
+			return errors.New("invalid supervisor arguments")
+		}
 	case "doctor":
 		fs := flag.NewFlagSet(op, flag.ContinueOnError)
 		fs.SetOutput(errout)
@@ -594,12 +677,21 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New(strings.Join(d.Problems, "; "))
 		}
 		return nil
+	case "recreate":
+		return recreate(ctx, s, a, out, errout)
 	case "image":
-		if len(a) < 1 || a[0] != "pull" {
-			return errors.New("usage: image pull [--repo CHECKOUT] [--config FILE] [--offline]")
+		if len(a) < 1 || (a[0] != "pull" && a[0] != "prepare") {
+			return errors.New("usage: image pull|prepare [--repo CHECKOUT] [--config FILE] [--offline]")
 		}
 		o, err := parseOptions(a[1:], s.Home)
 		if err != nil {
+			return err
+		}
+		if a[0] == "prepare" {
+			path, err := s.PrepareSystemdBase(ctx, o.config.Guest)
+			if err == nil {
+				fmt.Fprintln(out, path)
+			}
 			return err
 		}
 		if o.config.Guest.OS == project.GuestWindows {
@@ -640,7 +732,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return errors.New("run needs -- COMMAND")
 			}
 		}
-		o, err := parseOptions(a, s.Home)
+		var receiptPath *string
+		if op == "run" {
+			receiptPath = new(string)
+		}
+		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath)
 		if err != nil {
 			return err
 		}
@@ -724,6 +820,22 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			return jsonOut(out, plan)
 		}
+		var receiptFile *os.File
+		written := false
+		if receiptPath != nil && *receiptPath != "" {
+			path := *receiptPath
+			receiptFile, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			if err != nil {
+				return fmt.Errorf("open run receipt: %w", err)
+			}
+			defer func() {
+				receiptFile.Close()
+				if !written {
+					_ = os.Remove(path)
+				}
+			}()
+		}
+		started := time.Now()
 		fmt.Fprintln(errout, "sandbox", name)
 		sp, err := create(ctx, s, name, o, errout)
 		if err != nil {
@@ -735,7 +847,26 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return err
 			}
 			defer release()
-			return s.Run(ctx, sp, cmd, in, out, errout)
+			runErr := s.Run(ctx, sp, cmd, in, out, errout)
+			if receiptFile != nil {
+				status := 125
+				var guestExit *ssh.ExitError
+				switch {
+				case runErr == nil:
+					status = 0
+				case errors.As(runErr, &guestExit) && guestExit.ExitStatus() >= 0 && guestExit.ExitStatus() <= 255:
+					status = guestExit.ExitStatus()
+				}
+				writeErr := writeRunReceipt(receiptFile, sp, status, time.Since(started))
+				if writeErr != nil {
+					if runErr == nil {
+						return writeErr
+					}
+					fmt.Fprintln(errout, "karibako:", writeErr)
+				}
+				written = writeErr == nil
+			}
+			return runErr
 		}
 		fmt.Fprintln(out, sp.Name)
 		return nil
@@ -777,7 +908,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return nil
 	}
 	switch op {
-	case "exec", "task", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup":
 	default:
 		return fmt.Errorf("unknown command %q", op)
 	}
@@ -785,7 +916,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return fmt.Errorf("%s needs a sandbox name", op)
 	}
 	switch op {
-	case "exec", "shell", "task", "forward":
+	case "exec", "shell", "task", "forward", "idle":
 		release, err := s.SessionOperation(a[0], op)
 		if err != nil {
 			return err
@@ -798,6 +929,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	a = a[1:]
 	switch op {
+	case "idle":
+		return runIdle(s, sp, a, out)
 	case "task":
 		return runTask(ctx, s, sp, a, in, out, errout)
 	case "forward":
@@ -893,12 +1026,29 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintf(errout, "sandbox %s: setup complete\n", sp.Name)
 		return nil
 	case "start":
-		if len(a) == 2 && a[0] == "--image-sha256" && a[1] != "" {
-			if err := s.PinLegacyWindowsBase(sp, a[1]); err != nil {
+		fs := flag.NewFlagSet("start", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		wait := fs.Bool("wait", false, "wait for a host memory reservation")
+		var baseHash string
+		fs.Func("image-sha256", "trusted SHA-256 of the original Windows base", func(value string) error {
+			if value == "" {
+				return errors.New("missing original SHA-256")
+			}
+			baseHash = value
+			return nil
+		})
+		if err := fs.Parse(a); err != nil || fs.NArg() != 0 {
+			return errors.New("usage: start NAME [--wait] [--image-sha256 ORIGINAL_SHA256]")
+		}
+		if baseHash != "" {
+			if err := s.PinLegacyWindowsBase(sp, baseHash); err != nil {
 				return err
 			}
-		} else if len(a) != 0 {
-			return errors.New("usage: start NAME [--image-sha256 ORIGINAL_SHA256]")
+		}
+		if *wait {
+			return s.StartWaiting(ctx, sp, bootTimeout(sp), func() {
+				fmt.Fprintf(errout, "Waiting for memory to start sandbox %s\n", sp.Name)
+			})
 		}
 		return boot(ctx, s, sp)
 	case "stop":
@@ -913,13 +1063,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			return workspace.ExportPatchFor(remote(ctx, s, sp), sp.EffectiveGuestOS(), out, errout)
 		}
-		commits, artifacts := len(a) == 0, len(a) == 0
+		commits, artifacts, asJSON := false, false, false
 		for _, v := range a {
 			switch v {
 			case "--commits":
 				commits = true
 			case "--artifacts":
 				artifacts = true
+			case "--json":
+				asJSON = true
 			default:
 				return fmt.Errorf("unknown export option %s", v)
 			}
@@ -927,10 +1079,17 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err = boot(ctx, s, sp); err != nil {
 			return err
 		}
-		if err = workspace.ExportSelectedFor(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD); err != nil {
+		if !commits && !artifacts {
+			commits, artifacts = true, true
+		}
+		result, err := workspace.PublishExport(remote(ctx, s, sp), s.Home, sp.Name, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD)
+		if err != nil {
 			return err
 		}
-		fmt.Fprintln(out, filepath.Join(s.Home, "exports", sp.Name))
+		if asJSON {
+			return jsonOut(out, result)
+		}
+		fmt.Fprintln(out, filepath.Dir(result.Directory))
 		return nil
 	case "destroy":
 		if len(a) > 1 || (len(a) == 1 && a[0] != "--discard" && a[0] != "--check") {
@@ -980,6 +1139,23 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return s.Remove(sp)
 	}
 	return errors.New("unhandled operation")
+}
+
+func writeRunReceipt(f *os.File, sp vm.Spec, status int, elapsed time.Duration) error {
+	receipt := struct {
+		InstanceID     string `json:"instance_id"`
+		Name           string `json:"name"`
+		ImportedCommit string `json:"imported_commit"`
+		ExitStatus     int    `json:"exit_status"`
+		ElapsedMillis  int64  `json:"elapsed_ms"`
+	}{
+		InstanceID: sp.ID, Name: sp.Name, ImportedCommit: sp.InitialHEAD,
+		ExitStatus: status, ElapsedMillis: elapsed.Milliseconds(),
+	}
+	if err := errors.Join(jsonOut(f, receipt), f.Close()); err != nil {
+		return fmt.Errorf("write run receipt: %w", err)
+	}
+	return nil
 }
 
 func probeBoot(ctx context.Context, s vm.Store, out io.Writer) error {

@@ -25,10 +25,11 @@ type qcowInfo struct {
 	} `json:"format-specific"`
 }
 
-func inspectQCOW(img, path string) (qcowInfo, error) {
+func inspectQCOW(img, path string, options ...string) (qcowInfo, error) {
 	var info qcowInfo
 	// info without --backing-chain opens only this image, read-only.
-	out, err := exec.Command(img, "info", "-f", "qcow2", "--output=json", path).Output()
+	args := append([]string{"info", "-f", "qcow2", "--output=json"}, options...)
+	out, err := exec.Command(img, append(args, path)...).Output()
 	if err != nil {
 		return info, fmt.Errorf("inspect %s: %w", path, err)
 	}

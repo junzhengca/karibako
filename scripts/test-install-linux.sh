@@ -13,6 +13,7 @@ if [ -r /proc/sys/kernel/osrelease ] && grep -iq 'microsoft.*wsl2' /proc/sys/ker
 fi
 
 tmp=$(mktemp -d)
+chmod 0755 "$tmp"
 trap 'umount /dev/kvm 2>/dev/null || :; umount /etc 2>/dev/null || :; umount /usr/local 2>/dev/null || :; rm -rf "$tmp"' EXIT
 mount -t tmpfs tmpfs /usr/local
 cp -a /etc "$tmp/etc"
@@ -40,6 +41,7 @@ set -eu
 [ "\$(id -un)" = "$user" ]
 case "\$*" in
     version) echo "$3" ;;
+    'upgrade-check --active-version'*) [ "\$KARIBAKO_HOME" = "$tmp/custom state" ] && test ! -f "\$KARIBAKO_HOME/future-state" ;;
     'image pull') [ "\$KARIBAKO_HOME" = "$tmp/custom state" ] && test -r "\$(dirname "\$0")/apks/example-1.apk" ;;
     'doctor --json --boot-test') exit $2 ;;
     *) echo "$1" ;;
@@ -68,6 +70,18 @@ setup "$tmp/old.sh"
 old=$(readlink "$cli")
 setup "$tmp/old.sh"
 [ "$(readlink "$cli")" = "$old" ]
+bundle new 0 v0.1.0-preview.1
+sh "$repo/install.sh" --check --user "$user" --asset-directory "$tmp/assets"
+[ "$(readlink "$cli")" = "$old" ]
+touch "$KARIBAKO_HOME/future-state"
+if sh "$repo/install.sh" --check --user "$user" --asset-directory "$tmp/assets"; then
+    echo "expected compatibility refusal" >&2
+    exit 1
+fi
+reject "$repo/install.sh"
+[ "$(readlink "$cli")" = "$old" ]
+rm "$KARIBAKO_HOME/future-state"
+
 if [ "$is_wsl2" = true ]; then
     cmp original.conf /etc/wsl.conf
 else

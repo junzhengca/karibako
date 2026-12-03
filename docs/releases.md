@@ -11,17 +11,24 @@ A release consists of a tagged source revision, matching Windows, Linux, and mac
 
 Background task runs use a versioned status file in each sandbox's `runs` directory. Existing sandboxes need no conversion. The task worker uses the same SSH connection as foreground tasks, including with a live supervisor from a previous release. A CLI that predates background tasks can still use the sandbox once its active session locks are released.
 
+New background runs use task status version 2 and accept cancellation. Version 1 results remain readable. An active version 1 worker can finish normally, and cancellation is available on runs started with the new CLI. Cancellation uses the guest's existing OpenSSH session and needs no guest restart or bridge update.
+
 ## Build and test
 
 Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Shared changes run natively on Intel and cross-build for Apple Silicon. Apple Silicon-specific changes also run on a native Apple Silicon runner. Dispatch the macOS workflow manually for the full qualification and its release artifacts.
 
 1. Run the Linux, macOS, and Windows build workflows on the same candidate revision with the intended release version. The release archives are `karibako-linux-amd64.tar.gz`, `karibako-darwin-arm64.tar.gz`, `karibako-darwin-amd64.tar.gz`, and `karibako-windows-amd64.zip`. Each has a matching `.sha256` file. Confirm that the installed CLI on each host reports the chosen version.
 2. Test the public bootstrap on a clean installation and on an existing one, including a nondefault data directory. Install the candidate, run it again, and try a corrupted update. Verify that PATH resolves the selected version, a failed update leaves the previous CLI accessible, and unrelated PATH entries and configuration survive.
+
+   Run the public installer with `--check` (Linux and macOS) or `-Check` (Windows PowerShell) to inspect the selected `KARIBAKO_HOME` before activating a candidate. Use the same account and asset-directory option as the planned install. The installer verifies and unpacks the candidate into temporary storage, then reports the active and candidate versions, the data home, and the status of each existing instance. Compatibility failures leave the active installation available. The immutable preview.1 bundles for Linux and Windows predate compatibility inspection. Use a newly built candidate bundle to test this option against a preview.1 installation.
+
 3. Run `python scripts/test-upgrade.py OLD_CLI NEW_CLI VERIFIED_BASE` on the host. It creates real work with the older CLI, reconnects to its live supervisor with the candidate, restarts the disk, exports a commit and artifact, and checks guarded destruction. To test activation at the same time, append the installer command and its arguments after the base path. The test passes a private `KARIBAKO_HOME` to that command. For the first release, use the previously qualified development build as the baseline.
 4. Run the full CLI lifecycle on each host being qualified. Record hardware results separately from hosted build and installer checks. A host policy that rejects the candidate is a release limitation to document.
 5. On a Windows x64 WHPX host, run `python scripts/test-windows-base.py NEW_CLI --previous OLD_WINDOWS_GUEST_CLI`. Use a development build from before Windows base pins were recorded, such as `41b2a20`. The test replaces a qcow2 base at the same filename and checks that the refused restart leaves the overlay untouched. After restoring the original bytes, it reads a serial message from the boot sector to confirm the same instance booted its original disk. The published `v0.1.0-preview.1` predates Windows guest support and remains the baseline for the Alpine upgrade test.
 
 An upgrade can leave running Windows guests in place. For a stopped Windows sandbox created by a development build that recorded no digest, recover the original SHA-256 from the configuration used at creation or a trusted backup. Use it on the first restart as described in the [Windows guest guide](windows-guests.md). Include this step in the first release notes that cover Windows base verification.
+
+Idle shutdown is off for existing sandboxes. The policy lives in a versioned `idle-stop.json` beside the instance record. A policy saved while a supervisor from an earlier release is running takes effect on the next start with the candidate. The supervisor uses the same graceful shutdown path as `karibako stop`.
 
 ## Publish
 

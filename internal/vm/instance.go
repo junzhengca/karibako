@@ -61,6 +61,11 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 	if err != nil {
 		return sp, err
 	}
+	if image, supported := systemdPreparationImage(config.Guest); supported {
+		if prepared, err := checkPreparedImage(s.preparedSystemdDir(image)); err == nil {
+			base = prepared
+		}
+	}
 	if config.Guest.OS == project.GuestWindows {
 		pin, err := assets.OpenLocalImage(s.Home, config.Guest.Image, config.Guest.SHA256)
 		if err != nil {
@@ -161,6 +166,12 @@ func (s Store) client(sp Spec, timeout time.Duration) (*ssh.Client, error) {
 }
 
 func (s Store) clientWithRuntime(sp Spec, info runtimeInfo, timeout time.Duration) (*ssh.Client, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return s.clientWithContext(ctx, sp, info)
+}
+
+func (s Store) clientWithContext(ctx context.Context, sp Spec, info runtimeInfo) (*ssh.Client, error) {
 	dir, _ := s.Dir(sp.Name)
 	priv, err := os.ReadFile(filepath.Join(dir, "identity"))
 	if err != nil {
@@ -185,17 +196,21 @@ func (s Store) clientWithRuntime(sp Spec, info runtimeInfo, timeout time.Duratio
 	if err != nil || host != "127.0.0.1" {
 		return nil, errors.New("invalid guest proxy endpoint")
 	}
-	conn, err := net.DialTimeout("tcp4", info.SSH, timeout)
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", info.SSH)
 	if err != nil {
 		return nil, err
 	}
-	conn.SetDeadline(time.Now().Add(timeout))
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	c, ch, r, err := ssh.NewClientConn(conn, "karibako", &ssh.ClientConfig{User: "agent", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(hostKey)})
+	stop()
+	if ctx.Err() != nil {
+		conn.Close()
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		conn.Close()
 		return nil, err
 	}
-	conn.SetDeadline(time.Time{})
 	return ssh.NewClient(c, ch, r), nil
 }
 
@@ -223,6 +238,10 @@ const (
 
 // StartWithProgress optionally reports completed boot stages in order.
 func (s Store) StartWithProgress(ctx context.Context, sp Spec, report func(string)) error {
+	return s.startWithProgress(ctx, sp, report, "")
+}
+
+func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(string), memoryTicket string) error {
 	stages := []string{"VM launch", "bridge readiness", "SSH"}
 	completed := 0
 	progress := func(count int) {
@@ -234,7 +253,7 @@ func (s Store) StartWithProgress(ctx context.Context, sp Spec, report func(strin
 		}
 	}
 	for attempt := 1; ; attempt++ {
-		err := s.startOnce(ctx, sp, progress, report != nil)
+		err := s.startOnce(ctx, sp, progress, report != nil, memoryTicket)
 		if !errors.Is(err, errIntelHVFTimerPanic) {
 			return err
 		}
@@ -248,7 +267,7 @@ func (s Store) StartWithProgress(ctx context.Context, sp Spec, report func(strin
 	}
 }
 
-func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge bool) error {
+func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge bool, memoryTicket string) error {
 	dir, _ := s.Dir(sp.Name)
 	console := filepath.Join(dir, "console.log")
 	var exited <-chan error
@@ -269,7 +288,11 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 		if err != nil {
 			return err
 		}
-		child := exec.Command(exe, "_supervise", sp.Name)
+		args := []string{"_supervise", sp.Name}
+		if memoryTicket != "" {
+			args = append(args, memoryTicket)
+		}
+		child := exec.Command(exe, args...)
 		child.Stdout = log
 		child.Stderr = log
 		child.Env = append(os.Environ(), "KARIBAKO_HOME="+s.Home)
@@ -319,6 +342,20 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 	}
 }
 func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return s.runSession(sp, argv, stdin, stdout, stderr, func(session *ssh.Session) error {
+		done := make(chan error, 1)
+		go func() { done <- session.Wait() }()
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done():
+			_ = session.Signal(ssh.SIGINT)
+			return ctx.Err()
+		}
+	})
+}
+
+func (s Store) runSession(sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer, wait func(*ssh.Session) error) error {
 	var text string
 	var err error
 	if sp.IsWindowsGuest() {
@@ -345,15 +382,7 @@ func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader,
 	if err = session.Start(text); err != nil {
 		return err
 	}
-	done := make(chan error, 1)
-	go func() { done <- session.Wait() }()
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		_ = session.Signal(ssh.SIGINT)
-		return ctx.Err()
-	}
+	return wait(session)
 }
 func (s Store) Shell(sp Spec) error {
 	info, err := s.runtime(sp)

@@ -82,6 +82,7 @@ karibako export fix-a --commits --artifacts
 - **Your laptop stays clean and safe:** Your real Git checkout, API keys, environment variables, and Docker socket stay on the host. Guests have no network card (`-nic none`) and only see the commit or snapshot you give them.
 - **Built for the agent review workflow:** Docker and Podman can isolate environments, but Karibako gives you the full coding-agent loop out of the box—import a Git commit, run tasks, export commits to a local staging repo, and inspect everything with `git diff` before merging.
 - **Background tasks:** Start a named task with `karibako task NAME --background TASK [ARG...]` and keep the run ID. In a later terminal, `karibako task NAME --result RUN_ID` reports the run state, guest exit code when available, and up to 256 KiB per output stream. A background task uses the running sandbox and takes no terminal input. Results stay with the sandbox until it is destroyed.
+- **Task cancellation:** Run `karibako task NAME --cancel RUN_ID` to stop one background run and its child processes. The command returns the final run state and available output. Other tasks, forwards, and the sandbox remain active.
 - **Guarded cleanup:** `karibako destroy` checks `/workspace` and `/artifacts` for uncommitted or unexported work before deleting a VM, so results aren't silently lost.
 
 ## Is Karibako right for you?
@@ -155,6 +156,8 @@ karibako exec fix-parser -- git status --short
 karibako shell fix-parser
 ```
 
+For automation, `karibako run --receipt result.json -- COMMAND` writes the sandbox name and ID, imported commit, exit status, and elapsed milliseconds to a new JSON file after the guest command returns. The guest keeps stdout and the CLI preserves its exit status. Use a new path for each run.
+
 - Commands run inside the VM as the unprivileged `agent` user in `/workspace`.
 - **Input modes:**
   - `--repo . --ref HEAD` (default): imports the selected Git commit and its history.
@@ -168,6 +171,8 @@ karibako shell fix-parser
 - Commit code changes inside `/workspace` and write build outputs, logs, or test reports you want back to `/artifacts`.
 
 Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.
+
+Use `karibako recreate NEW_NAME INSTANCE_ID --offline` to import a retained sandbox's original Git commit into a fresh VM. Get the ID from `karibako inspect NAME`. Karibako uses the original checkout and current project settings, and checks that the recorded commit still exists locally before creating a disk.
 
 ### 2. Export and review before merging
 
@@ -197,15 +202,28 @@ To bring the exported branch into your host checkout, fetch it from the staging 
   git diff HEAD FETCH_HEAD
   ```
 
+Run `karibako review-worktree NAME GENERATION DEST` to open a verified commit export in a separate detached worktree. Use an empty directory or a new path. Remove it with `karibako review-worktree remove DEST` after saving or discarding any review edits.
+
 The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
+
+For scripts, `karibako export NAME --json` returns the immutable generation ID and directory published by that invocation, plus its pinned commit ref when commits were exported. Later exports leave the earlier directory and commit ref available.
 
 To verify a saved generation after destroying its sandbox, run `karibako verify-export NAME GENERATION`. Use the receipt SHA-256 from the generation directory under `exports/NAME/`. The command checks the receipt, any saved artifacts, and any Git objects and refs that the export pins.
 
+Run `karibako fetch-artifact NAME GENERATION RELATIVE_PATH DESTINATION` to retrieve one verified file. Add `--overwrite` to replace an existing destination.
+
+Use `karibako export-files NAME GENERATION` to list verified artifact paths, sizes, and SHA-256 digests.
+
+Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION` to compare verified artifact inventories. The JSON output lists only added, removed, or changed files.
+
 To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
+
+Run `karibako exports NAME` to list saved receipt IDs and see which generations contain commits or artifacts. The catalog is available after the sandbox is destroyed.
 
 ### 3. Pause, resume, or destroy
 
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
+- Run `karibako idle NAME 30m` to have an idle sandbox shut down gracefully. Shells, forwards, commands, and background tasks keep the sandbox active. Its disk and task results are available when you start it again. Run `karibako idle NAME` to show the policy or `karibako idle NAME off` to disable it.
 - `karibako destroy fix-parser` verifies that all Git commits and `/artifacts` files have been exported before deleting the VM.
 - If destroy reports an older Git stash, run the printed `git tag` command in the sandbox, then run `karibako export fix-parser --commits` again to preserve it on the host.
 - Run `karibako destroy fix-parser --check` to check for working tree changes, unexported Git commits or refs, and unexported artifacts. The check requires an already running sandbox and leaves it running.
@@ -221,6 +239,8 @@ memory_budget_mib = 8192
 ```
 
 The limit caps the sum of configured VM RAM for starting and running sandboxes that share this data home. Leave the file absent or use `0` for unlimited starts. Karibako reports the available memory and shortfall when a new start would exceed the limit. Stop an existing sandbox to free its reservation. Leave room outside this budget for the host, QEMU overhead, and any granted host services.
+
+Run `karibako start NAME --wait` to queue for memory. When capacity becomes available, the earliest request that fits starts. Press Ctrl+C to leave the queue. A sandbox configured to use more than the entire budget is rejected immediately. A queued CLI holds a temporary filesystem lock, which the OS releases when that CLI exits.
 
 ## Project configuration, packs, and host services
 

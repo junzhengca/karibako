@@ -103,6 +103,8 @@ func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}
 		switch {
 		case r.Method == "GET" && r.URL.Path == "/status":
 			fmt.Fprint(w, id)
+		case r.Method == "GET" && r.URL.Path == "/idle-stop":
+			w.WriteHeader(http.StatusNoContent)
 		case r.Method == "GET" && r.URL.Path == "/bridge":
 			select {
 			case <-ready:
@@ -131,12 +133,16 @@ func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}
 
 // Supervise runs as a dedicated background process and exclusively owns QMP.
 func (s Store) Supervise(name string) error {
+	return s.SuperviseWithMemoryTicket(name, "")
+}
+
+func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 	sp, err := s.Read(name)
 	if err != nil {
 		return err
 	}
 	dir, _ := s.Dir(name)
-	lock, err := s.admit(sp)
+	lock, err := s.admit(sp, memoryTicket)
 	if err != nil {
 		return err
 	}
@@ -244,11 +250,16 @@ func (s Store) Supervise(name string) error {
 	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096}
 	state := runtimeInfo{Control: management.Addr().String(), SSH: proxy.Addr().String(), Token: newID() + newID(), Instance: sp.ID}
 	ready := make(chan struct{})
+	idle := &idleActivity{last: time.Now()}
+	idleCtx, cancelIdle := context.WithCancel(context.Background())
+	defer cancelIdle()
+	powerdown := func() { send("system_powerdown") }
+	go s.watchIdleStop(idleCtx, sp, ready, idle, powerdown)
 	server.Handler = controlHandler(state.Token, sp.ID, func(force bool) {
 		if force {
 			killVMM(cmd)
 		} else {
-			send("system_powerdown")
+			powerdown()
 		}
 	}, ready, func(name string) error {
 		return s.revokeService(sp, name, &bindings)
@@ -290,7 +301,9 @@ func (s Store) Supervise(name string) error {
 				local.Close()
 				continue
 			}
+			idle.connected()
 			go func() {
+				defer idle.disconnected()
 				defer local.Close()
 				stream, err := mux.Open()
 				if err != nil {
