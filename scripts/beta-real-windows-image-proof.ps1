@@ -147,8 +147,10 @@ Remove-Item $vhd
 $vars = Join-Path $work 'efivars.fd'
 Copy-Item (Join-Path $share 'edk2-i386-vars.fd') $vars
 $serial = Join-Path $work 'console.log'
+$resetLog = Join-Path $work 'qemu-reset.log'
 $args = @(
     '-machine','q35,kernel-irqchip=off','-accel','whpx','-cpu','qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+3dnowprefetch,-svm','-m','4096','-smp','4','-display','none',
+    '-d','cpu_reset','-D',"`"$resetLog`"",
     '-nic','none','-rtc','base=localtime,driftfix=slew',
     '-drive',"if=pflash,format=raw,readonly=on,file=`"$(Join-Path $share 'edk2-x86_64-code.fd')`"",
     '-drive',"if=pflash,format=raw,file=`"$vars`"",
@@ -163,6 +165,11 @@ try {
     if (!$guest.HasExited) { $guest.Kill(); $guest.WaitForExit() }
     if (Test-Path $serial) { Get-Content $serial | Out-Host }
     Get-Content (Join-Path $work 'qemu.stderr') | Out-Host
+    if (Test-Path $resetLog) {
+        $resets = @(Select-String -Path $resetLog -Pattern '^CPU Reset')
+        Write-Host "QEMU recorded $($resets.Count) CPU reset entries."
+        $resets | Select-Object -Last 20 | ForEach-Object { Write-Host "$($_.LineNumber) $($_.Line)" }
+    }
 }
 if (!(Select-String -Path $serial -SimpleMatch 'KARIBAKO-OFFICIAL-PREPARED' -Quiet)) { throw 'No preparation success marker.' }
 $hash = (Get-FileHash -Algorithm SHA256 $base).Hash.ToLowerInvariant()
