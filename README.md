@@ -214,6 +214,8 @@ To bring the exported branch into your host checkout, fetch it from the staging 
 
 Run `karibako review-worktree NAME GENERATION DEST` to open a verified commit export in a separate detached worktree. Use an empty directory or a new path. Remove it with `karibako review-worktree remove DEST` after saving or discarding any review edits.
 
+Run `karibako review-packet create NAME GENERATION review.zip --artifact path/to/output` to package a saved commit delta and selected artifacts. Repeat `--artifact` to include more files. The ZIP contains a binary-capable patch, the original export receipt, and a SHA-256 manifest. A teammate can run `karibako review-packet verify review.zip` offline with an empty data home.
+
 The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
 
 For scripts, `karibako export NAME --json` returns the immutable generation ID and directory published by that invocation, plus its pinned commit ref when commits were exported. Later exports leave the earlier directory and commit ref available.
