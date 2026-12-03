@@ -222,10 +222,19 @@ var validName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
 var serviceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 var validVersion = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){0,2}(-[A-Za-z0-9][A-Za-z0-9.-]*)?$`)
 
-type pack struct {
-	Name    string `toml:"name"`
-	Version string `toml:"version"`
-	SHA256  string `toml:"sha256"`
+// PackPin identifies the exact recipe a project requests.
+type PackPin struct {
+	Name    string `toml:"name" json:"name"`
+	Version string `toml:"version" json:"version"`
+	SHA256  string `toml:"sha256" json:"sha256"`
+}
+
+func (c Config) PackPins() []PackPin {
+	pins := slices.Clone(c.manifest.Packs)
+	for i := range pins {
+		pins[i].SHA256 = strings.ToLower(pins[i].SHA256)
+	}
+	return pins
 }
 
 type manifest struct {
@@ -240,7 +249,7 @@ type manifest struct {
 		Setup [][]string `toml:"setup"`
 	} `toml:"hooks"`
 	Services []Service `toml:"services"`
-	Packs    []pack    `toml:"packs"`
+	Packs    []PackPin `toml:"packs"`
 }
 
 // Load reads manifests without running commands or contacting services.
@@ -358,30 +367,38 @@ func readManifest(dir, name, digest string, v any) error {
 }
 
 func readManifestAt(root *os.Root, name, digest string, v any) error {
-	info, err := root.Lstat(name)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s must be a regular file", name)
-	}
-	f, err := root.Open(name)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	opened, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return fmt.Errorf("%s must remain the same regular file while opening", name)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxManifestBytes+1))
+	data, err := readManifestDataAt(root, name)
 	if err != nil {
 		return err
 	}
 	return decodeManifest(name, data, digest, v)
+}
+
+func readManifestDataAt(root *os.Root, name string) ([]byte, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s must be a regular file", name)
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, fmt.Errorf("%s must remain the same regular file while opening", name)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxManifestBytes+1))
+	if err == nil && len(data) > MaxManifestBytes {
+		err = fmt.Errorf("%s exceeds %d bytes", name, MaxManifestBytes)
+	}
+	return data, err
 }
 
 const MaxManifestBytes = 256 << 10

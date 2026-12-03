@@ -12,7 +12,7 @@ import (
 
 func packCLI(args []string, out, errout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: pack init | pack install")
+		return errors.New("usage: pack init | pack install | pack list")
 	}
 	fs := flag.NewFlagSet("pack "+args[0], flag.ContinueOnError)
 	fs.SetOutput(errout)
@@ -51,7 +51,30 @@ func packCLI(args []string, out, errout io.Writer) error {
 		}
 		_, err = fmt.Fprintln(out, pin)
 		return err
+	case "list":
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 0 {
+			return errors.New("usage: pack list")
+		}
+		store, err := vm.Open()
+		if err != nil {
+			return err
+		}
+		installed, err := project.InstalledPackPins(store.Home)
+		if err != nil {
+			return err
+		}
+		consumers, err := store.PackConsumers()
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, struct {
+			Installed []project.PackPin `json:"installed"`
+			Instances []vm.PackConsumer `json:"instances"`
+		}{installed, consumers})
 	default:
-		return errors.New("usage: pack init | pack install")
+		return errors.New("usage: pack init | pack install | pack list")
 	}
 }
