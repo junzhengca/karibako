@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,12 +23,16 @@ type matrixOptions struct {
 	refs, tasks []string
 	workers     int
 	failFast    bool
+	casesPath   string
+	shards      int
 	recorded    *matrixManifest
 }
 
 func (m *matrixOptions) registerFlags(fs *flag.FlagSet) {
 	fs.IntVar(&m.workers, "workers", 1, "maximum simultaneous matrix cells")
 	fs.BoolVar(&m.failFast, "fail-fast", false, "after the first failure, skip queued cells and let running cells finish")
+	fs.StringVar(&m.casesPath, "cases", "", "file with one test case identifier per line")
+	fs.IntVar(&m.shards, "shards", 0, "sandbox count per ref and task pair")
 	fs.Func("ref", "Git ref, repeat to add a matrix row", func(ref string) error {
 		if ref == "" {
 			return errors.New("matrix ref cannot be empty")
@@ -53,12 +58,21 @@ type matrixManifest struct {
 
 type matrixCell struct {
 	runReceipt
+	matrixShard
 	Ref     string        `json:"ref"`
 	Commit  string        `json:"commit,omitempty"`
 	Task    string        `json:"task"`
 	State   string        `json:"state"`
 	Error   string        `json:"error,omitempty"`
 	Retries []matrixRetry `json:"retries,omitempty"`
+}
+
+func (cell matrixCell) label() string {
+	label := cell.Ref + " / " + cell.Task
+	if cell.Shard != 0 {
+		return fmt.Sprintf("%s / shard %d", label, cell.Shard)
+	}
+	return label
 }
 
 func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Writer) error {
@@ -74,6 +88,10 @@ func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Wr
 		return err
 	}
 	if err := checkMatrixOptions(o, flags); err != nil {
+		return err
+	}
+	shards, err := loadMatrixShards(flags.casesPath, flags.shards)
+	if err != nil {
 		return err
 	}
 	configDigest, err := matrixConfigDigest(o)
@@ -100,14 +118,17 @@ func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Wr
 	for _, ref := range flags.refs {
 		resolved := revisions[ref]
 		for _, name := range flags.tasks {
-			cell := matrixCell{
-				runReceipt: runReceipt{Name: tempName(), ExitStatus: 125},
-				Ref:        ref, Commit: resolved.commit, Task: name,
+			for _, shard := range shards {
+				cell := matrixCell{
+					runReceipt:  runReceipt{Name: tempName(), ExitStatus: 125},
+					matrixShard: shard,
+					Ref:         ref, Commit: resolved.commit, Task: name,
+				}
+				if resolved.err != nil {
+					cell.State, cell.Error = "setup_failed", resolved.err.Error()
+				}
+				result.Cells = append(result.Cells, cell)
 			}
-			if resolved.err != nil {
-				cell.State, cell.Error = "setup_failed", resolved.err.Error()
-			}
-			result.Cells = append(result.Cells, cell)
 		}
 	}
 	runMatrixCells(ctx, s, o, result.Cells, flags, errout)
@@ -120,6 +141,9 @@ func checkMatrixOptions(o options, flags matrixOptions) error {
 	}
 	if flags.workers < 1 {
 		return errors.New("--workers must be positive")
+	}
+	if flags.shards < 0 || (flags.casesPath == "") != (flags.shards == 0) {
+		return errors.New("case sharding needs --cases FILE and a positive --shards count")
 	}
 	return o.config.CheckPackCompatibility()
 }
@@ -160,7 +184,7 @@ func runMatrixCells(ctx context.Context, s vm.Store, o options, cells []matrixCe
 			continue
 		}
 		if len(ready) >= flags.workers {
-			fmt.Fprintf(errout, "matrix %s / %s: waiting for a worker\n", cell.Ref, cell.Task)
+			fmt.Fprintf(errout, "matrix %s: waiting for a worker\n", cell.label())
 		}
 		ready = append(ready, i)
 	}
@@ -192,7 +216,7 @@ func runMatrixCells(ctx context.Context, s vm.Store, o options, cells []matrixCe
 					schedule.Lock()
 					defer schedule.Unlock()
 					if firstFailure == nil {
-						firstFailure = fmt.Errorf("%w after %s / %s", errMatrixFailFast, cell.Ref, cell.Task)
+						firstFailure = fmt.Errorf("%w after %s", errMatrixFailFast, cell.label())
 						cancelQueue(firstFailure)
 					}
 				}
@@ -222,12 +246,12 @@ func runMatrixCell(ctx context.Context, s vm.Store, o options, cell matrixCell, 
 		reportFailure()
 		return cell
 	}
-	fmt.Fprintf(progress, "matrix %s / %s: sandbox %s\n", cell.Ref, cell.Task, cell.Name)
+	fmt.Fprintf(progress, "matrix %s: sandbox %s\n", cell.label(), cell.Name)
 	sp, err := create(ctx, s, cell.Name, o, progress)
 	sp.Name = cell.Name
 	state, status := "setup_failed", 125
 	if err == nil {
-		err = executeMatrixTask(ctx, s, sp, cell.Task, progress)
+		err = executeMatrixTask(ctx, s, sp, cell, progress)
 		state, status = "passed", 0
 		if err != nil {
 			state, status = "task_failed", 125
@@ -271,7 +295,7 @@ func runMatrixCell(ctx context.Context, s vm.Store, o options, cell matrixCell, 
 	return cell
 }
 
-func executeMatrixTask(ctx context.Context, s vm.Store, sp vm.Spec, name string, progress io.Writer) error {
+func executeMatrixTask(ctx context.Context, s vm.Store, sp vm.Spec, cell matrixCell, progress io.Writer) error {
 	release, err := s.SessionOperation(sp.Name, "task")
 	if err != nil {
 		return err
@@ -284,7 +308,11 @@ func executeMatrixTask(ctx context.Context, s vm.Store, sp vm.Spec, name string,
 	if current.ID != sp.ID {
 		return errors.New("sandbox identity changed")
 	}
-	return s.RunTask(ctx, current, name, nil, nil, progress, progress)
+	var input io.Reader
+	if len(cell.Cases) != 0 {
+		input = strings.NewReader(strings.Join(cell.Cases, "\n") + "\n")
+	}
+	return s.RunTask(ctx, current, cell.Task, nil, input, progress, progress)
 }
 
 func stopMatrixCell(s vm.Store, sp vm.Spec) (vm.Spec, error) {

@@ -63,7 +63,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --background TASK [ARG...]
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
-  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N] [--fail-fast]
+  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N] [--fail-fast] [--cases FILE --shards N]
   karibako matrix retry MATRIX.json
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
