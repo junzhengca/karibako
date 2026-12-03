@@ -302,13 +302,7 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 	if visited["config"] && o.configPath == "" {
 		return o, errors.New("--config requires a nonempty file path")
 	}
-	var cfg project.Config
-	var err error
-	if report != nil {
-		cfg, err = project.LoadForOfflineCheck(o.repo, home, o.configPath, report)
-	} else {
-		cfg, err = project.LoadFrom(o.repo, home, o.configPath)
-	}
+	cfg, err := project.LoadForPlan(o.repo, home, o.configPath, *guestOS, report)
 	if err != nil {
 		return o, err
 	}
