@@ -62,6 +62,9 @@ func main() {
 	if errors.As(err, &guestExit) {
 		code := guestExit.ExitStatus()
 		if code >= 0 && code <= 255 {
+			if err != guestExit {
+				fmt.Fprintln(os.Stderr, "karibako:", err)
+			}
 			os.Exit(code)
 		}
 	}
@@ -78,13 +81,17 @@ func jsonOut(w io.Writer, value any) error {
 	return e.Encode(value)
 }
 func boot(ctx context.Context, s vm.Store, sp vm.Spec) error {
+	return bootWithProgress(ctx, s, sp, nil)
+}
+
+func bootWithProgress(ctx context.Context, s vm.Store, sp vm.Spec, report func(string)) error {
 	timeout := 150 * time.Second
 	if sp.IsWindowsGuest() || sp.GuestInit != "" {
 		timeout = 300 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return s.Start(ctx, sp)
+	return s.StartWithProgress(ctx, sp, report)
 }
 func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
 	timeout := 30 * time.Second
@@ -233,13 +240,28 @@ func pullLinux(home string, guest project.Guest, offline bool) (string, error) {
 	return base, nil
 }
 
-func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, error) {
-	var sp vm.Spec
+func create(ctx context.Context, s vm.Store, name string, o options, progressOut io.Writer) (sp vm.Spec, err error) {
+	start := time.Now()
+	stage := "none"
+	elapsed := func() time.Duration { return time.Since(start).Round(time.Millisecond) }
+	report := func(completed string) {
+		stage = completed
+		fmt.Fprintf(progressOut, "sandbox %s [%s]: completed %s\n", name, elapsed(), stage)
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if sp.ID != "" {
+			err = fmt.Errorf("sandbox %s retained after %s (last completed stage: %s): %w", name, elapsed(), stage, err)
+		} else {
+			err = fmt.Errorf("sandbox %s failed after %s (last completed stage: %s): %w", name, elapsed(), stage, err)
+		}
+	}()
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
 		return sp, errors.New(strings.Join(problems, "; "))
 	}
 	var base string
-	var err error
 	if o.config.Guest.OS != project.GuestWindows {
 		// A checkout cannot cause host requests to an arbitrary custom URL on create.
 		base, err = pullLinux(s.Home, o.config.Guest, o.offline || o.config.Guest.URL != "")
@@ -249,6 +271,9 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	}
 	if err != nil {
 		return sp, err
+	}
+	if o.config.Guest.OS != project.GuestWindows {
+		report("image verification")
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -267,7 +292,10 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 	if err != nil {
 		return sp, err
 	}
-	if err = boot(ctx, s, sp); err != nil {
+	if o.config.Guest.OS == project.GuestWindows {
+		report("image verification")
+	}
+	if err = bootWithProgress(ctx, s, sp, report); err != nil {
 		return sp, err
 	}
 	var head string
@@ -278,20 +306,26 @@ func create(ctx context.Context, s vm.Store, name string, o options) (vm.Spec, e
 		head, err = workspace.ImportFor(remote(ctx, s, sp), o.repo, o.ref, guestOS)
 	}
 	if err != nil {
-		return sp, fmt.Errorf("import into %s: %w (guest retained)", name, err)
+		return sp, fmt.Errorf("import workspace: %w", err)
 	}
 	if err = s.SetWorkspace(sp, head); err != nil {
 		return sp, err
 	}
+	report("import")
 	if err = workspace.InstallPackFilesFor(remote(ctx, s, sp), o.config.Files, guestOS); err != nil {
-		return sp, fmt.Errorf("install pack files in %s: %w (guest retained)", name, err)
+		return sp, fmt.Errorf("install pack files: %w", err)
 	}
 	for i, argv := range o.config.Hooks {
-		if err = s.Run(ctx, sp, argv, nil, os.Stderr, os.Stderr); err != nil {
-			return sp, fmt.Errorf("guest setup command %d failed in %s (guest retained): %w", i+1, name, err)
+		if err = s.Run(ctx, sp, argv, nil, progressOut, progressOut); err != nil {
+			return sp, fmt.Errorf("guest setup command %d failed: %w", i+1, err)
 		}
 	}
-	return s.Read(name)
+	report("setup")
+	result, err := s.Read(name)
+	if err != nil {
+		return sp, err
+	}
+	return result, nil
 }
 func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
@@ -451,7 +485,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return jsonOut(out, plan)
 		}
 		fmt.Fprintln(errout, "sandbox", name)
-		sp, err := create(ctx, s, name, o)
+		sp, err := create(ctx, s, name, o, errout)
 		if err != nil {
 			return err
 		}
@@ -669,7 +703,7 @@ func probeBoot(ctx context.Context, s vm.Store, out io.Writer) error {
 	name := tempName()
 	cfg := project.DefaultConfig(project.GuestLinux)
 	cfg.DiskGiB = 4
-	sp, err := create(ctx, s, name, options{ref: "HEAD", config: cfg})
+	sp, err := create(ctx, s, name, options{ref: "HEAD", config: cfg}, io.Discard)
 	if err == nil {
 		err = s.Run(ctx, sp, []string{"uname", "-sm"}, nil, out, out)
 	}
