@@ -43,5 +43,9 @@ func ReviewExport(stateDir, name, legacyInitialHEAD string, out io.Writer) error
 	if _, err := fmt.Fprintln(out, "\nDiff"); err != nil {
 		return err
 	}
+	return writeCommitDiff(stage, initial, head, out)
+}
+
+func writeCommitDiff(stage, initial, head string, out io.Writer) error {
 	return hostGit(stage, []string{"--no-pager", "diff", "--no-ext-diff", "--no-textconv", "--color=never", initial, head, "--"}, nil, out)
 }

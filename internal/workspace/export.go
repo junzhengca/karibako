@@ -19,10 +19,11 @@ var instanceName = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,31}$")
 var exportInstanceID = regexp.MustCompile("^[0-9a-f]{32}$")
 
 type receipt struct {
-	Head       string            `json:"head"`
-	Refs       map[string]string `json:"refs"`
-	Artifacts  string            `json:"artifacts_sha256"`
-	InstanceID string            `json:"instance_id,omitempty"`
+	Head        string            `json:"head"`
+	Refs        map[string]string `json:"refs"`
+	Artifacts   string            `json:"artifacts_sha256"`
+	InstanceID  string            `json:"instance_id,omitempty"`
+	InitialHEAD string            `json:"initial_head,omitempty"`
 }
 
 func observe(run Remote) (receipt, error) {
@@ -68,6 +69,9 @@ func (r receipt) format() (string, []byte, error) {
 }
 func (r receipt) tips() []string {
 	tips := []string{r.Head}
+	if r.InitialHEAD != "" {
+		tips = append(tips, r.InitialHEAD)
+	}
 	for _, v := range r.Refs {
 		tips = append(tips, v)
 	}
@@ -125,7 +129,7 @@ func checkStaging(path string) error {
 	return nil
 }
 
-func stageCommitsFor(run Remote, stage string, r receipt, guestOS, initialHEAD string) error {
+func stageCommitsFor(run Remote, stage string, r receipt, guestOS string) error {
 	f, err := os.CreateTemp("", "karibako-pack-")
 	if err != nil {
 		return err
@@ -133,9 +137,6 @@ func stageCommitsFor(run Remote, stage string, r receipt, guestOS, initialHEAD s
 	defer os.Remove(f.Name())
 	defer f.Close()
 	lines := strings.Join(r.tips(), "\n") + "\n"
-	if initialHEAD != "" {
-		lines += initialHEAD + "\n"
-	}
 	if err := execute(run, []string{"git", "--no-replace-objects", "-C", workspaceDir(guestOS), "pack-objects", "--revs", "--stdout"}, strings.NewReader(lines), &quota{f, maxTransfer}); err != nil {
 		return err
 	}
@@ -150,13 +151,13 @@ func stageCommitsFor(run Remote, stage string, r receipt, guestOS, initialHEAD s
 	}
 	return hostGit(stage, []string{"index-pack", "--strict", "--threads=1", "--max-input-size=268435456", "--stdin"}, f, io.Discard)
 }
-func pinRefs(stage, name, id string, r receipt, initialHEAD string) error {
+func pinRefs(stage, name, id string, r receipt) error {
 	var tx strings.Builder
 	for _, o := range r.tips() {
 		fmt.Fprintf(&tx, "update refs/karibako/exports/%s/%s/%s %s\n", name, id, o, o)
 	}
-	if initialHEAD != "" {
-		fmt.Fprintf(&tx, "update %s %s\n", reviewRef(name, r.Head), initialHEAD)
+	if r.InitialHEAD != "" {
+		fmt.Fprintf(&tx, "update %s %s\n", reviewRef(name, r.Head), r.InitialHEAD)
 	}
 	fmt.Fprintf(&tx, "update refs/heads/%s %s\n", name, r.Head)
 	return hostGit(stage, []string{"update-ref", "--stdin"}, strings.NewReader(tx.String()), io.Discard)
@@ -289,6 +290,12 @@ func PublishExportForInstance(run Remote, stateDir, name, instanceID string, com
 		if err != nil {
 			return ExportResult{}, err
 		}
+		if oid.MatchString(initialHEAD) {
+			// A rewritten history can lose its original import. Preserve the export.
+			if _, err := query(run, "git", "--no-replace-objects", "-C", workspaceDir(guestOS), "cat-file", "-e", initialHEAD+"^{commit}"); err == nil {
+				r.InitialHEAD = initialHEAD
+			}
+		}
 	}
 	if artifacts {
 		dir, err := subdir(tmp, "artifacts")
@@ -322,13 +329,7 @@ func PublishExportForInstance(run Remote, stateDir, name, instanceID string, com
 		if err != nil {
 			return ExportResult{}, err
 		}
-		if !oid.MatchString(initialHEAD) {
-			initialHEAD = ""
-		} else if _, err := query(run, "git", "--no-replace-objects", "-C", workspaceDir(guestOS), "cat-file", "-e", initialHEAD+"^{commit}"); err != nil {
-			// A rewritten history can lose its original import. Preserve the export.
-			initialHEAD = ""
-		}
-		if err := stageCommitsFor(run, stage, r, guestOS, initialHEAD); err != nil {
+		if err := stageCommitsFor(run, stage, r, guestOS); err != nil {
 			return ExportResult{}, err
 		}
 	}
@@ -345,7 +346,7 @@ func PublishExportForInstance(run Remote, stateDir, name, instanceID string, com
 	}
 	result := ExportResult{Generation: id, Directory: final}
 	if commits {
-		if err := pinRefs(stage, name, id, r, initialHEAD); err != nil {
+		if err := pinRefs(stage, name, id, r); err != nil {
 			return ExportResult{}, err
 		}
 		result.CommitRef = "refs/karibako/exports/" + name + "/" + id + "/" + r.Head
@@ -469,7 +470,7 @@ func destroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string,
 			}
 		}
 		if !commitsOK && saved.Head == r.Head && maps.Equal(saved.Refs, r.Refs) {
-			if err := verifyCommits(stateDir, name, id, r); err != nil {
+			if err := verifyCommits(stateDir, name, id, saved); err != nil {
 				damaged = err
 			} else {
 				commitsOK = true
@@ -483,6 +484,9 @@ func destroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string,
 }
 
 func verifyCommits(stateDir, name, id string, r receipt) error {
+	if r.InitialHEAD != "" && !oid.MatchString(r.InitialHEAD) {
+		return errors.New("invalid recorded input commit")
+	}
 	stage := filepath.Join(stateDir, "staging.git")
 	fi, err := os.Lstat(stage)
 	if err != nil {

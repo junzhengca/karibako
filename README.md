@@ -183,6 +183,8 @@ karibako review fix-parser
 
 Review shows the latest exported commits and the diff against the imported revision. It works from the local staging repository after the sandbox is destroyed and leaves your checkout untouched. For older exports, run the review while the original sandbox record is still present or re-export before destroying the sandbox.
 
+For two exported attempts from the same imported revision, run `karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION`. It shows each patch against the recorded input and the paths both patches touch. The generation is the SHA-256 directory name under `exports/NAME/`. For an older receipt without a recorded input, re-export from the original sandbox if it is still available.
+
 To bring the exported branch into your host checkout, fetch it from the staging repository:
 
 - **PowerShell (Windows):**
