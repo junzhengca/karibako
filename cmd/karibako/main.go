@@ -62,6 +62,7 @@ const usage = `Karibako · local coding sandboxes
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
+  karibako checkpoint NAME CHECKPOINT
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
   karibako list | inspect NAME | logs NAME
@@ -950,7 +951,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return listSandboxes(s, a, out, errout)
 	}
 	switch op {
-	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint":
 	default:
 		return fmt.Errorf("unknown command %q", op)
 	}
@@ -1048,6 +1049,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	sp = current
 	switch op {
+	case "checkpoint":
+		if len(a) != 1 {
+			return errors.New("usage: checkpoint NAME CHECKPOINT")
+		}
+		path, err := s.Checkpoint(ctx, sp, a[0])
+		if err == nil {
+			fmt.Fprintln(out, path)
+		}
+		return err
 	case "resume-setup":
 		var choice string
 		switch {
