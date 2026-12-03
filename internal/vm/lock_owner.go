@@ -3,20 +3,12 @@
 package vm
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 )
-
-func lockBusy(err error) bool {
-	const windowsLockViolation = syscall.Errno(33)
-	return errors.Is(err, syscall.EWOULDBLOCK) || (runtime.GOOS == "windows" && errors.Is(err, windowsLockViolation))
-}
 
 func sessionClass(class string) bool {
 	switch class {
