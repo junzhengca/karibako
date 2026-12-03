@@ -351,6 +351,15 @@ karibako create verify --repo . --profile quick --lock karibako.lock.json --offl
 
 A lock records the committed checkout, guest image digest, pack recipe digests, and resolved task definitions. Task environment values are pinned by digest. Use `--lock` with `plan`, `create`, or `run` to check the current settings. A moved ref, changed task, or other input drift is reported before startup. Host service permissions and endpoints still come from the current host's grants.
 
+### Replay a locked run
+
+```sh
+karibako run --repo . --profile quick --lock karibako.lock.json --receipt original.json -- sh scripts/test.sh
+karibako replay original.json --repo . --profile quick --lock karibako.lock.json --receipt replay.json --offline
+```
+
+A locked run receipt records the exact command arguments. Replay verifies the same lock and starts a fresh sandbox from the recorded commit, even after the original ref moves. The new receipt identifies the original sandbox and receipt digest. Replay uses the current checkout, installed inputs, and host grants.
+
 ### Run tasks across multiple Git refs
 
 ```sh

@@ -24,7 +24,6 @@ import (
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/vm"
 	"github.com/junzhengca/karibako/internal/workspace"
-	"golang.org/x/crypto/ssh"
 )
 
 var version = "dev"
@@ -52,6 +51,7 @@ const usage = `Karibako · local coding sandboxes
   karibako plan [--policy FILE] [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
+  karibako replay ORIGINAL.json --repo CHECKOUT --lock FILE --receipt FILE [--offline]
   Use plan --write-lock FILE to save inputs and create or run --lock FILE to verify them.
   karibako recreate NAME INSTANCE_ID [--offline]
   karibako exec NAME -- COMMAND [ARG...]
@@ -689,6 +689,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return err
 	}
 	switch op {
+	case "replay":
+		return replay(ctx, s, a, in, out, errout)
 	case "matrix":
 		return runMatrix(ctx, s, a, out, errout)
 	case "provenance":
@@ -930,7 +932,6 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 		}
 		if op == "run" {
-			name = tempName()
 			a, cmd = afterDash(a)
 			if len(cmd) == 0 {
 				return errors.New("run needs -- COMMAND")
@@ -957,7 +958,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return err
 			}
 		}
-		if err := locks.apply(op, &o); err != nil {
+		lockSHA256, err := locks.apply(op, &o)
+		if err != nil {
+			return err
+		}
+		if op == "run" {
+			_, err := runFreshSandbox(ctx, s, o, cmd, *receiptPath, runReplayMetadata{LockSHA256: lockSHA256}, in, out, errout)
 			return err
 		}
 		if op == "plan" {
@@ -1060,53 +1066,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			return jsonOut(out, plan)
 		}
-		var receiptFile *os.File
-		written := false
-		if receiptPath != nil && *receiptPath != "" {
-			path := *receiptPath
-			receiptFile, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-			if err != nil {
-				return fmt.Errorf("open run receipt: %w", err)
-			}
-			defer func() {
-				receiptFile.Close()
-				if !written {
-					_ = os.Remove(path)
-				}
-			}()
-		}
-		started := time.Now()
 		fmt.Fprintln(errout, "sandbox", name)
 		sp, err := create(ctx, s, name, o, errout)
 		if err != nil {
 			return err
-		}
-		if op == "run" {
-			release, err := s.SessionOperation(sp.Name, op)
-			if err != nil {
-				return err
-			}
-			defer release()
-			runErr := s.Run(ctx, sp, cmd, in, out, errout)
-			if receiptFile != nil {
-				status := 125
-				var guestExit *ssh.ExitError
-				switch {
-				case runErr == nil:
-					status = 0
-				case errors.As(runErr, &guestExit) && guestExit.ExitStatus() >= 0 && guestExit.ExitStatus() <= 255:
-					status = guestExit.ExitStatus()
-				}
-				writeErr := writeRunReceipt(receiptFile, sp, status, time.Since(started))
-				if writeErr != nil {
-					if runErr == nil {
-						return writeErr
-					}
-					fmt.Fprintln(errout, "karibako:", writeErr)
-				}
-				written = writeErr == nil
-			}
-			return runErr
 		}
 		fmt.Fprintln(out, sp.Name)
 		return nil
@@ -1382,28 +1345,6 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return s.Remove(sp)
 	}
 	return errors.New("unhandled operation")
-}
-
-type runReceipt struct {
-	InstanceID     string `json:"instance_id"`
-	Name           string `json:"name"`
-	ImportedCommit string `json:"imported_commit"`
-	ExitStatus     int    `json:"exit_status"`
-	ElapsedMillis  int64  `json:"elapsed_ms"`
-}
-
-func newRunReceipt(sp vm.Spec, status int, elapsed time.Duration) runReceipt {
-	return runReceipt{
-		InstanceID: sp.ID, Name: sp.Name, ImportedCommit: sp.InitialHEAD,
-		ExitStatus: status, ElapsedMillis: elapsed.Milliseconds(),
-	}
-}
-
-func writeRunReceipt(f *os.File, sp vm.Spec, status int, elapsed time.Duration) error {
-	if err := errors.Join(jsonOut(f, newRunReceipt(sp, status, elapsed)), f.Close()); err != nil {
-		return fmt.Errorf("write run receipt: %w", err)
-	}
-	return nil
 }
 
 func probeBoot(ctx context.Context, s vm.Store, out io.Writer) error {
