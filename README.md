@@ -81,6 +81,7 @@ karibako export fix-a --commits --artifacts
 - **Zero port or file collisions:** Two agents can start servers on `localhost:3000`, mutate files, and run integration suites at the same time—each VM gets its own kernel, private copy-on-write disk, and loopback network.
 - **Your laptop stays clean and safe:** Your real Git checkout, API keys, environment variables, and Docker socket stay on the host. Guests have no network card (`-nic none`) and only see the commit or snapshot you give them.
 - **Built for the agent review workflow:** Docker and Podman can isolate environments, but Karibako gives you the full coding-agent loop out of the box—import a Git commit, run tasks, export commits to a local staging repo, and inspect everything with `git diff` before merging.
+- **Background tasks:** Start a named task with `karibako task NAME --background TASK [ARG...]` and keep the run ID. In a later terminal, `karibako task NAME --result RUN_ID` reports the run state, guest exit code when available, and up to 256 KiB per output stream. A background task uses the running sandbox and takes no terminal input. Results stay with the sandbox until it is destroyed.
 - **Guarded cleanup:** `karibako destroy` checks `/workspace` and `/artifacts` for uncommitted or unexported work before deleting a VM, so results aren't silently lost.
 
 ## Is Karibako right for you?

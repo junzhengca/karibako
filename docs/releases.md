@@ -9,6 +9,8 @@ A release consists of a tagged source revision, matching Windows, Linux, and mac
 3. If a format changes incompatibly, implement and test its migration in the CLI. Detect the prior format, including unversioned data. Use the existing store locks, write the replacement atomically and advance the format version only after its data is durable. Retrying must resume safely. Reject a newer unsupported format before modifying it. Keep recoverable originals for changes that prevent the old CLI from reading the result.
 4. Invoke required migrations from both install paths as the user who owns the state. Protect live guests and shared backing images. If a migration needs a stopped guest, name that guest and the action required, preserve the current installation, and resume on rerun. Include restore instructions in the release notes whenever selecting the old binary alone will not restore compatibility.
 
+Background task runs use a versioned status file in each sandbox's `runs` directory. Existing sandboxes need no conversion. The task worker uses the same SSH connection as foreground tasks, including with a live supervisor from a previous release. A CLI that predates background tasks can still use the sandbox once its active session locks are released.
+
 ## Build and test
 
 Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Shared changes run natively on Intel and cross-build for Apple Silicon. Apple Silicon-specific changes also run on a native Apple Silicon runner. Dispatch the macOS workflow manually for the full qualification and its release artifacts.

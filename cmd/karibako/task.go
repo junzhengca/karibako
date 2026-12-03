@@ -1,0 +1,49 @@
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/junzhengca/karibako/internal/vm"
+)
+
+func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.Reader, out, errout io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("usage: task NAME TASK [ARG...]")
+	}
+	if args[0] == "--result" {
+		if len(args) != 2 {
+			return errors.New("usage: task NAME --result RUN_ID")
+		}
+		result, err := s.BackgroundTaskResult(sp, args[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, result)
+	}
+	background := args[0] == "--background"
+	if background {
+		args = args[1:]
+		if len(args) == 0 {
+			return errors.New("usage: task NAME --background TASK [ARG...]")
+		}
+	}
+	argv, ok := sp.Tasks[args[0]]
+	if !ok {
+		return fmt.Errorf("unknown task %q", args[0])
+	}
+	argv = append(argv, args[1:]...)
+	if !background {
+		return s.Run(ctx, sp, argv, in, out, errout)
+	}
+	id, err := s.StartBackgroundTask(ctx, sp, args[0], argv)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, id)
+	return err
+}

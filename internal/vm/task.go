@@ -1,0 +1,363 @@
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
+
+package vm
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"syscall"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+const (
+	taskFormatVersion = 1
+	taskOutputLimit   = 256 << 10
+	taskRecordLimit   = 2 << 20
+)
+
+var taskRunID = regexp.MustCompile(`^[a-f0-9]{32}$`)
+
+type taskStatus struct {
+	Version         int    `json:"version"`
+	ID              string `json:"id"`
+	Task            string `json:"task"`
+	State           string `json:"state"`
+	ExitCode        *int   `json:"exit_code,omitempty"`
+	Error           string `json:"error,omitempty"`
+	StdoutTruncated bool   `json:"stdout_truncated"`
+	StderrTruncated bool   `json:"stderr_truncated"`
+}
+
+type taskRecord struct {
+	taskStatus
+	InstanceID string   `json:"instance_id"`
+	Argv       []string `json:"argv,omitempty"`
+}
+
+type BackgroundTaskResult struct {
+	taskStatus
+	Stdout string `json:"stdout"`
+	Stderr string `json:"stderr"`
+}
+
+func (s Store) taskRunDir(sp Spec, id string) (string, error) {
+	if !taskRunID.MatchString(id) {
+		return "", errors.New("invalid background task run ID")
+	}
+	dir, err := s.Dir(sp.Name)
+	if err != nil {
+		return "", err
+	}
+	runs := filepath.Join(dir, "runs")
+	path := filepath.Join(runs, id)
+	for _, check := range []string{runs, path} {
+		info, err := os.Lstat(check)
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("%s is not a background task directory", check)
+		}
+	}
+	return path, nil
+}
+
+func readTaskFile(path string, limit int64) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, fmt.Errorf("invalid or oversized background task file %s", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("oversized background task file %s", path)
+	}
+	return data, err
+}
+
+func readTaskRecord(dir string, sp Spec, id string) (taskRecord, error) {
+	var record taskRecord
+	data, err := readTaskFile(filepath.Join(dir, "status.json"), taskRecordLimit)
+	if err != nil {
+		return record, err
+	}
+	if err := json.Unmarshal(data, &record); err != nil {
+		return record, err
+	}
+	if record.Version != taskFormatVersion {
+		return record, fmt.Errorf("unsupported background task format %d", record.Version)
+	}
+	if record.InstanceID != sp.ID || record.ID != id {
+		return record, errors.New("background task identity changed")
+	}
+	switch record.State {
+	case "starting", "running", "completed", "failed":
+		return record, nil
+	default:
+		return record, fmt.Errorf("unknown background task state %q", record.State)
+	}
+}
+
+func writeTaskRecord(dir string, record taskRecord) error {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	if len(data) > taskRecordLimit {
+		return errors.New("background task metadata exceeds its size limit")
+	}
+	path := filepath.Join(dir, "status.json")
+	deadline := time.Now().Add(2 * time.Second)
+	const sharingViolation = syscall.Errno(32)
+	for {
+		err := writeAtomic(path, data)
+		var rename *os.LinkError
+		if runtime.GOOS != "windows" || !errors.As(err, &rename) ||
+			(!errors.Is(err, sharingViolation) && !errors.Is(err, os.ErrPermission)) || time.Now().After(deadline) {
+			return err
+		}
+		// A concurrent Windows client can briefly keep the previous record open.
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+// StartBackgroundTask starts a detached worker. The caller's session lock
+// protects the instance until the worker has published its running status.
+func (s Store) StartBackgroundTask(ctx context.Context, sp Spec, name string, argv []string) (string, error) {
+	if _, err := s.runtime(sp); err != nil {
+		return "", fmt.Errorf("cannot start background task: %w", err)
+	}
+	instanceDir, err := s.Dir(sp.Name)
+	if err != nil {
+		return "", err
+	}
+	runs := filepath.Join(instanceDir, "runs")
+	if err := os.Mkdir(runs, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	info, err := os.Lstat(runs)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s is not a background task directory", runs)
+	}
+	id := newID()
+	dir := filepath.Join(runs, id)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return "", err
+	}
+	started := false
+	defer func() {
+		if !started {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	record := taskRecord{
+		taskStatus: taskStatus{Version: taskFormatVersion, ID: id, Task: name, State: "starting"},
+		InstanceID: sp.ID, Argv: argv,
+	}
+	if err := writeTaskRecord(dir, record); err != nil {
+		return "", err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	child := exec.Command(exe, "_task-worker", sp.Name, id)
+	child.Env = append(os.Environ(), "KARIBAKO_HOME="+s.Home)
+	child.SysProcAttr = detachedProcess()
+	if err := child.Start(); err != nil {
+		return "", err
+	}
+	started = true
+
+	done := make(chan error, 1)
+	go func() { done <- child.Wait() }()
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for {
+		current, err := readTaskRecord(dir, sp, id)
+		if err != nil {
+			return "", fmt.Errorf("read background task %s: %w", id, err)
+		}
+		if current.State != "starting" {
+			return id, nil
+		}
+		select {
+		case workerErr := <-done:
+			if current, err = readTaskRecord(dir, sp, id); err == nil && current.State != "starting" {
+				return id, nil
+			}
+			return "", fmt.Errorf("background task %s worker exited before startup (%v)", id, workerErr)
+		case <-wait.Done():
+			return "", fmt.Errorf("waiting for background task %s startup: %w", id, wait.Err())
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+type cappedTaskOutput struct {
+	file      *os.File
+	remaining int
+	truncated bool
+}
+
+func (o *cappedTaskOutput) Write(p []byte) (int, error) {
+	n := min(len(p), o.remaining)
+	o.truncated = o.truncated || n < len(p)
+	if n != 0 {
+		written, err := o.file.Write(p[:n])
+		o.remaining -= written
+		if err != nil {
+			return written, err
+		}
+	}
+	// Consume the remaining bytes so an output limit cannot stop the guest job.
+	return len(p), nil
+}
+
+func (s Store) RunBackgroundTask(name, id string) error {
+	session, err := s.SessionLock(name)
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+	sp, err := s.Read(name)
+	if err != nil {
+		return err
+	}
+	dir, err := s.taskRunDir(sp, id)
+	if err != nil {
+		return err
+	}
+	worker, err := acquire(filepath.Join(dir, "worker.lock"))
+	if err != nil {
+		return err
+	}
+	defer worker.Close()
+	record, err := readTaskRecord(dir, sp, id)
+	if err != nil {
+		return err
+	}
+	if record.State != "starting" {
+		return errors.New("background task already started")
+	}
+	argv := record.Argv
+	record.Argv = nil
+	stdout, err := os.OpenFile(filepath.Join(dir, "stdout"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		record.State, record.Error = "failed", err.Error()
+		return writeTaskRecord(dir, record)
+	}
+	defer stdout.Close()
+	stderr, err := os.OpenFile(filepath.Join(dir, "stderr"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		record.State, record.Error = "failed", err.Error()
+		return writeTaskRecord(dir, record)
+	}
+	defer stderr.Close()
+	record.State = "running"
+	if err := writeTaskRecord(dir, record); err != nil {
+		return err
+	}
+	out := &cappedTaskOutput{file: stdout, remaining: taskOutputLimit}
+	errOut := &cappedTaskOutput{file: stderr, remaining: taskOutputLimit}
+	runErr := s.Run(context.Background(), sp, argv, nil, out, errOut)
+	record.StdoutTruncated, record.StderrTruncated = out.truncated, errOut.truncated
+	var exit *ssh.ExitError
+	if runErr == nil {
+		code := 0
+		record.State, record.ExitCode = "completed", &code
+	} else if errors.As(runErr, &exit) {
+		code := exit.ExitStatus()
+		record.State, record.ExitCode = "completed", &code
+	} else {
+		record.State, record.Error = "failed", runErr.Error()
+	}
+	if err := errors.Join(stdout.Sync(), stderr.Sync()); err != nil {
+		record.State, record.Error, record.ExitCode = "failed", err.Error(), nil
+	}
+	return writeTaskRecord(dir, record)
+}
+
+func taskWorkerActive(dir string) (bool, error) {
+	path := filepath.Join(dir, "worker.lock")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("invalid background task lock %s", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	err = lockFile(f, false)
+	if errors.Is(err, syscall.EWOULDBLOCK) || (runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(33))) {
+		return true, nil
+	}
+	return false, err
+}
+
+func (s Store) BackgroundTaskResult(sp Spec, id string) (BackgroundTaskResult, error) {
+	var result BackgroundTaskResult
+	dir, err := s.taskRunDir(sp, id)
+	if err != nil {
+		return result, err
+	}
+	record, err := readTaskRecord(dir, sp, id)
+	if err != nil {
+		return result, err
+	}
+	if record.State == "starting" || record.State == "running" {
+		active, err := taskWorkerActive(dir)
+		if err != nil {
+			return result, err
+		}
+		if !active {
+			// The worker may have published its final result just before releasing the lock.
+			record, err = readTaskRecord(dir, sp, id)
+			if err != nil {
+				return result, err
+			}
+			if record.State == "starting" || record.State == "running" {
+				record.State, record.Error = "interrupted", "worker exited before recording a result"
+			}
+		}
+	}
+	result.taskStatus = record.taskStatus
+	for _, stream := range []struct {
+		file string
+		out  *string
+	}{{"stdout", &result.Stdout}, {"stderr", &result.Stderr}} {
+		data, err := readTaskFile(filepath.Join(dir, stream.file), taskOutputLimit)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return result, err
+		}
+		*stream.out = string(data)
+	}
+	return result, nil
+}

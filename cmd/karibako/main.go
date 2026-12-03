@@ -40,6 +40,8 @@ const usage = `Karibako · local coding sandboxes
   karibako run [--repo PATH] [--config PATH] [--offline] -- COMMAND [ARG...]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME TASK [ARG...]
+  karibako task NAME --background TASK [ARG...]
+  karibako task NAME --result RUN_ID
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service revoke INSTANCE_ID BINDING
   karibako shell NAME
@@ -403,6 +405,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return err
 	}
 	switch op {
+	case "_task-worker":
+		if len(a) != 2 {
+			return errors.New("missing background task sandbox or run ID")
+		}
+		return s.RunBackgroundTask(a[0], a[1])
 	case "verify-export":
 		if len(a) != 2 {
 			return errors.New("usage: verify-export NAME GENERATION")
@@ -654,14 +661,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	a = a[1:]
 	switch op {
 	case "task":
-		if len(a) == 0 {
-			return errors.New("usage: task NAME TASK [ARG...]")
-		}
-		argv, ok := sp.Tasks[a[0]]
-		if !ok {
-			return fmt.Errorf("unknown task %q", a[0])
-		}
-		return s.Run(ctx, sp, append(argv, a[1:]...), in, out, errout)
+		return runTask(ctx, s, sp, a, in, out, errout)
 	case "forward":
 		if len(a) != 2 {
 			return errors.New("usage: forward NAME HOST_PORT GUEST_PORT")
