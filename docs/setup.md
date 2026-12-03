@@ -89,3 +89,23 @@ The build writes `build\karibako.exe`, the static Linux x64 `build\guestbridge`,
 The ZIP includes `THIRD-PARTY.txt` with Go and linked-module license notices and module source locations. QEMU and the Alpine assets are obtained from their upstream distributors during setup.
 
 The Windows CI job runs Go tests, builds the ZIP and verifies the installed CLI version under a Windows Server runner. Run `karibako doctor --boot-test` separately on a Windows 11 WHPX host to check guest execution.
+
+## Windows on Arm evaluation
+
+The v0.1-alpha installer and CLI target Windows x64. On the GitHub-hosted `windows-11-arm` runner, Windows reported `ARM64` and the ARM64 PowerShell process could call the native Windows Hypervisor Platform API. `WHvGetCapability(WHvCapabilityCodeHypervisorPresent)` returned success with `present=0` in that VM. The public bootstrap stopped at its x64 architecture check before activation.
+
+For the lifecycle probe, we verified the published x64 ZIP and ran the CLI under Windows x64 emulation with the pinned QEMU 11.1.0 package. The CLI reported `v0.1-alpha` and pulled the pinned Alpine image. `karibako doctor --json` reported `WHPX partition unavailable: %1 is not a valid Win32 application.` The two-VM fixture stopped at its first `create` with exit status 125, before any guest booted.
+
+To reproduce on the same kind of runner, run `.\install.ps1 -Check` from ARM64 PowerShell. Use the [manual ZIP instructions](#verify-and-install-a-release) and the [QEMU setup steps](#point-karibako-at-qemu) to stage the x64 CLI, then run `karibako doctor --json` and `.\scripts\test-sandbox.ps1 -Karibako PATH_TO_X64_CLI -BaseImage PATH_TO_VERIFIED_ALPINE_IMAGE`. The [probe workflow and results](https://github.com/junzhengca/karibako/actions/runs/47128057328/job/144329824719) record the native API and x64 emulation results. The run qualifies this hosted configuration. A physical Windows Arm host with virtualization available still needs its own lifecycle result.
+
+## Check a plan against team policy
+
+Keep the policy TOML outside the project checkout and select it explicitly with `karibako plan --repo . --policy /path/to/team-policy.toml`. The plan checks the final CPU and memory values, including CLI overrides, and the SHA-256 digests of the selected pack recipes. A rejected plan reports all violations and the limits or allowed digests that would satisfy them.
+
+```toml
+max_vcpus = 4
+max_memory_mib = 4096
+allowed_pack_sha256 = []
+```
+
+An empty `allowed_pack_sha256` denies every pack. Omit a field to leave that rule unrestricted. List a pack's `pack.toml` SHA-256 in `allowed_pack_sha256` to permit that recipe.

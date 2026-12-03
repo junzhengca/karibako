@@ -180,7 +180,22 @@ For automation, `karibako run --receipt result.json -- COMMAND` writes the sandb
 
 Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.
 
+
+Use `karibako --error-format=json COMMAND` to append a JSON error record as the final line of stderr when a command fails. The record contains `code`, `message`, and `exit_code`. The process exits with its usual status, and commands can still write progress or guest output before the record. Branch on `code` and use `message` for display.
+
+| Error code | Meaning |
+| --- | --- |
+| `unknown_instance` | The requested sandbox does not exist. |
+| `busy_lock` | Another operation holds a required lock. |
+| `missing_base` | The command needs a base image that is not available locally. |
+| `dirty_destroy` | The destroy guard detected unexported work or could not verify that it was safe to discard. |
+| `incompatible_state` | The CLI cannot safely read or use the recorded state. |
+| `command_failed` | The command failed for another reason, including a nonzero guest command exit. |
+
 Use `karibako recreate NEW_NAME INSTANCE_ID --offline` to import a retained sandbox's original Git commit into a fresh VM. Get the ID from `karibako inspect NAME`. Karibako uses the original checkout and current project settings, and checks that the recorded commit still exists locally before creating a disk.
+
+
+For an editor that uses OpenSSH, save the output of `karibako ssh-config NAME` to an SSH config file and select its `Host` alias in your editor. Open `/workspace` for a Linux guest or `C:\workspace` for a Windows guest. The profile points to the existing sandbox-specific identity and pins the guest host key. Generate a fresh profile when you replace a sandbox, even if you reuse the name.
 
 ### 2. Export and review before merging
 
@@ -214,7 +229,11 @@ To bring the exported branch into your host checkout, fetch it from the staging 
 
 Run `karibako review-worktree NAME GENERATION DEST` to open a verified commit export in a separate detached worktree. Use an empty directory or a new path. Remove it with `karibako review-worktree remove DEST` after saving or discarding any review edits.
 
+Run `karibako review-packet create NAME GENERATION review.zip --artifact path/to/output` to package a saved commit delta and selected artifacts. Repeat `--artifact` to include more files. The ZIP contains a binary-capable patch, the original export receipt, and a SHA-256 manifest. A teammate can run `karibako review-packet verify review.zip` offline with an empty data home.
+
 The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
+
+Karibako supports SHA-1 and SHA-256 Git repositories. For a SHA-256 repository, use the `staging-sha256.git` directory under your Karibako data home when fetching a commit export. The fetch destination must use the same Git object format.
 
 For scripts, `karibako export NAME --json` returns the immutable generation ID and directory published by that invocation, plus its pinned commit ref when commits were exported. Later exports leave the earlier directory and commit ref available.
 
@@ -223,6 +242,12 @@ To verify a saved generation after destroying its sandbox, run `karibako verify-
 Run `karibako fetch-artifact NAME GENERATION RELATIVE_PATH DESTINATION` to retrieve one verified file. Add `--overwrite` to replace an existing destination.
 
 Use `karibako export-files NAME GENERATION` to list verified artifact paths, sizes, and SHA-256 digests.
+
+Summarize selected exported JUnit reports with `karibako junit NAME GENERATION report.xml OTHER_NAME OTHER_GENERATION junit.xml`. It counts passes, skips, and failures per saved generation and records the original receipt and report path for each failed case. Each report must be verified and at most 8 MiB.
+
+Compare repeated outcomes with `karibako compare-junit TASK NAME GENERATION report.xml TASK OTHER_NAME OTHER_GENERATION report.xml`. Select exports that include commits and artifacts so each result can be grouped by the pinned input commit, task, class, and test name. The counts show how many runs recorded each outcome and identify every source receipt.
+
+After exporting a build, run `karibako provenance record TASK RUN.json GENERATION path/to/binary` while the original sandbox is retained. The record links the binary digest to the run receipt, imported commit, export receipt, and the sandbox's verified pack receipt. Run `karibako provenance find /path/to/copied/binary` to find matching records by content, including after the sandbox is destroyed.
 
 Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION` to compare verified artifact inventories. The JSON output lists only added, removed, or changed files.
 
@@ -234,19 +259,30 @@ Run `karibako exports NAME` to list saved receipt IDs and see which generations 
 
 Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox label. Repeat `--label` to set several. Combine `karibako list --repo PATH --label purpose=test --state running` to match all of the supplied filters.
 
+Use `karibako browse` to see local sandboxes and their boot stages. Enter a sandbox name to inspect its saved resource limits, current overlay allocation, and most recent verified export. You can inspect a stopped sandbox without starting it.
+
 
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
+- Watch guest startup with `karibako logs fix-parser --source console --tail 25 --follow`. Choose `supervisor` for host-side logs or `android` for an emulator log. Use `--tail 0` for new entries only and Ctrl-C to exit.
 - Run `karibako idle NAME 30m` to have an idle sandbox shut down gracefully. Shells, forwards, commands, and background tasks keep the sandbox active. Its disk and task results are available when you start it again. Run `karibako idle NAME` to show the policy or `karibako idle NAME off` to disable it.
 - `karibako destroy fix-parser` verifies that all Git commits and `/artifacts` files have been exported before deleting the VM.
 - If destroy reports an older Git stash, run the printed `git tag` command in the sandbox, then run `karibako export fix-parser --commits` again to preserve it on the host.
 - Run `karibako destroy fix-parser --check` to check for working tree changes, unexported Git commits or refs, and unexported artifacts. The check requires an already running sandbox and leaves it running.
 - Pass `karibako destroy fix-parser --discard` when you intentionally want to wipe the entire disk, including unexported work.
 - If a lifecycle command reports a busy sandbox, close the named Karibako session and retry. An unknown owner can occur when an older CLI or a starting or ending session holds the lock.
+- Save a local checkpoint with `karibako stop NAME` followed by `karibako checkpoint NAME CHECKPOINT`. Checkpoint names are unique within `KARIBAKO_HOME`. Each checkpoint keeps an independent copy of the sandbox overlay, identifies its cached backing image by SHA-256, and saves the firmware files required by UEFI guests. Keep the recorded backing image with the checkpoint. Run `karibako inspect-checkpoint CHECKPOINT` or `karibako compare-checkpoints LEFT RIGHT` to see allocation, the recorded import HEAD, and backing identity.
+- Create a portable package with `karibako archive NAME FILE` after stopping the sandbox. `karibako verify-archive FILE` checks the package and its required base image in the selected `KARIBAKO_HOME`. The package contains the sandbox disk and UEFI firmware, plus the filename and SHA-256 of the required qcow2 backing image. On a compatible host, copy in the verified backing and use `karibako import-archive FILE NAME` with the receiving `KARIBAKO_HOME`. Import recreates access identities and leaves the new sandbox stopped.
 - Run `karibako disk-usage` to see host filesystem allocation for sandbox overlays, export directories, and backing images. The JSON total counts each referenced backing file once, even across several sandboxes. The total covers those paths, excluding unrelated cached images and the staging Git repository. Allocation can change while a guest is running.
 
 Run `karibako cleanup preview --older-than 168h --repo PATH` to see stopped sandboxes whose overlays were last written at least a week ago. Add repeatable `--label KEY=VALUE` filters to narrow the selection. The JSON includes each immutable sandbox ID, allocated overlay bytes, and whether guest work must still be checked. Preview leaves the guests stopped and keeps their exports.
 
 Save the preview JSON to a file, review the selection, and run `karibako cleanup apply SELECTION.json`. Apply checks the original instance ID and overlay timestamp, starts each eligible stopped guest to check for unexported work, and uses the same preservation guard as `destroy`. The JSON result explains each skipped sandbox. Exports remain available after cleanup.
+
+Run `karibako restore CHECKPOINT NEW_NAME` to turn a checkpoint into a separate stopped sandbox. The new sandbox has a fresh instance ID and SSH keys. It has no inherited service grants. Linux restore uses a cached Alpine helper and supports ext4 root filesystems. Windows restore uses the guest’s existing CIDATA provisioning runner in an isolated boot before publishing the new sandbox.
+
+Run `karibako compact NAME` on a stopped sandbox to reduce host disk use. On Linux ext4 guests it discards unused filesystem blocks in a private copy before conversion. Karibako checks the replacement and reports host bytes before and after compaction.
+
+Run `karibako grow NAME SIZE_GIB` to increase a stopped Linux sandbox’s root disk. The root filesystem must be ext4. For a partitioned root disk, the guest must include `growpart`. The size is the new total in GiB. Karibako verifies the resized disk before replacing the original.
 
 ### Set a shared VM memory budget
 
@@ -261,6 +297,8 @@ The limit caps the sum of configured VM RAM for starting and running sandboxes t
 Run `karibako start NAME --wait` to queue for memory. When capacity becomes available, the earliest request that fits starts. Press Ctrl+C to leave the queue. A sandbox configured to use more than the entire budget is rejected immediately. A queued CLI holds a temporary filesystem lock, which the OS releases when that CLI exits.
 
 ## Project configuration, packs, and host services
+
+Create a minimal manifest with `karibako init --task test -- go test ./...`, then inspect it with `karibako plan --repo .`. Use `--distro ubuntu` for a different Linux preset or select a prepared Windows base with `--guest windows --image FILE --image-sha256 HEX`. The command preserves an existing `karibako.toml`.
 
 Add a `karibako.toml` in your checkout root to declare VM resources, one-time setup hooks, and reusable tasks. The CLI reads this file from your host checkout even when importing an older Git ref, and a failing setup hook leaves the sandbox running so you can inspect it.
 
@@ -283,6 +321,26 @@ test = ["sh", "scripts/test.sh"]
 - **Host service grants** let you expose a specific host HTTP endpoint (such as a read-only Bazel cache or local sidecar) to one checkout without giving the VM general network access. To withdraw a binding from a running sandbox, get its instance ID from `karibako inspect NAME` and run `karibako service revoke INSTANCE_ID BINDING`. This denies new calls immediately and stays in effect when the sandbox restarts. Calls already admitted can finish. If the sandbox is still running under a previous supervisor version, restart it with the current CLI before revoking.
 
 See [Extensions and examples](docs/extensions.md) for working offline Go pack, Bazel cache, HTTP sidecar, and port-forwarding setups.
+
+### Select a project profile
+
+```toml
+[profiles.quick.resources]
+vcpus = 1
+memory_mib = 512
+
+[profiles.quick.tasks]
+test = ["sh", "scripts/test.sh", "smoke"]
+
+[profiles.integration.resources]
+vcpus = 4
+memory_mib = 4096
+
+[profiles.integration.tasks]
+test = ["sh", "scripts/test.sh", "integration"]
+```
+
+Select a profile with `--profile` when planning, creating, or running a sandbox. The profile replaces the resources and task names it declares and inherits the rest of the project settings. Explicit resource flags take precedence. For example, `karibako plan --repo . --profile integration --memory 3072` shows the selected profile and the source of each resolved resource value.
 
 ### Run tasks across multiple Git refs
 
@@ -329,6 +387,10 @@ LOCALE_LABEL = "雪 and spaces"
 Values are applied to that task's guest process and its children. They do not expand shell expressions or host variables, and other tasks keep their own guest environment. Keep secrets out of this table because plans and saved tasks include its literal values.
 
 Add `timeout = "30s"` to the task table alongside `argv`. Karibako measures elapsed time in the guest. If the deadline expires, it terminates the task and its process group, reports the timeout on stderr, and returns exit code 124. A program that exits with code 124 on its own keeps its ordinary result without a timeout report.
+
+Use `karibako task NAME --receipt FILE TASK` to record a foreground task's elapsed time and the sandbox resources. The timing includes task prerequisites and excludes sandbox boot and any loopback wait.
+
+Run `karibako compare-timings --before old-1.json --before old-2.json --after new-1.json` to compare sets of successful named-task runs. The report shows sample counts, median elapsed time, and the difference when the recorded host and guest settings and task profiles match. A mismatch identifies the receipt and suppresses the timing comparison.
 
 Use `needs` to run named prerequisites first:
 
@@ -433,6 +495,8 @@ All three hosts share the same guest `yamux` protocol and export model while usi
 | File locking | `LockFileEx` (shared / exclusive, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) |
 | Default `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` | `~/Library/Caches/Karibako` |
 | Detailed guide | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (Native KVM & WSL2) architecture](docs/architecture-linux.md) | [macOS (HVF) architecture](docs/architecture-macos.md) |
+
+Use `karibako support-bundle NAME report.tar.gz --check` to preview a local diagnostic archive. Run the command without `--check` to write it. The archive contains host check codes, component versions, and up to 256 redacted lines per existing log. Log lines are reduced to recognized diagnostic events or a redaction marker. Review the archive before sharing it.
 
 ## Isolation and limits
 
