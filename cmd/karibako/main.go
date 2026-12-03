@@ -73,6 +73,7 @@ const usage = `Karibako · local coding sandboxes
   karibako cleanup apply SELECTION.json
   karibako archive NAME FILE
   karibako verify-archive FILE
+  karibako import-archive FILE NAME
 
 List accepts --json, --repo PATH, --label KEY=VALUE, and --state running|stopped.
 Create copies a committed Git ref, or initializes an empty guest repository.
@@ -950,6 +951,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return cleanupApply(ctx, s, a[1], out)
 		}
 		return errors.New("usage: cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE] | cleanup apply SELECTION.json")
+	case "import-archive":
+		if len(a) != 2 {
+			return errors.New("usage: import-archive FILE NAME")
+		}
+		sp, err := s.ImportArchive(ctx, a[0], a[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, sp)
 	case "verify-archive":
 		if len(a) != 1 {
 			return errors.New("usage: verify-archive FILE")
