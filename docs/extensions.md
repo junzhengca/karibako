@@ -18,6 +18,15 @@ If a setup hook fails, inspect the retained guest and run `karibako resume-setup
 To start a manifest from selected payloads, run `karibako pack init --dir /path/to/payloads tool LICENSE > pack.toml`. Pass relative paths under the chosen directory. The command writes TOML with sorted paths, SHA-256 digests, and the executable bits reported by the host filesystem. Put the manifest and the selected files in the installed pack directory, preserving their relative paths.
 
 
+To install from a local archive, package `pack.toml` and its declared payloads at the archive root. Pass the expected SHA-256 from the archive's publisher. Both plain tar and gzip-compressed tar archives are supported.
+
+```sh
+karibako pack install --sha256 ARCHIVE_SHA256 go 1.27.4 go-pack.tar.gz
+```
+
+The command prints the SHA-256 of `pack.toml` for the project pin below. It verifies the archive and each declared payload before publishing the version in the local pack store. You can rerun an interrupted install. Use a new version to install a different recipe.
+
+
 Place a `pack.toml` and its payloads in `$KARIBAKO_HOME/packs/<name>/<version>/` on the host. The default home is `%LOCALAPPDATA%\Karibako`. For example, put the official Linux amd64 Go 1.27.4 archive alongside this manifest under `packs/go/1.27.4/`, named `go.tar.gz`. The host verifies the bytes copied into the guest against the declared digest. The guest can compile offline. [Go downloads and checksums](https://go.dev/dl/)
 
 ```toml

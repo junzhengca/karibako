@@ -5,6 +5,11 @@ import (
 	"io"
 )
 
+// ResolveImportCommit pins a Git ref using the same rules as committed imports.
+func ResolveImportCommit(repo, ref string) (string, error) {
+	return resolveImportCommit(repo, ref)
+}
+
 // CheckRecordedCommit verifies that a retained revision and its objects are
 // present in the original local checkout before a new VM is allocated.
 func CheckRecordedCommit(repo, commit string) error {

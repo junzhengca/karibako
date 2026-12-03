@@ -138,6 +138,11 @@ func (s Store) memoryTicketReady(ctx context.Context, sp Spec, ticket string) (b
 
 // StartWaiting waits for memory admission before applying the boot timeout.
 func (s Store) StartWaiting(ctx context.Context, sp Spec, reportWaiting func()) error {
+	return s.StartWaitingWithProgress(ctx, sp, reportWaiting, nil)
+}
+
+// StartWaitingWithProgress also reports the completed boot stages.
+func (s Store) StartWaitingWithProgress(ctx context.Context, sp Spec, reportWaiting func(), reportStage func(string)) error {
 	var ticket string
 	if !s.Running(sp) {
 		request, err := s.enqueueMemory(ctx, sp)
@@ -172,5 +177,5 @@ func (s Store) StartWaiting(ctx context.Context, sp Spec, reportWaiting func()) 
 			}
 		}
 	}
-	return s.startWithProgress(ctx, sp, nil, ticket)
+	return s.startWithProgress(ctx, sp, reportStage, ticket)
 }
