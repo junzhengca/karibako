@@ -238,6 +238,10 @@ const (
 
 // StartWithProgress optionally reports completed boot stages in order.
 func (s Store) StartWithProgress(ctx context.Context, sp Spec, report func(string)) error {
+	return s.startWithProgress(ctx, sp, report, "")
+}
+
+func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(string), memoryTicket string) error {
 	stages := []string{"VM launch", "bridge readiness", "SSH"}
 	completed := 0
 	progress := func(count int) {
@@ -249,7 +253,7 @@ func (s Store) StartWithProgress(ctx context.Context, sp Spec, report func(strin
 		}
 	}
 	for attempt := 1; ; attempt++ {
-		err := s.startOnce(ctx, sp, progress, report != nil)
+		err := s.startOnce(ctx, sp, progress, report != nil, memoryTicket)
 		if !errors.Is(err, errIntelHVFTimerPanic) {
 			return err
 		}
@@ -263,7 +267,7 @@ func (s Store) StartWithProgress(ctx context.Context, sp Spec, report func(strin
 	}
 }
 
-func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge bool) error {
+func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge bool, memoryTicket string) error {
 	dir, _ := s.Dir(sp.Name)
 	console := filepath.Join(dir, "console.log")
 	var exited <-chan error
@@ -284,7 +288,11 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 		if err != nil {
 			return err
 		}
-		child := exec.Command(exe, "_supervise", sp.Name)
+		args := []string{"_supervise", sp.Name}
+		if memoryTicket != "" {
+			args = append(args, memoryTicket)
+		}
+		child := exec.Command(exe, args...)
 		child.Stdout = log
 		child.Stderr = log
 		child.Env = append(os.Environ(), "KARIBAKO_HOME="+s.Home)
