@@ -1,0 +1,29 @@
+name: Beta Windows image alias
+on:
+  push:
+    branches: [codex/beta-windows-alias-current-proof]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - name: Resolve and check Windows image digests
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\scripts\build.ps1
+          $tmp = Join-Path $env:RUNNER_TEMP 'alias-qemu'
+          $env:KARIBAKO_QEMU_DIR = & .\scripts\install-qemu.ps1 -InstallRoot $tmp
+          $errList = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path internal\seed\user-data.ps1).Path, [ref]$null, [ref]$errList) | Out-Null
+          if ($errList) { throw ($errList | Out-String) }
+          python scripts/beta-windows-alias-proof.py .\build\karibako.exe
+          if ($LASTEXITCODE) { throw 'Alias fixture failed.' }
