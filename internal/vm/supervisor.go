@@ -121,7 +121,7 @@ func (s Store) Supervise(name string) error {
 		return err
 	}
 	dir, _ := s.Dir(name)
-	lock, err := acquire(filepath.Join(dir, "running.lock"))
+	lock, err := s.admit(sp)
 	if err != nil {
 		return err
 	}

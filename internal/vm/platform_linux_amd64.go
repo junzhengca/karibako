@@ -36,6 +36,8 @@ func lockFile(f *os.File, exclusive bool) error {
 	return unix.Flock(int(f.Fd()), mode|unix.LOCK_NB)
 }
 
+func lockBusy(err error) bool { return errors.Is(err, unix.EWOULDBLOCK) }
+
 func detachedProcess() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true} }
 
 func startVMM(cmd *exec.Cmd) (func(), error) {

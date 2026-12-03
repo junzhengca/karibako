@@ -227,12 +227,7 @@ func (s Store) startOnce(ctx context.Context, sp Spec) error {
 	var log *os.File
 	var logOffset int64
 	if !s.Running(sp) {
-		// An unresponsive supervisor still owns its disk until the OS releases the running lock.
-		lock, err := acquire(filepath.Join(dir, "running.lock"))
-		if err != nil {
-			return err
-		}
-		lock.Close()
+		// The supervisor checks the running lock together with host memory admission.
 		exe, err := os.Executable()
 		if err != nil {
 			return err
