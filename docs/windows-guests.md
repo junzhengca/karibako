@@ -87,6 +87,18 @@ karibako export win-build --commits --artifacts
 karibako destroy win-build
 ```
 
+### Use an owner-managed image alias
+
+Store aliases outside the checkout in `$KARIBAKO_HOME\windows-images.toml`. Each alias points to a filename in the same home's `images` directory and an exact SHA-256 digest.
+
+```toml
+[images.dotnet-lts]
+image = "windows-dotnet-lts.qcow2"
+sha256 = "<64-character SHA-256 of windows-dotnet-lts.qcow2>"
+```
+
+Set `image_alias = "dotnet-lts"` alongside `os = "windows"` in `[guest]`, or use `--guest windows --image-alias dotnet-lts`. Omit `image` and `sha256` when selecting an alias. The plan shows the alias, resolved filename, and pinned digest. Creation hashes the local file before starting QEMU. A mismatch requires the original file, or a deliberate change to the alias's filename and digest for a new base. Existing sandboxes keep their original backing path and digest.
+
 ## How Windows guests work under the hood
 
 Windows guests use the same host CLI lifecycle and export commands as Linux guests. They have Windows-specific provisioning and guest paths.
