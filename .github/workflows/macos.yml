@@ -172,7 +172,8 @@ jobs:
         run: python3 scripts/test-upgrade.py "$INSTALLED_CLI" "$PWD/build/darwin-${{ matrix.arch }}/karibako" "$BASE_IMAGE"
       - name: Run HVF sandbox lifecycle test
         if: steps.probe.outputs.hv == '1' && needs.changes.outputs.lifecycle == 'true'
-        timeout-minutes: 12
+        # Intel also exercises two slow software-acceleration recovery boots.
+        timeout-minutes: ${{ matrix.arch == 'amd64' && 18 || 12 }}
         run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --sequential
       - name: Verify image pull and doctor diagnostics without nested HVF
         if: needs.changes.outputs.vm == 'true' && steps.probe.outputs.hv != '1'
