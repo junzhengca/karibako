@@ -39,7 +39,7 @@ const usage = `Karibako · local coding sandboxes
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
-  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako plan [--policy FILE] [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
   karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
   karibako recreate NAME INSTANCE_ID [--offline]
@@ -183,14 +183,14 @@ type options struct {
 }
 
 func parseOptions(args []string, home string) (options, error) {
-	return parseSandboxOptions(args, home, nil, nil, nil)
+	return parseSandboxOptions(args, home, nil, nil, nil, nil)
 }
 
 func parseOptionsWithPackReport(args []string, home string, report func(error)) (options, error) {
-	return parseSandboxOptions(args, home, report, nil, nil)
+	return parseSandboxOptions(args, home, report, nil, nil, nil)
 }
 
-func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions) (options, error) {
+func parseSandboxOptions(args []string, home string, report func(error), receiptPath, policyPath *string, matrix *matrixOptions) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -251,6 +251,15 @@ func parseSandboxOptions(args []string, home string, report func(error), receipt
 				return errors.New("receipt file path is empty")
 			}
 			*receiptPath = path
+			return nil
+		})
+	}
+	if policyPath != nil {
+		fs.Func("policy", "apply a host team policy TOML file", func(path string) error {
+			if path == "" {
+				return errors.New("team policy file path is empty")
+			}
+			*policyPath = path
 			return nil
 		})
 	}
@@ -778,7 +787,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if op == "run" {
 			receiptPath = new(string)
 		}
-		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath, nil)
+		var policyPath *string
+		if op == "plan" {
+			policyPath = new(string)
+		}
+		o, err := parseSandboxOptions(a, s.Home, nil, receiptPath, policyPath, nil)
 		if err != nil {
 			return err
 		}
@@ -786,6 +799,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		if op == "plan" {
+			if *policyPath != "" {
+				if err := o.config.CheckTeamPolicy(*policyPath, o.repo); err != nil {
+					return err
+				}
+			}
 			plan := map[string]any{
 				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": o.config.Guest.OS + "/" + vm.GuestArch,
 				"firmware": o.config.Guest.Firmware, "network": "none",

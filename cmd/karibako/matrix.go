@@ -55,7 +55,7 @@ type matrixCell struct {
 
 func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Writer) error {
 	var flags matrixOptions
-	o, err := parseSandboxOptions(args, s.Home, nil, nil, &flags)
+	o, err := parseSandboxOptions(args, s.Home, nil, nil, nil, &flags)
 	if err != nil {
 		return err
 	}
