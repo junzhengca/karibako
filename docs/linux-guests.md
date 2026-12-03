@@ -1,6 +1,8 @@
 # Linux guest images
 
-Karibako uses Alpine 3.23.4 by default. To switch to Ubuntu 24.04 or Debian 12, set `guest.distro` in the checkout's `karibako.toml` or in a file passed with `--config`.
+Karibako uses Alpine 3.23.4 by default on all supported hosts. This guide covers Linux guests, including those launched from the native Windows CLI. See [Windows guest VMs](windows-guests.md) for Windows image preparation.
+
+To switch to Ubuntu 24.04 or Debian 12, set `guest.distro` in the checkout's `karibako.toml` or in a file passed with `--config`.
 
 ```toml
 [guest]

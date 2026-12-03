@@ -1,8 +1,10 @@
 # Windows x64 setup
 
-For a first installation or an upgrade, run the [Windows bootstrap in the README](https://github.com/junzhengca/karibako#install-or-upgrade) under your regular Windows account. It installs the release and missing host tools, configures the user PATH, pulls the guest image, and checks a real boot. If enabling Windows Hypervisor Platform requires a restart, rerun the bootstrap afterward.
+For a first installation or an upgrade, run the [Windows bootstrap in the README](https://github.com/junzhengca/karibako#install-or-upgrade) under your regular Windows account. It installs the release and missing host tools, configures the user PATH, pulls the default Alpine Linux guest image, and checks a real boot. If enabling Windows Hypervisor Platform requires a restart, rerun the bootstrap afterward.
 
 The instructions below cover manual installation, offline machines, and development builds. For manual installation, use Windows PowerShell 5.1 or PowerShell 7 and install Git for Windows. [Git for Windows](https://gitforwindows.org/)
+
+On a native Windows x64 host, choose a [Linux guest image](linux-guests.md) or prepare a [Windows guest VM](windows-guests.md). For mobile tests, use a host-run [Android emulator](android.md) with a Linux sandbox or connect to an [iOS Simulator worker](ios.md) on a Mac.
 
 ## Enable hardware virtualization
 

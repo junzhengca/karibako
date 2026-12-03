@@ -32,6 +32,6 @@ Idle shutdown is off for existing sandboxes. The policy lives in a versioned `id
 
 ## Publish
 
-Upload all release archives and checksum files to a draft at the tested revision. Compare the uploaded bytes with the tested artifacts, then publish the release. Mark preview versions as prereleases. Coordinate updating the README entry points on `main` with asset availability so new installs and upgrades resolve. Release notes list exact supported hosts, verification results and any migration steps or limitations.
+Upload all release archives and checksum files to a draft at the tested revision. Compare the uploaded bytes with the tested artifacts, then publish the release. Mark preview versions as prereleases. Verify that the published archives and checksums are downloadable before merging changes to the installer pins or README release links on `main`. Release notes list exact supported hosts, verification results and any migration steps or limitations.
 
 Keep published tags and assets immutable. Correct a broken release by publishing a new version. Leave older release assets available for recovery and keep previous per-version installations while running supervisors may need them.
