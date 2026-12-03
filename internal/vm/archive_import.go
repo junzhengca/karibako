@@ -15,6 +15,11 @@ import (
 
 // ImportArchive verifies and rekeys a stopped sandbox in this store before publishing it.
 func (s Store) ImportArchive(ctx context.Context, path, name string) (Spec, error) {
+	images, err := s.LockImages(ctx)
+	if err != nil {
+		return Spec{}, err
+	}
+	defer images.Close()
 	destination, lock, err := s.restoreDestination(name)
 	if err != nil {
 		return Spec{}, err
@@ -56,7 +61,7 @@ func (s Store) ImportArchive(ctx context.Context, path, name string) (Spec, erro
 		return Spec{}, fmt.Errorf("check imported overlay: %w: %s", err, output)
 	}
 	sp.Repo, sp.ConfigPath = "", ""
-	return s.publishRestore(ctx, stage, destination, sp, saved.Backing)
+	return s.publishRestore(ctx, stage, destination, sp, saved.Backing, saved.Packs)
 }
 
 // Reject external data before QEMU opens an untrusted archive payload on the host.

@@ -259,6 +259,8 @@ Run `karibako exports NAME` to list saved receipt IDs and see which generations 
 
 Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox label. Repeat `--label` to set several. Combine `karibako list --repo PATH --label purpose=test --state running` to match all of the supplied filters.
 
+Use `karibako browse` to see local sandboxes and their boot stages. Enter a sandbox name to inspect its saved resource limits, current overlay allocation, and most recent verified export. You can inspect a stopped sandbox without starting it.
+
 
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
 - Watch guest startup with `karibako logs fix-parser --source console --tail 25 --follow`. Choose `supervisor` for host-side logs or `android` for an emulator log. Use `--tail 0` for new entries only and Ctrl-C to exit.
@@ -277,6 +279,10 @@ Run `karibako cleanup preview --older-than 168h --repo PATH` to see stopped sand
 Save the preview JSON to a file, review the selection, and run `karibako cleanup apply SELECTION.json`. Apply checks the original instance ID and overlay timestamp, starts each eligible stopped guest to check for unexported work, and uses the same preservation guard as `destroy`. The JSON result explains each skipped sandbox. Exports remain available after cleanup.
 
 Run `karibako restore CHECKPOINT NEW_NAME` to turn a checkpoint into a separate stopped sandbox. The new sandbox has a fresh instance ID and SSH keys. It has no inherited service grants. Linux restore uses a cached Alpine helper and supports ext4 root filesystems. Windows restore uses the guest’s existing CIDATA provisioning runner in an isolated boot before publishing the new sandbox.
+
+Run `karibako compact NAME` on a stopped sandbox to reduce host disk use. On Linux ext4 guests it discards unused filesystem blocks in a private copy before conversion. Karibako checks the replacement and reports host bytes before and after compaction.
+
+Run `karibako grow NAME SIZE_GIB` to increase a stopped Linux sandbox’s root disk. The root filesystem must be ext4. For a partitioned root disk, the guest must include `growpart`. The size is the new total in GiB. Karibako verifies the resized disk before replacing the original.
 
 ### Set a shared VM memory budget
 
@@ -316,6 +322,26 @@ test = ["sh", "scripts/test.sh"]
 
 See [Extensions and examples](docs/extensions.md) for working offline Go pack, Bazel cache, HTTP sidecar, and port-forwarding setups.
 
+### Select a project profile
+
+```toml
+[profiles.quick.resources]
+vcpus = 1
+memory_mib = 512
+
+[profiles.quick.tasks]
+test = ["sh", "scripts/test.sh", "smoke"]
+
+[profiles.integration.resources]
+vcpus = 4
+memory_mib = 4096
+
+[profiles.integration.tasks]
+test = ["sh", "scripts/test.sh", "integration"]
+```
+
+Select a profile with `--profile` when planning, creating, or running a sandbox. The profile replaces the resources and task names it declares and inherits the rest of the project settings. Explicit resource flags take precedence. For example, `karibako plan --repo . --profile integration --memory 3072` shows the selected profile and the source of each resolved resource value.
+
 ### Run tasks across multiple Git refs
 
 ```sh
@@ -327,6 +353,8 @@ The matrix uses the configured tasks from the same host project configuration fo
 Karibako stops each sandbox after its cell finishes and retains its disk. Use the sandbox name from the manifest with `karibako inspect` or `karibako logs`. Start the sandbox again to interact with the workspace.
 
 Use `--workers N` to run up to N cells at a time. The default is one. The progress output identifies cells waiting for a worker or for shared host memory. Every worker uses the same memory queue as `start --wait`.
+
+Run `karibako matrix retry matrix.json > retried.json` to run unsuccessful cells again in fresh sandboxes. Retry uses the recorded commits even if their refs have moved. It keeps each original outcome and appends new results to that cell's `retries` array. Restore the original project configuration and host grants if their resolved settings changed since the first run.
 
 ### Check offline inputs before starting a sandbox
 

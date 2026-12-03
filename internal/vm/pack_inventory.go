@@ -14,6 +14,27 @@ type recordedPacks struct {
 	Packs   []project.PackPin `json:"packs"`
 }
 
+func readRecordedPacks(dir, name string) ([]project.PackPin, error) {
+	var record recordedPacks
+	if err := readJSON(filepath.Join(dir, "packs.json"), &record); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read pack references for %s: %w", name, err)
+	}
+	if record.Version != 1 {
+		return nil, fmt.Errorf("unsupported pack reference version %d for %s", record.Version, name)
+	}
+	return record.Packs, nil
+}
+
+func writeRecordedPacks(dir string, pins []project.PackPin) error {
+	if len(pins) == 0 {
+		return nil
+	}
+	return writeJSON(filepath.Join(dir, "packs.json"), recordedPacks{Version: 1, Packs: pins})
+}
+
 type PackConsumer struct {
 	Name  string            `json:"name"`
 	ID    string            `json:"id"`
@@ -33,22 +54,18 @@ func (s Store) PackConsumers() ([]PackConsumer, error) {
 		if !entry.IsDir() || !ValidName(name) {
 			continue
 		}
-		var record recordedPacks
-		err := readJSON(filepath.Join(instances, name, "packs.json"), &record)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
+		pins, err := readRecordedPacks(filepath.Join(instances, name), name)
 		if err != nil {
-			return nil, fmt.Errorf("read pack references for %s: %w", name, err)
+			return nil, err
 		}
-		if record.Version != 1 {
-			return nil, fmt.Errorf("unsupported pack reference version %d for %s", record.Version, name)
+		if len(pins) == 0 {
+			continue
 		}
 		sp, err := s.Read(name)
 		if err != nil {
 			return nil, err
 		}
-		consumers = append(consumers, PackConsumer{sp.Name, sp.ID, record.Packs})
+		consumers = append(consumers, PackConsumer{sp.Name, sp.ID, pins})
 	}
 	return consumers, nil
 }

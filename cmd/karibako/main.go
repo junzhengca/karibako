@@ -41,6 +41,7 @@ const usage = `Karibako · local coding sandboxes
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako image prepare [--repo CHECKOUT] [--config FILE]
   karibako image refs SHA256
+  karibako image reclaim preview | image reclaim apply SELECTION.json
   karibako init [--dir DIRECTORY] [--guest linux|windows] --task TASK -- COMMAND [ARG...]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
   karibako pack receipt NAME
@@ -59,6 +60,7 @@ const usage = `Karibako · local coding sandboxes
   karibako task NAME --result RUN_ID
   karibako task NAME --cancel RUN_ID
   karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N]
+  karibako matrix retry MATRIX.json
   karibako forward NAME HOST_PORT GUEST_PORT
   karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
   karibako service revoke INSTANCE_ID BINDING
@@ -92,12 +94,15 @@ const usage = `Karibako · local coding sandboxes
   karibako destroy NAME [--discard | --check]
   karibako checkpoint NAME CHECKPOINT
   karibako restore CHECKPOINT NAME
+  karibako compact NAME
+  karibako grow NAME SIZE_GIB
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
   karibako list | inspect NAME
   karibako logs NAME [--source console|supervisor|android] [--tail LINES] [--follow]
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
   karibako disk-usage
+  karibako browse
   karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
   karibako cleanup apply SELECTION.json
   karibako archive NAME FILE
@@ -210,6 +215,7 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	fs.Func("label", "save a key=value label", labelFlag(&o.labels))
 	fs.StringVar(&o.repo, "repo", "", "host checkout")
 	fs.StringVar(&o.bundle, "bundle", "", "local Git bundle")
+	profile := fs.String("profile", "", "named project resource and task profile")
 	fs.StringVar(&o.configPath, "config", "", "project TOML file")
 	o.ref = "HEAD"
 	if matrix == nil {
@@ -306,6 +312,10 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	if len(o.workspacePaths) > 0 && (o.repo == "" || o.snapshot || o.lfs || o.trackedWorktree || o.index || len(o.submodulePaths) > 0) {
 		return o, errors.New("--path requires a committed --repo import without --snapshot, --lfs, --tracked-worktree, --index, or --submodule")
 	}
+	if matrix != nil && matrix.recorded != nil {
+		o.repo = matrix.recorded.Repo
+		o.configPath = matrix.recorded.Inputs.ConfigPath
+	}
 	if o.repo != "" {
 		abs, err := filepath.Abs(o.repo)
 		if err != nil {
@@ -331,7 +341,10 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	if visited["config"] && o.configPath == "" {
 		return o, errors.New("--config requires a nonempty file path")
 	}
-	cfg, err := project.LoadForPlan(o.repo, home, o.configPath, *guestOS, report)
+	if visited["profile"] && *profile == "" {
+		return o, errors.New("--profile requires a name")
+	}
+	cfg, err := project.LoadForProfilePlan(o.repo, home, o.configPath, *guestOS, *profile, report)
 	if err != nil {
 		return o, err
 	}
@@ -341,13 +354,16 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	if visited["guest"] && *guestOS != cfg.Guest.OS {
 		defaults := project.DefaultConfig(*guestOS)
 		if cfg.Guest.OS == project.GuestLinux && *guestOS == project.GuestWindows {
-			if cfg.CPUs == 2 && !visited["cpus"] {
+			usesDefault := func(key string) bool {
+				return cfg.ResourceSources == nil || cfg.ResourceSources[key] == "default"
+			}
+			if cfg.CPUs == 2 && !visited["cpus"] && usesDefault("cpus") {
 				cfg.CPUs = defaults.CPUs
 			}
-			if cfg.MemoryMiB == 1024 && !visited["memory"] {
+			if cfg.MemoryMiB == 1024 && !visited["memory"] && usesDefault("memory_mib") {
 				cfg.MemoryMiB = defaults.MemoryMiB
 			}
-			if cfg.DiskGiB == 12 && !visited["disk"] {
+			if cfg.DiskGiB == 12 && !visited["disk"] && usesDefault("disk_gib") {
 				cfg.DiskGiB = defaults.DiskGiB
 			}
 		}
@@ -373,6 +389,13 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	}
 	if visited["disk"] {
 		cfg.DiskGiB = *disk
+	}
+	if cfg.ResourceSources != nil {
+		for flagName, resource := range map[string]string{"cpus": "cpus", "memory": "memory_mib", "disk": "disk_gib"} {
+			if visited[flagName] {
+				cfg.ResourceSources[resource] = "--" + flagName
+			}
+		}
 	}
 	if err := cfg.Validate(); err != nil {
 		return o, err
@@ -457,6 +480,11 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	if problems := vm.Doctor().Problems; len(problems) > 0 {
 		return sp, errors.New(strings.Join(problems, "; "))
 	}
+	imageLock, err := s.LockImages(ctx)
+	if err != nil {
+		return sp, err
+	}
+	defer imageLock.Close()
 	var base string
 	if o.config.Guest.OS != project.GuestWindows {
 		// A checkout cannot cause host requests to an arbitrary custom URL on create.
@@ -485,6 +513,7 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	}
 	defer lock.Close()
 	sp, err = s.Prepare(name, base, filepath.Join(filepath.Dir(exe), bridgeName), o.repo, o.configPath, o.config, o.labels)
+	imageLock.Close()
 	if err != nil {
 		return sp, err
 	}
@@ -561,6 +590,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	op := args[0]
 	a := args[1:]
+	if op == "browse" {
+		return browseSandboxes(a, in, out)
+	}
 	if op == "version" || op == "--version" {
 		fmt.Fprintln(out, version)
 		return nil
@@ -805,6 +837,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "recreate":
 		return recreate(ctx, s, a, out, errout)
 	case "image":
+		if len(a) > 0 && a[0] == "reclaim" {
+			return imageReclaim(ctx, s, a[1:], out)
+		}
 		if len(a) > 0 && a[0] == "refs" {
 			if len(a) != 2 {
 				return errors.New("usage: image refs SHA256")
@@ -825,6 +860,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if len(o.labels) > 0 {
 			return errors.New("--label is only supported for sandbox creation and planning")
 		}
+		imageLock, err := s.LockImages(ctx)
+		if err != nil {
+			return err
+		}
+		defer imageLock.Close()
 		if a[0] == "prepare" {
 			path, err := s.PrepareSystemdBase(ctx, o.config.Guest)
 			if err == nil {
@@ -901,6 +941,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				"config_source": o.config.Source,
 				"cpus":          o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
 				"tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "pack_files": o.config.Files,
+			}
+			if o.config.Profile != "" {
+				plan["profile"] = o.config.Profile
+				plan["resource_sources"] = o.config.ResourceSources
 			}
 			if len(o.config.TaskOptions) != 0 {
 				plan["task_options"] = o.config.TaskOptions
@@ -1086,9 +1130,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return listSandboxes(s, a, out, errout)
 	}
 	switch op {
-	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "archive":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "compact", "grow":
 	default:
 		return fmt.Errorf("unknown command %q", op)
+	case "archive":
 	}
 	if len(a) == 0 {
 		return fmt.Errorf("%s needs a sandbox name", op)
@@ -1150,6 +1195,28 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	sp = current
 	switch op {
+	case "grow":
+		if len(a) != 1 {
+			return errors.New("usage: grow NAME SIZE_GIB")
+		}
+		size, err := strconv.Atoi(a[0])
+		if err != nil {
+			return errors.New("SIZE_GIB must be an integer")
+		}
+		result, err := s.Grow(ctx, sp, size)
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, result)
+	case "compact":
+		if len(a) != 0 {
+			return errors.New("usage: compact NAME")
+		}
+		result, err := s.Compact(ctx, sp)
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, result)
 	case "checkpoint":
 		if len(a) != 1 {
 			return errors.New("usage: checkpoint NAME CHECKPOINT")
