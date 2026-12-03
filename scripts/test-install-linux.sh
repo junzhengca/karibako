@@ -7,6 +7,8 @@ if [ "${1:-}" != --isolated ]; then
 fi
 user=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
+release=$(sed -n 's/^release=//p' "$repo/install.sh")
+test -n "$release"
 is_wsl2=false
 if [ -r /proc/sys/kernel/osrelease ] && grep -iq 'microsoft.*wsl2' /proc/sys/kernel/osrelease; then
     is_wsl2=true
@@ -64,13 +66,13 @@ else
 fi
 
 bundle old 0 v0.0.1-fixture
-sed 's/v0\.1\.0-preview\.1/v0.0.1-fixture/g' "$repo/install.sh" > old.sh
+sed 's/^release=.*/release=v0.0.1-fixture/' "$repo/install.sh" > old.sh
 setup "$tmp/old.sh"
 [ "$(version)" = old ]
 old=$(readlink "$cli")
 setup "$tmp/old.sh"
 [ "$(readlink "$cli")" = "$old" ]
-bundle new 0 v0.1.0-preview.1
+bundle new 0 "$release"
 sh "$repo/install.sh" --check --user "$user" --asset-directory "$tmp/assets"
 [ "$(readlink "$cli")" = "$old" ]
 touch "$KARIBAKO_HOME/future-state"
@@ -89,17 +91,17 @@ else
     [ ! -e /usr/local/sbin/karibako-kvm ]
 fi
 
-bundle failed 1 v0.1.0-preview.1
+bundle failed 1 "$release"
 reject "$repo/install.sh"
 [ "$(version)" = old ]
 bundle mislabeled 0 different-version
 reject "$repo/install.sh"
 [ "$(version)" = old ]
-bundle new 0 v0.1.0-preview.1
+bundle new 0 "$release"
 echo tamper >> "assets/$archive"
 reject "$repo/install.sh"
 [ "$(readlink "$cli")" = "$old" ]
-bundle new 0 v0.1.0-preview.1
+bundle new 0 "$release"
 echo tamper >> assets/apks/example-1.apk
 reject "$repo/install.sh"
 [ "$(readlink "$cli")" = "$old" ]
@@ -125,7 +127,7 @@ new=$(readlink "$cli")
 echo broken > "$(dirname "$new")/guestbridge"
 setup "$repo/install.sh"
 [ "$(cat "$(dirname "$(readlink "$cli")")/guestbridge")" = bridge ]
-bundle replacement 0 v0.1.0-preview.1
+bundle replacement 0 "$release"
 reject "$repo/install.sh"
 [ "$(version)" = new ]
 rm "$cli"

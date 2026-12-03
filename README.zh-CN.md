@@ -118,7 +118,7 @@ karibako export fix-a --commits --artifacts
 
 ## 安装或升级
 
-当前预览版本为 [v0.1.0-preview.1](https://github.com/junzhengca/karibako/releases/tag/v0.1.0-preview.1)。安装脚本使用预编译二进制，无需提前安装 Go 或克隆代码仓库。
+当前预览版本为 [v0.1-alpha](https://github.com/junzhengca/karibako/releases/tag/v0.1-alpha)。安装脚本使用预编译二进制，无需提前安装 Go 或克隆代码仓库。
 
 **Windows 11 x64** —— 在普通用户权限的 PowerShell 中执行：
 

@@ -2,7 +2,7 @@
 # Install the Karibako release on Linux x86-64 (Ubuntu, Fedora, or Alpine 3.23)
 # or macOS (Apple Silicon arm64 or Intel x86_64).
 set -eu
-release=v0.1.0-preview.1
+release=v0.1-alpha
 archive=karibako-linux-amd64.tar.gz
 lib=/usr/local/lib/karibako
 cli=/usr/local/bin/karibako

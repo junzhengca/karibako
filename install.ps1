@@ -98,7 +98,7 @@ function Install-Karibako([string]$AssetDirectory, [switch]$Check) {
     if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or $env:PROCESSOR_ARCHITEW6432) {
         throw 'Run this installer in x64 PowerShell on Windows 11 x64.'
     }
-    $tag = 'v0.1.0-preview.1'
+    $tag = 'v0.1-alpha'
     $base = "https://github.com/junzhengca/karibako/releases/download/$tag"
     $name = 'karibako-windows-amd64.zip'
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
