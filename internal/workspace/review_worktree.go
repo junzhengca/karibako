@@ -50,6 +50,7 @@ func RemoveReviewWorktree(state, dest string) error {
 	if err != nil {
 		return err
 	}
+	destInfo, _ := os.Lstat(dest)
 	for _, format := range []gitformat.Format{gitformat.SHA1, gitformat.SHA256} {
 		stage := stagingPath(state, format)
 		if err := checkStagingFormat(stage, format); err != nil {
@@ -67,8 +68,15 @@ func RemoveReviewWorktree(state, dest string) error {
 			if !ok {
 				continue
 			}
-			if rel, err := filepath.Rel(dest, filepath.FromSlash(path)); err == nil && rel == "." {
-				return hostGit(stage, []string{"worktree", "remove", "--", dest}, nil, io.Discard)
+			registered := filepath.FromSlash(path)
+			if rel, err := filepath.Rel(dest, registered); err == nil && rel == "." {
+				return hostGit(stage, []string{"worktree", "remove", "--", registered}, nil, io.Discard)
+			}
+			// Git for Windows can report the long name of a worktree requested
+			// through an 8.3-compatible temporary directory alias.
+			if info, err := os.Lstat(registered); err == nil && destInfo != nil && destInfo.IsDir() &&
+				info.IsDir() && os.SameFile(destInfo, info) {
+				return hostGit(stage, []string{"worktree", "remove", "--", registered}, nil, io.Discard)
 			}
 		}
 	}

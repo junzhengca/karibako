@@ -46,8 +46,9 @@ func TestSHA256BundleAndExportAlongsideLegacyStaging(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.ObjectFormat != "sha256" || git(t, filepath.Join(state, "staging-sha256.git"), "rev-parse", result.CommitRef) != tip {
-		t.Fatalf("invalid SHA-256 staging result: %+v", result)
+	pinned, err := hostQuery(filepath.Join(state, "staging-sha256.git"), "rev-parse", result.CommitRef)
+	if err != nil || result.ObjectFormat != "sha256" || pinned != tip {
+		t.Fatalf("invalid SHA-256 staging result: %+v, pinned %q, error %v", result, pinned, err)
 	}
 	saved, err := readReceipt(result.Directory)
 	if err != nil || saved.Head != tip || saved.InitialHEAD != base || saved.Refs["refs/heads/work"] != tip {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/junzhengca/karibako/internal/gitformat"
@@ -84,7 +85,12 @@ func query(run Remote, args ...string) (string, error) {
 }
 
 func hostGit(dir string, args []string, in io.Reader, out io.Writer) error {
-	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-C", dir}, args...)...)
+	config := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "gc.auto=0"}
+	if runtime.GOOS == "windows" {
+		// SHA-256 export refs can exceed Win32 MAX_PATH in ordinary data homes.
+		config = append(config, "-c", "core.longpaths=true")
+	}
+	cmd := exec.Command("git", append(append(config, "-C", dir), args...)...)
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(e), "GIT_") {
 			cmd.Env = append(cmd.Env, e)
