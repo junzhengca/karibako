@@ -56,15 +56,16 @@ type Guest struct {
 type Config struct {
 	manifest         manifest
 	packRequirements []resolvedPackRequirements
-	Source           string              `json:"-"`
-	Guest            Guest               `json:"guest"`
-	CPUs             int                 `json:"vcpus"`
-	MemoryMiB        int                 `json:"memory_mib"`
-	DiskGiB          int                 `json:"disk_gib"`
-	Tasks            map[string][]string `json:"tasks,omitempty"`
-	Hooks            [][]string          `json:"hooks,omitempty"`
-	Files            []File              `json:"files,omitempty"`
-	Services         []Service           `json:"services,omitempty"`
+	Source           string                 `json:"-"`
+	Guest            Guest                  `json:"guest"`
+	CPUs             int                    `json:"vcpus"`
+	MemoryMiB        int                    `json:"memory_mib"`
+	DiskGiB          int                    `json:"disk_gib"`
+	Tasks            map[string][]string    `json:"tasks,omitempty"`
+	TaskOptions      map[string]TaskOptions `json:"task_options,omitempty"`
+	Hooks            [][]string             `json:"hooks,omitempty"`
+	Files            []File                 `json:"files,omitempty"`
+	Services         []Service              `json:"services,omitempty"`
 }
 
 func DefaultConfig(guestOS string) Config {
@@ -234,7 +235,7 @@ type manifest struct {
 		MemoryMiB *int `toml:"memory_mib"`
 		DiskGiB   *int `toml:"disk_gib"`
 	} `toml:"resources"`
-	Tasks map[string][]string `toml:"tasks"`
+	Tasks map[string]any `toml:"tasks"`
 	Hooks struct {
 		Setup [][]string `toml:"setup"`
 	} `toml:"hooks"`
@@ -318,16 +319,14 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
-	cfg.Tasks = project.Tasks
+	cfg.Tasks, cfg.TaskOptions, err = parseTasks(project.Tasks)
+	if err != nil {
+		return Config{}, err
+	}
 	if err := resolvePacks(home, project.Packs, &cfg, reportPackProblem); err != nil {
 		return Config{}, err
 	}
 	cfg.Hooks = append(cfg.Hooks, project.Hooks.Setup...)
-	for name, argv := range cfg.Tasks {
-		if !validName.MatchString(name) || !validArgv(argv) {
-			return Config{}, fmt.Errorf("invalid guest task %q", name)
-		}
-	}
 	for i, argv := range cfg.Hooks {
 		if !validArgv(argv) {
 			return Config{}, fmt.Errorf("invalid argv for guest setup hook %d", i+1)
