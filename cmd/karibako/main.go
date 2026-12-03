@@ -65,6 +65,7 @@ const usage = `Karibako · local coding sandboxes
   karibako list | inspect NAME | logs NAME
   karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
   karibako disk-usage
+  karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
 
 List accepts --json, --repo PATH, --label KEY=VALUE, and --state running|stopped.
 Create copies a committed Git ref, or initializes an empty guest repository.
@@ -860,6 +861,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New("usage: service revoke INSTANCE_ID BINDING")
 		}
 		return s.RevokeService(a[1], a[2])
+	case "cleanup":
+		if len(a) == 0 || a[0] != "preview" {
+			return errors.New("usage: cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]")
+		}
+		return cleanupPreview(s, a[1:], out, errout)
 	case "disk-usage":
 		if len(a) != 0 {
 			return errors.New("usage: disk-usage")

@@ -1,0 +1,85 @@
+//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/junzhengca/karibako/internal/vm"
+)
+
+func TestCleanupPreviewSelectsStoppedProjectByOverlayAge(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "state")
+	t.Setenv("KARIBAKO_HOME", home)
+	repo := filepath.Join(root, "project")
+	if err := os.Mkdir(repo, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	id := "b2222222222222222222222222222222"
+	for _, box := range []struct {
+		name, repo string
+		age        time.Time
+	}{
+		{"older", repo, old},
+		{"fresh", repo, time.Now()},
+		{"other", filepath.Join(root, "different"), old},
+	} {
+		dir := filepath.Join(home, "instances", box.name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		record, err := json.Marshal(vm.Spec{Name: box.name, ID: id, Repo: box.repo, Imported: true, Labels: map[string]string{"purpose": "dev"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "instance.json"), record, 0600); err != nil {
+			t.Fatal(err)
+		}
+		disk := filepath.Join(dir, "disk.qcow2")
+		if err := os.WriteFile(disk, bytes.Repeat([]byte{42}, 4096), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(disk, box.age, box.age); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := cli(context.Background(), []string{"cleanup", "preview", "--repo", repo, "--label", "purpose=dev", "--older-than", "24h"}, nil, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var selection struct {
+		Version   int
+		Sandboxes []struct {
+			Name               string
+			ID                 string
+			ReclaimableBytes   int64 `json:"reclaimable_bytes"`
+			GuestCheckRequired bool  `json:"guest_check_required"`
+		}
+	}
+	if err := json.Unmarshal(out.Bytes(), &selection); err != nil {
+		t.Fatal(err)
+	}
+	if selection.Version != 1 || len(selection.Sandboxes) != 1 {
+		t.Fatalf("unexpected selection: %s", out.Bytes())
+	}
+	row := selection.Sandboxes[0]
+	if row.Name != "older" || row.ID != id || row.ReclaimableBytes <= 0 || !row.GuestCheckRequired {
+		t.Fatalf("unexpected row: %+v", row)
+	}
+	disk, err := os.ReadFile(filepath.Join(home, "instances", "older", "disk.qcow2"))
+	if err != nil || !bytes.Equal(disk, bytes.Repeat([]byte{42}, 4096)) {
+		t.Fatal("preview changed disk")
+	}
+}

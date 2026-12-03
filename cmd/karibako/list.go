@@ -50,19 +50,9 @@ func listSandboxes(s vm.Store, args []string, out, errout io.Writer) error {
 	if fs.NArg() != 0 || (*state != "" && *state != "running" && *state != "stopped") {
 		return errors.New("usage: list [--json] [--repo PATH] [--label KEY=VALUE] [--state running|stopped]")
 	}
-	if *repo != "" {
-		abs, err := filepath.Abs(*repo)
-		if err != nil {
-			return err
-		}
-		resolved, err := filepath.EvalSymlinks(abs)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		*repo = abs
-		if err == nil {
-			*repo = resolved
-		}
+	checkout, err := resolveRepoFilter(*repo)
+	if err != nil {
+		return err
 	}
 	entries, err := os.ReadDir(filepath.Join(s.Home, "instances"))
 	if err != nil {
@@ -83,20 +73,7 @@ func listSandboxes(s vm.Store, args []string, out, errout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if *repo != "" {
-			relative, err := filepath.Rel(*repo, sp.Repo)
-			if sp.Repo == "" || err != nil || relative != "." {
-				continue
-			}
-		}
-		matches := true
-		for k, v := range labels {
-			if sp.Labels[k] != v {
-				matches = false
-				break
-			}
-		}
-		if !matches {
+		if !matchesProject(sp, checkout, labels) {
 			continue
 		}
 		running := s.Running(sp)
@@ -117,4 +94,34 @@ func listSandboxes(s vm.Store, args []string, out, errout io.Writer) error {
 		fmt.Fprintln(out)
 	}
 	return nil
+}
+
+func resolveRepoFilter(repo string) (string, error) {
+	if repo == "" {
+		return "", nil
+	}
+	abs, err := filepath.Abs(repo)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if errors.Is(err, os.ErrNotExist) {
+		return abs, nil
+	}
+	return resolved, err
+}
+
+func matchesProject(sp vm.Spec, repo string, labels map[string]string) bool {
+	if repo != "" {
+		relative, err := filepath.Rel(repo, sp.Repo)
+		if sp.Repo == "" || err != nil || relative != "." {
+			return false
+		}
+	}
+	for k, v := range labels {
+		if sp.Labels[k] != v {
+			return false
+		}
+	}
+	return true
 }
