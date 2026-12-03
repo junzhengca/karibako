@@ -92,6 +92,7 @@ const usage = `Karibako · local coding sandboxes
   karibako checkpoint NAME CHECKPOINT
   karibako restore CHECKPOINT NAME
   karibako compact NAME
+  karibako grow NAME SIZE_GIB
   karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
   karibako idle NAME [DURATION|off]
   karibako list | inspect NAME
@@ -1087,7 +1088,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return listSandboxes(s, a, out, errout)
 	}
 	switch op {
-	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "compact":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "compact", "grow":
 	default:
 		return fmt.Errorf("unknown command %q", op)
 	case "archive":
@@ -1152,6 +1153,19 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	sp = current
 	switch op {
+	case "grow":
+		if len(a) != 1 {
+			return errors.New("usage: grow NAME SIZE_GIB")
+		}
+		size, err := strconv.Atoi(a[0])
+		if err != nil {
+			return errors.New("SIZE_GIB must be an integer")
+		}
+		result, err := s.Grow(ctx, sp, size)
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, result)
 	case "compact":
 		if len(a) != 0 {
 			return errors.New("usage: compact NAME")
