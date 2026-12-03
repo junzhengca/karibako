@@ -217,7 +217,7 @@ Use `karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_G
 
 To recover unfinished tracked changes, run `karibako export NAME --patch > changes.patch` and apply the patch to a clean copy of the guest HEAD. It includes staged and unstaged edits, binary files, and deletions. The sandbox still has unexported work until you commit and export it.
 
-Run `karibako exports NAME` to list saved receipt IDs and see which generations contain commits or artifacts. The catalog is available after the sandbox is destroyed.
+Run `karibako exports NAME` to list saved receipt IDs and see which generations contain commits or artifacts. The catalog is available after the sandbox is destroyed. Run `karibako exports NAME --instance-id ID` to select exports from one original sandbox, even after its name was reused. Earlier receipts appear with `"instance_id": "unattributed"`.
 
 ### 3. Pause, resume, or destroy
 
