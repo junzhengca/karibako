@@ -65,6 +65,12 @@ try {
 <?xml version="1.0" encoding="utf-8"?>
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
   <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <InputLocale>en-US</InputLocale>
+      <SystemLocale>en-US</SystemLocale>
+      <UILanguage>en-US</UILanguage>
+      <UserLocale>en-US</UserLocale>
+    </component>
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <OOBE>
         <HideEULAPage>true</HideEULAPage>
@@ -143,7 +149,7 @@ Copy-Item (Join-Path $share 'edk2-i386-vars.fd') $vars
 $serial = Join-Path $work 'console.log'
 $args = @(
     '-machine','q35','-accel','whpx','-m','4096','-smp','4','-display','none',
-    '-nic','none','-no-reboot','-rtc','base=localtime,driftfix=slew',
+    '-nic','none','-rtc','base=localtime,driftfix=slew',
     '-drive',"if=pflash,format=raw,readonly=on,file=`"$(Join-Path $share 'edk2-x86_64-code.fd')`"",
     '-drive',"if=pflash,format=raw,file=`"$vars`"",
     '-drive',"file=`"$base`",format=qcow2,if=virtio",
