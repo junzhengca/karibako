@@ -76,7 +76,7 @@ func (s Store) Restore(ctx context.Context, checkpoint, name string) (Spec, erro
 			return sp, fmt.Errorf("copy checkpoint %s: %w", file, err)
 		}
 	}
-	return s.publishRestore(ctx, stage, destination, saved.Source, saved.Backing)
+	return s.publishRestore(ctx, stage, destination, saved.Source, saved.Backing, saved.Packs)
 }
 
 func (s Store) restoreDestination(name string) (string, *os.File, error) {
@@ -106,7 +106,7 @@ func prepareRestoreDirectory(destination string) (string, error) {
 	return stage, os.Mkdir(stage, 0700)
 }
 
-func (s Store) publishRestore(ctx context.Context, stage, destination string, sp Spec, backing checkpointBacking) (Spec, error) {
+func (s Store) publishRestore(ctx context.Context, stage, destination string, sp Spec, backing checkpointBacking, packs []project.PackPin) (Spec, error) {
 	sp.Name, sp.ID, sp.Services = filepath.Base(destination), newID(), nil
 	if sp.IsWindowsGuest() {
 		if err := s.rekeyWindowsRestore(ctx, stage, sp, backing); err != nil {
@@ -120,6 +120,9 @@ func (s Store) publishRestore(ctx context.Context, stage, destination string, sp
 		if err := s.rekeyLinuxRestore(ctx, img, stage); err != nil {
 			return Spec{}, err
 		}
+	}
+	if err := writeRecordedPacks(stage, packs); err != nil {
+		return Spec{}, err
 	}
 	if err := writeJSON(filepath.Join(stage, "instance.json"), sp); err != nil {
 		return Spec{}, err
