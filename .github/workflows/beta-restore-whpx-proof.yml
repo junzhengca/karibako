@@ -22,7 +22,8 @@ jobs:
           .\scripts\build.ps1
           $tmp = Join-Path $env:RUNNER_TEMP 'restore-qemu'
           $installer = Join-Path $env:RUNNER_TEMP 'qemu-install-pinned.exe'
-          curl.exe --fail --location --retry 3 --output $installer https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe
+          # The publisher TLS certificate expired. The extraction tool below checks the pinned SHA-512.
+          curl.exe --insecure --fail --location --retry 3 --output $installer https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe
           if ($LASTEXITCODE) { throw 'Pinned QEMU download failed.' }
           $env:KARIBAKO_QEMU_DIR = & .\scripts\install-qemu.ps1 -InstallRoot $tmp -Installer $installer
           $errList = $null
