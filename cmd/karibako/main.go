@@ -53,6 +53,7 @@ const usage = `Karibako · local coding sandboxes
   karibako verify-export NAME GENERATION
   karibako export NAME --patch
   karibako export-files NAME GENERATION
+  karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
   karibako review NAME
   karibako exports NAME
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
@@ -499,6 +500,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintf(out, "%s %s %s\n", *state, a[0], *id)
 		return nil
+	case "compare-artifacts":
+		if len(a) != 4 {
+			return errors.New("usage: compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION")
+		}
+		changes, err := workspace.CompareExportArtifacts(s.Home, a[0], a[1], a[2], a[3])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, changes)
 	case "review":
 		if len(a) != 1 {
 			return errors.New("usage: review NAME")
