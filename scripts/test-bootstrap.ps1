@@ -4,6 +4,8 @@ param()
 $ErrorActionPreference = 'Stop'
 $bootstrap = Join-Path (Split-Path -Parent $PSScriptRoot) 'install.ps1'
 if (!(Test-Path -LiteralPath $bootstrap)) { throw 'The public Windows bootstrap is missing.' }
+$release = [regex]::Match((Get-Content -Raw -LiteralPath $bootstrap), '(?m)^\s*\$tag = ''([A-Za-z0-9.+_-]+)''\r?$')
+if (!$release.Success) { throw 'The public Windows bootstrap is missing its release pin.' }
 . $bootstrap
 
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
@@ -39,7 +41,7 @@ Join-Path $dir.FullName 'karibako.cmd'
 '@
     $cliScript = @'
 @echo off
-if "%*"=="version" (echo v0.1.0-preview.1& exit /b 0)
+if "%*"=="version" (echo RELEASE_VERSION& exit /b 0)
 if "%~1"=="upgrade-check" exit /b COMPATIBILITY_STATUS
 if "%*"=="doctor --json" (echo {"whpx":true,"problems":[]}& exit /b 0)
 if "%*"=="image pull" (echo pulled>"%LOCALAPPDATA%\image-pulled"& exit /b 0)
@@ -50,7 +52,8 @@ echo passed>"%LOCALAPPDATA%\guest-booted"
 exit /b 0
 '@
     function Write-Release([string]$Id, [int]$CompatibilityStatus = 0) {
-        Set-Content -LiteralPath (Join-Path $package.FullName 'karibako.cmd') -Value $cliScript.Replace('COMPATIBILITY_STATUS', [string]$CompatibilityStatus)
+        $fixtureScript = $cliScript.Replace('RELEASE_VERSION', $release.Groups[1].Value)
+        Set-Content -LiteralPath (Join-Path $package.FullName 'karibako.cmd') -Value $fixtureScript.Replace('COMPATIBILITY_STATUS', [string]$CompatibilityStatus)
         Set-Content -LiteralPath (Join-Path $package.FullName 'id') -Value $Id
         Compress-Archive -Path (Join-Path $package.FullName '*') -DestinationPath $archive -Force
         Set-Content -LiteralPath "$archive.sha256" -Value "$((Get-FileHash -LiteralPath $archive).Hash)  $archiveName"
