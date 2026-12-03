@@ -57,6 +57,8 @@ type Config struct {
 	manifest         manifest
 	packRequirements []resolvedPackRequirements
 	Source           string                 `json:"-"`
+	Profile          string                 `json:"profile,omitempty"`
+	ResourceSources  map[string]string      `json:"-"`
 	Guest            Guest                  `json:"guest"`
 	CPUs             int                    `json:"vcpus"`
 	MemoryMiB        int                    `json:"memory_mib"`
@@ -229,14 +231,11 @@ type pack struct {
 }
 
 type manifest struct {
-	Guest     Guest `toml:"guest"`
-	Resources struct {
-		CPUs      *int `toml:"vcpus"`
-		MemoryMiB *int `toml:"memory_mib"`
-		DiskGiB   *int `toml:"disk_gib"`
-	} `toml:"resources"`
-	Tasks map[string]any `toml:"tasks"`
-	Hooks struct {
+	Guest     Guest                      `toml:"guest"`
+	Resources manifestResources          `toml:"resources"`
+	Tasks     map[string]any             `toml:"tasks"`
+	Profiles  map[string]manifestProfile `toml:"profiles"`
+	Hooks     struct {
 		Setup [][]string `toml:"setup"`
 	} `toml:"hooks"`
 	Services []Service `toml:"services"`
@@ -251,16 +250,21 @@ func Load(repo, home string) (Config, error) {
 // LoadFrom uses an explicit project manifest when source is nonempty.
 // Services always use the checkout as their grant scope.
 func LoadFrom(repo, home, source string) (Config, error) {
-	return loadFrom(repo, home, source, nil)
+	return LoadProfile(repo, home, source, "")
+}
+
+// LoadProfile overlays the selected profile before resolving the project.
+func LoadProfile(repo, home, source, profile string) (Config, error) {
+	return loadFrom(repo, home, source, profile, nil)
 }
 
 // LoadForOfflineCheck reports pack resolution failures independently and leaves
 // pack payload reads to the caller, so one broken input cannot mask the others.
-func LoadForOfflineCheck(repo, home, source string, report func(error)) (Config, error) {
-	return loadFrom(repo, home, source, report)
+func LoadForOfflineCheck(repo, home, source, profile string, report func(error)) (Config, error) {
+	return loadFrom(repo, home, source, profile, report)
 }
 
-func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config, error) {
+func loadFrom(repo, home, source, profile string, reportPackProblem func(error)) (Config, error) {
 	cfg := DefaultConfig(GuestLinux)
 	if repo != "" {
 		abs, err := filepath.Abs(repo)
@@ -275,6 +279,9 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 	explicit := source != ""
 	if !explicit {
 		if repo == "" {
+			if profile != "" {
+				return Config{}, fmt.Errorf("project profile %q requires a project manifest", profile)
+			}
 			return cfg, nil
 		}
 		source = filepath.Join(repo, "karibako.toml")
@@ -288,6 +295,9 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 	var project manifest
 	err := readManifest(filepath.Dir(source), filepath.Base(source), "", &project)
 	if !explicit && errors.Is(err, os.ErrNotExist) {
+		if profile != "" {
+			return Config{}, fmt.Errorf("project profile %q requires a project manifest", profile)
+		}
 		return cfg, nil
 	}
 	if err != nil {
@@ -307,19 +317,14 @@ func loadFrom(repo, home, source string, reportPackProblem func(error)) (Config,
 	if cfg.Guest.OS == "" {
 		cfg.Guest.OS = GuestLinux
 	}
-	if project.Resources.CPUs != nil {
-		cfg.CPUs = *project.Resources.CPUs
-	}
-	if project.Resources.MemoryMiB != nil {
-		cfg.MemoryMiB = *project.Resources.MemoryMiB
-	}
-	if project.Resources.DiskGiB != nil {
-		cfg.DiskGiB = *project.Resources.DiskGiB
+	tasks, err := cfg.applyProfile(project, profile)
+	if err != nil {
+		return Config{}, err
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
-	cfg.Tasks, cfg.TaskOptions, err = parseTasks(project.Tasks)
+	cfg.Tasks, cfg.TaskOptions, err = parseTasks(tasks)
 	if err != nil {
 		return Config{}, err
 	}

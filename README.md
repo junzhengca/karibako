@@ -286,6 +286,26 @@ test = ["sh", "scripts/test.sh"]
 
 See [Extensions and examples](docs/extensions.md) for working offline Go pack, Bazel cache, HTTP sidecar, and port-forwarding setups.
 
+### Select a project profile
+
+```toml
+[profiles.quick.resources]
+vcpus = 1
+memory_mib = 512
+
+[profiles.quick.tasks]
+test = ["sh", "scripts/test.sh", "smoke"]
+
+[profiles.integration.resources]
+vcpus = 4
+memory_mib = 4096
+
+[profiles.integration.tasks]
+test = ["sh", "scripts/test.sh", "integration"]
+```
+
+Select a profile with `--profile` when planning, creating, or running a sandbox. The profile replaces the resources and task names it declares and inherits the rest of the project settings. Explicit resource flags take precedence. For example, `karibako plan --repo . --profile integration --memory 3072` shows the selected profile and the source of each resolved resource value.
+
 ### Run tasks across multiple Git refs
 
 ```sh

@@ -28,6 +28,15 @@ func (c Config) CompareManifest(data []byte) (map[string]declarationDifference, 
 	if !maps.EqualFunc(active.Tasks, ref.Tasks, reflect.DeepEqual) {
 		diff["tasks"] = declarationDifference{active.Tasks, ref.Tasks}
 	}
+	if c.Profile != "" {
+		var refProfile any
+		if profile, exists := ref.Profiles[c.Profile]; exists {
+			refProfile = profile
+		}
+		if profile := active.Profiles[c.Profile]; !reflect.DeepEqual(profile, refProfile) {
+			diff["profile"] = declarationDifference{profile, refProfile}
+		}
+	}
 	if !slices.Equal(active.Packs, ref.Packs) {
 		diff["packs"] = declarationDifference{active.Packs, ref.Packs}
 	}
