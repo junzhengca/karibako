@@ -20,7 +20,7 @@ func TestProjectLockChecksTaskDriftBeforeBoot(t *testing.T) {
 	t.Setenv("KARIBAKO_HOME", home)
 	t.Setenv("KARIBAKO_QEMU_DIR", filepath.Join(root, "missing-qemu"))
 	config := filepath.Join(repo, "karibako.toml")
-	if err := os.WriteFile(config, []byte("[tasks]\ncheck=['echo','before']\n"), 0600); err != nil {
+	if err := os.WriteFile(config, []byte("[tasks.check]\nargv=['echo','before']\ncwd='.'\nenv={}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
@@ -55,6 +55,9 @@ func TestProjectLockChecksTaskDriftBeforeBoot(t *testing.T) {
 	}
 	if saved.Commit == "" || saved.Guest.BaseDigest == "" || len(saved.Tasks["check"].Argv) != 2 || saved.Tasks["check"].Argv[1] != "before" {
 		t.Fatalf("missing locked inputs in %s", data)
+	}
+	if err := cli(context.Background(), []string{"plan", "--repo", repo, "--lock", lock}, nil, io.Discard, io.Discard); err != nil {
+		t.Fatalf("unchanged project lock did not round-trip: %v", err)
 	}
 	if err := os.WriteFile(config, []byte("[tasks]\ncheck=['echo','after']\n"), 0600); err != nil {
 		t.Fatal(err)

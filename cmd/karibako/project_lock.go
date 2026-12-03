@@ -153,8 +153,8 @@ func resolveProjectLock(o options) (projectLock, error) {
 			if err != nil {
 				return projectLock{}, err
 			}
-			entry.Options.Env = nil
 		}
+		entry.Options.Env = nil
 		result.Tasks[name] = entry
 	}
 	return result, nil
