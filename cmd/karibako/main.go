@@ -75,6 +75,8 @@ const usage = `Karibako · local coding sandboxes
   karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
   karibako inspect-checkpoint CHECKPOINT
   karibako compare-checkpoints LEFT RIGHT
+  karibako review-packet create NAME GENERATION FILE [--artifact PATH ...]
+  karibako review-packet verify FILE
   karibako stop NAME [--force] | start NAME [--image-sha256 ORIGINAL_SHA256]
   karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
   karibako destroy NAME [--discard | --check]
@@ -88,6 +90,8 @@ const usage = `Karibako · local coding sandboxes
   karibako disk-usage
   karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
   karibako cleanup apply SELECTION.json
+  karibako archive NAME FILE
+  karibako verify-archive FILE
 
 List accepts --json, --repo PATH, --label KEY=VALUE, and --state running|stopped.
 Create copies a committed Git ref, or initializes an empty guest repository.
@@ -577,6 +581,16 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if op == "upgrade-check" {
 		return upgradeCheck(a, out, errout)
 	}
+	if op == "review-packet" && len(a) > 0 && a[0] == "verify" {
+		if len(a) != 2 {
+			return errors.New("usage: review-packet verify FILE")
+		}
+		manifest, err := workspace.VerifyReviewPacket(a[1])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, manifest)
+	}
 	if op == "_ssh-proxy" {
 		if len(a) != 3 {
 			return errors.New("missing editor proxy data home, sandbox or instance ID")
@@ -626,6 +640,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		fmt.Fprintln(out, a[2])
 		return nil
+	case "review-packet":
+		return createReviewPacket(s.Home, a, out)
 	case "verify-export":
 		if len(a) != 2 {
 			return errors.New("usage: verify-export NAME GENERATION")
@@ -1015,6 +1031,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return cleanupApply(ctx, s, a[1], out)
 		}
 		return errors.New("usage: cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE] | cleanup apply SELECTION.json")
+	case "verify-archive":
+		if len(a) != 1 {
+			return errors.New("usage: verify-archive FILE")
+		}
+		manifest, err := s.VerifyArchive(ctx, a[0])
+		if err != nil {
+			return err
+		}
+		return jsonOut(out, manifest)
 	case "disk-usage":
 		if len(a) != 0 {
 			return errors.New("usage: disk-usage")
@@ -1028,7 +1053,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return listSandboxes(s, a, out, errout)
 	}
 	switch op {
-	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint":
+	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "archive":
 	default:
 		return fmt.Errorf("unknown command %q", op)
 	}
@@ -1112,6 +1137,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			fmt.Fprintln(out, path)
 		}
 		return err
+	case "archive":
+		if len(a) != 1 {
+			return errors.New("usage: archive NAME FILE")
+		}
+		return s.Archive(ctx, sp, a[0])
 	case "resume-setup":
 		var choice string
 		switch {
