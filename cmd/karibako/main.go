@@ -35,9 +35,9 @@ const usage = `Karibako · local coding sandboxes
   karibako check offline [--repo CHECKOUT] [--config FILE]
   karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
   karibako pack init [--dir DIRECTORY] FILE [FILE...]
-  karibako plan [--repo PATH] [--snapshot] [--config PATH] [--ref REF] [--guest linux|windows] [--image FILE --image-sha256 HEX]
-  karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
-  karibako run [--repo PATH] [--config PATH] [--offline] -- COMMAND [ARG...]
+  karibako plan [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX]
+  karibako run [--repo PATH] [--config PATH] [--tracked-worktree] [--offline] -- COMMAND [ARG...]
   karibako exec NAME -- COMMAND [ARG...]
   karibako task NAME TASK [ARG...]
   karibako forward NAME HOST_PORT GUEST_PORT
@@ -139,6 +139,7 @@ type options struct {
 	offline, snapshot  bool
 	snapshotExclusions []workspace.SnapshotExclusion
 	config             project.Config
+	trackedWorktree    bool
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -162,6 +163,7 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 		o.snapshotExclusions = append(o.snapshotExclusions, rule)
 		return nil
 	})
+	fs.BoolVar(&o.trackedWorktree, "tracked-worktree", false, "copy current tracked files on top of HEAD")
 	memory := fs.Int("memory", 1024, "guest RAM in MiB")
 	cpus := fs.Int("cpus", 2, "guest cores")
 	disk := fs.Int("disk", 12, "guest disk GiB")
@@ -180,6 +182,9 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 	}
 	if len(o.snapshotExclusions) > 0 && !o.snapshot {
 		return o, errors.New("--exclude requires --snapshot")
+	}
+	if o.trackedWorktree && (o.repo == "" || o.ref != "HEAD" || o.snapshot) {
+		return o, errors.New("--tracked-worktree needs --repo and cannot be combined with --snapshot or a non-HEAD ref")
 	}
 	if o.repo != "" {
 		abs, err := filepath.Abs(o.repo)
@@ -330,6 +335,8 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	guestOS := sp.EffectiveGuestOS()
 	if o.snapshot {
 		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS, o.snapshotExclusions...)
+	} else if o.trackedWorktree {
+		head, err = workspace.ImportTrackedFor(remote(ctx, s, sp), o.repo, guestOS)
 	} else {
 		head, err = workspace.ImportFor(remote(ctx, s, sp), o.repo, o.ref, guestOS)
 	}
@@ -517,6 +524,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			if o.repo != "" && !o.snapshot {
 				plan["manifest_comparison"] = comparePlanManifest(o)
+			}
+			if o.trackedWorktree {
+				plan["tracked_worktree"] = true
 			}
 			if o.config.Guest.OS == project.GuestWindows {
 				plan["base_image"] = o.config.Guest.Image

@@ -125,6 +125,18 @@ func Import(run Remote, repo, ref string) (string, error) {
 }
 
 func ImportFor(run Remote, repo, ref, guestOS string) (string, error) {
+	return importFor(run, repo, ref, guestOS, false)
+}
+
+// ImportTrackedFor imports HEAD with the current contents of tracked paths.
+func ImportTrackedFor(run Remote, repo, guestOS string) (string, error) {
+	if repo == "" {
+		return "", errors.New("tracked working tree import requires a Git repository")
+	}
+	return importFor(run, repo, "HEAD", guestOS, true)
+}
+
+func importFor(run Remote, repo, ref, guestOS string, trackedWorktree bool) (string, error) {
 	if repo == "" {
 		if ref != "" && ref != "HEAD" {
 			return "", errors.New("ref requires a source repository")
@@ -164,8 +176,7 @@ func ImportFor(run Remote, repo, ref, guestOS string) (string, error) {
 	if strings.ContainsAny(objects, "\n\r") || !filepath.IsAbs(objects) {
 		return "", errors.New("invalid Git object directory")
 	}
-	// Pack from a fresh repository to keep source config, hooks and filters
-	// out of the host transfer process. No working tree is read.
+	// Use isolated Git configuration and index for transfer preparation.
 	tmp, err := os.MkdirTemp("", "karibako-import-")
 	if err != nil {
 		return "", err
@@ -176,6 +187,12 @@ func ImportFor(run Remote, repo, ref, guestOS string) (string, error) {
 	}
 	if err := os.WriteFile(filepath.Join(tmp, "objects", "info", "alternates"), []byte(filepath.ToSlash(objects)+"\n"), 0600); err != nil {
 		return "", err
+	}
+	if trackedWorktree {
+		h, err = trackedImportCommit(repo, tmp, h)
+		if err != nil {
+			return "", err
+		}
 	}
 	pack, err := os.CreateTemp(tmp, "pack-")
 	if err != nil {
