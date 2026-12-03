@@ -212,6 +212,7 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	fs.Func("label", "save a key=value label", labelFlag(&o.labels))
 	fs.StringVar(&o.repo, "repo", "", "host checkout")
 	fs.StringVar(&o.bundle, "bundle", "", "local Git bundle")
+	profile := fs.String("profile", "", "named project resource and task profile")
 	fs.StringVar(&o.configPath, "config", "", "project TOML file")
 	o.ref = "HEAD"
 	if matrix == nil {
@@ -333,7 +334,10 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	if visited["config"] && o.configPath == "" {
 		return o, errors.New("--config requires a nonempty file path")
 	}
-	cfg, err := project.LoadForPlan(o.repo, home, o.configPath, *guestOS, report)
+	if visited["profile"] && *profile == "" {
+		return o, errors.New("--profile requires a name")
+	}
+	cfg, err := project.LoadForProfilePlan(o.repo, home, o.configPath, *guestOS, *profile, report)
 	if err != nil {
 		return o, err
 	}
@@ -343,13 +347,16 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	if visited["guest"] && *guestOS != cfg.Guest.OS {
 		defaults := project.DefaultConfig(*guestOS)
 		if cfg.Guest.OS == project.GuestLinux && *guestOS == project.GuestWindows {
-			if cfg.CPUs == 2 && !visited["cpus"] {
+			usesDefault := func(key string) bool {
+				return cfg.ResourceSources == nil || cfg.ResourceSources[key] == "default"
+			}
+			if cfg.CPUs == 2 && !visited["cpus"] && usesDefault("cpus") {
 				cfg.CPUs = defaults.CPUs
 			}
-			if cfg.MemoryMiB == 1024 && !visited["memory"] {
+			if cfg.MemoryMiB == 1024 && !visited["memory"] && usesDefault("memory_mib") {
 				cfg.MemoryMiB = defaults.MemoryMiB
 			}
-			if cfg.DiskGiB == 12 && !visited["disk"] {
+			if cfg.DiskGiB == 12 && !visited["disk"] && usesDefault("disk_gib") {
 				cfg.DiskGiB = defaults.DiskGiB
 			}
 		}
@@ -375,6 +382,13 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	}
 	if visited["disk"] {
 		cfg.DiskGiB = *disk
+	}
+	if cfg.ResourceSources != nil {
+		for flagName, resource := range map[string]string{"cpus": "cpus", "memory": "memory_mib", "disk": "disk_gib"} {
+			if visited[flagName] {
+				cfg.ResourceSources[resource] = "--" + flagName
+			}
+		}
 	}
 	if err := cfg.Validate(); err != nil {
 		return o, err
@@ -903,6 +917,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				"config_source": o.config.Source,
 				"cpus":          o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
 				"tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "pack_files": o.config.Files,
+			}
+			if o.config.Profile != "" {
+				plan["profile"] = o.config.Profile
+				plan["resource_sources"] = o.config.ResourceSources
 			}
 			if len(o.config.TaskOptions) != 0 {
 				plan["task_options"] = o.config.TaskOptions
