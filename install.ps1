@@ -1,6 +1,6 @@
 # Install the pinned Windows x64 release from GitHub or a local pair of assets.
 [CmdletBinding()]
-param([string]$AssetDirectory)
+param([string]$AssetDirectory, [switch]$Check)
 
 function Get-KaribakoPath([string]$Path, [string]$Root, [string]$Bin) {
     $owned = '^' + [regex]::Escape($Root.TrimEnd('\')) + '\\windows-amd64-[a-f0-9]{16}$'
@@ -70,7 +70,26 @@ function Install-WindowsComponent([string]$Name, [string[]]$Options) {
     if ($process.ExitCode -ne 0) { throw "Windows could not enable $Name (DISM exit $($process.ExitCode)). See %WINDIR%\Logs\DISM\dism.log." }
 }
 
-function Install-Karibako([string]$AssetDirectory) {
+function Invoke-KaribakoCompatibility([string]$Cli, [string]$ActiveVersion, [string]$Tag, [string]$ArchiveHash, [switch]$Check) {
+    $candidateVersion = & $Cli version
+    if ($LASTEXITCODE -ne 0 -or $candidateVersion -cne $Tag) { throw "Expected Karibako $Tag, got '$candidateVersion'." }
+
+    # An immutable preview bundle shipped before upgrade-check existed.
+    if ($ArchiveHash -eq '5252f25f5cfd8bf48489ab61831e1f9b835c561a06afd2ff6c06c3b431b74bd1') {
+        if ($Check -or ($ActiveVersion -and $ActiveVersion -cne $candidateVersion)) {
+            $homePath = if ($env:KARIBAKO_HOME) { [IO.Path]::GetFullPath($env:KARIBAKO_HOME) } else { Join-Path $env:LOCALAPPDATA 'Karibako' }
+            Write-Host "Active version: $ActiveVersion"
+            Write-Host "Candidate version: $candidateVersion"
+            Write-Host "Data home: $homePath"
+            throw 'This published preview predates upgrade compatibility inspection.'
+        }
+        return
+    }
+    & $Cli upgrade-check "--active-version=$ActiveVersion" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Candidate rejected this data home. Review the compatibility report.' }
+}
+
+function Install-Karibako([string]$AssetDirectory, [switch]$Check) {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     $PSNativeCommandUseErrorActionPreference = $false
@@ -100,11 +119,23 @@ function Install-Karibako([string]$AssetDirectory) {
         if ($sidecar -ne "$hash  $name") { throw "Release SHA-256 mismatch for $name." }
         $bundle = Join-Path $stage.FullName 'bundle'
         Expand-Archive -LiteralPath $archive -DestinationPath $bundle
+        $activeVersion = ''
+        $activeCli = Find-Application 'karibako.exe'
+        if ($activeCli) {
+            $activeVersion = & $activeCli version
+            if ($LASTEXITCODE -ne 0) { $activeVersion = 'unknown' }
+        }
+        if ($Check) {
+            if (!$env:KARIBAKO_QEMU_DIR) {
+                $existingQemu = Find-Application 'qemu-img.exe' (Join-Path $env:ProgramFiles 'qemu\qemu-img.exe')
+                if ($existingQemu) { $env:KARIBAKO_QEMU_DIR = Split-Path -Parent $existingQemu }
+            }
+            Invoke-KaribakoCompatibility -Cli (Join-Path $bundle 'karibako.exe') -ActiveVersion $activeVersion -Tag $tag -ArchiveHash $hash -Check
+            return
+        }
+
         $root = Join-Path $env:LOCALAPPDATA 'Programs\Karibako'
         $cli = & (Join-Path $bundle 'install.ps1') -InstallRoot $root
-        $version = & $cli version
-        if ($LASTEXITCODE -ne 0 -or $version -cne $tag) { throw "Expected Karibako $tag, got '$version'." }
-
         $git = Install-WinGetTool 'git.exe' 'Git.Git' @((Join-Path $env:ProgramFiles 'Git\cmd\git.exe'), (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd\git.exe'))
         $sshLocation = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh.exe'
         $ssh = Find-Application 'ssh.exe' $sshLocation
@@ -140,6 +171,7 @@ function Install-Karibako([string]$AssetDirectory) {
             $qemu = & (Join-Path $bundle 'install-qemu.ps1') -SevenZip $sevenZip
         }
         $env:KARIBAKO_QEMU_DIR = $qemu
+        Invoke-KaribakoCompatibility -Cli $cli -ActiveVersion $activeVersion -Tag $tag -ArchiveHash $hash
         $diagnostic = & $cli doctor --json | Out-String | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0) {
             if (!($diagnostic.problems -like 'WHPX partition unavailable:*')) { throw "Karibako doctor failed: $($diagnostic.problems -join '; ')" }
@@ -168,4 +200,4 @@ function Install-Karibako([string]$AssetDirectory) {
     }
 }
 
-if ($MyInvocation.InvocationName -ne '.') { Install-Karibako -AssetDirectory $AssetDirectory }
+if ($MyInvocation.InvocationName -ne '.') { Install-Karibako -AssetDirectory $AssetDirectory -Check:$Check }

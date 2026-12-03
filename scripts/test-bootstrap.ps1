@@ -77,6 +77,12 @@ exit /b 0
     $script:userPath = "%LOCALAPPDATA%\Programs\Karibako\windows-amd64-$a;$other"
     $previousPath = $env:Path
     Write-Release $b
+    Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'future-state') -Value '1'
+    Expect-SetupError 'rejected this data home'
+    if ($env:Path -cne $previousPath -or $userPath -notlike "*$a;$other") {
+        throw 'Compatibility refusal displaced the previous CLI.'
+    }
+    [IO.File]::Delete((Join-Path $env:LOCALAPPDATA 'future-state'))
     Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'boot-fails') -Value '1'
     Expect-SetupError 'boot-test'
     if ($env:Path -cne $previousPath -or $userPath -notlike "*$a;$other" -or

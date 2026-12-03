@@ -11,6 +11,8 @@ A release consists of a tagged source revision, matching Windows, Linux, and mac
 
 Background task runs use a versioned status file in each sandbox's `runs` directory. Existing sandboxes need no conversion. The task worker uses the same SSH connection as foreground tasks, including with a live supervisor from a previous release. A CLI that predates background tasks can still use the sandbox once its active session locks are released.
 
+Run the public installer with `--check` (Linux and macOS) or `-Check` (Windows PowerShell) to inspect the selected `KARIBAKO_HOME` before activating a candidate. Use the same account and asset-directory option as the planned install. The installer verifies and unpacks the candidate into temporary storage, then reports the active and candidate versions, the data home, and the status of each existing instance. Compatibility failures leave the active installation available. The immutable preview.1 bundles for Linux and Windows predate compatibility inspection. Use a newly built candidate bundle to test this option against a preview.1 installation.
+
 ## Build and test
 
 Pull requests select platform workflows by changed paths. The macOS workflow selects native package checks and the relevant installer, packaging or HVF tests. Workflow-only routing changes run the macOS selector on Linux. Shared changes run natively on Intel and cross-build for Apple Silicon. Apple Silicon-specific changes also run on a native Apple Silicon runner. Dispatch the macOS workflow manually for the full qualification and its release artifacts.
