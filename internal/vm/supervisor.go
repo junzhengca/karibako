@@ -235,8 +235,18 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 	defer release()
 	defer killVMM(cmd)
 	bindings := serviceBindings{grants: make(map[string]broker.Grant)}
+	budgets := serviceRequestBudgets{path: filepath.Join(dir, "service-budgets.json")}
 	for _, service := range s.grantedServices(sp) {
 		grant := broker.Grant{Name: service.Name, Kind: service.Kind, Endpoint: service.Endpoint, Methods: service.Methods, ExpiresAt: service.ExpiresAt}
+		if budget := service.RequestBudget; budget != nil {
+			window, err := time.ParseDuration(budget.Window)
+			if err != nil {
+				return err
+			}
+			grant.Admit = func() (time.Duration, error) {
+				return budgets.take(service.Name, budget.Limit, window, time.Now().UTC())
+			}
+		}
 		if service.Kind == project.AndroidEmulator {
 			emulator, err := startAndroid(dir, service.Image)
 			if err != nil {

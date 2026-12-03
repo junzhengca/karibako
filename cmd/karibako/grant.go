@@ -26,6 +26,8 @@ func serviceCLI(s vm.Store, args []string, out, errout io.Writer) error {
 	fs.StringVar(&o.SSHHost, "ssh-host", "", "host-owned SSH alias for an iOS simulator")
 	fs.StringVar(&o.SimulatorTemplate, "simulator-template", "", "host-owned iOS simulator template UUID")
 	fs.StringVar(&o.ExpiresAt, "expires-at", "", "grant expiry in UTC RFC3339 format")
+	fs.IntVar(&o.RequestLimit, "request-limit", 0, "calls allowed per sandbox in each window")
+	fs.StringVar(&o.RequestWindow, "request-window", "", "duration of each request budget window")
 	approval := fs.String("approve", "", "approval digest from a previous review")
 	replace := fs.Bool("replace", false, "resolve a reviewed conflicting grant")
 	if err := fs.Parse(args[2:]); err != nil {

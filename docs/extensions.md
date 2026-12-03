@@ -211,6 +211,8 @@ For Android, the review shows the requested SDK image and local emulator operati
 
 Add `--expires-at 2031-01-02T15:04:05Z` to review and approve temporary access. For a manually managed host config, use `expires_at = "2031-01-02T15:04:05Z"` in the selected grant. The UTC deadline is saved with the binding and enforced for each request from a running guest. To withdraw an existing binding immediately, use `karibako service revoke INSTANCE_ID BINDING`.
 
+Set `request_limit = 20` and `request_window = "1m"` on a host grant to give each sandbox its own allowance for that service. The equivalent review options are `--request-limit 20 --request-window 1m`. The budget counts valid admitted calls in fixed UTC time windows and survives a supervisor restart inside the same window. A request above the budget gets HTTP 429 with `X-Karibako-Result: service-request-limit` and a `Retry-After` in seconds. An omitted budget leaves the existing behavior.
+
 ## Reach a development server in the guest
 
 Start the server on guest loopback, then use `karibako forward NAME 8000 3000` to reach guest port 3000 from Windows at `127.0.0.1:8000`. Use host port `0` to choose an available port and print the address. The listener lives for the duration of the foreground command. Stop it with Ctrl+C before stopping the VM. Forwards use the SSH identity and pinned host key of that sandbox.

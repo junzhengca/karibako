@@ -19,12 +19,13 @@ import (
 )
 
 type Grant struct {
-	Name       string                   `json:"name"`
-	Kind       string                   `json:"kind"`
-	Endpoint   string                   `json:"endpoint"`
-	Methods    []string                 `json:"methods,omitempty"`
-	ExpiresAt  time.Time                `json:"expires_at,omitzero"`
-	OpenDevice func() (net.Conn, error) `json:"-"`
+	Name       string                        `json:"name"`
+	Kind       string                        `json:"kind"`
+	Endpoint   string                        `json:"endpoint"`
+	Methods    []string                      `json:"methods,omitempty"`
+	ExpiresAt  time.Time                     `json:"expires_at,omitzero"`
+	OpenDevice func() (net.Conn, error)      `json:"-"`
+	Admit      func() (time.Duration, error) `json:"-"`
 }
 
 const (
@@ -127,6 +128,26 @@ func reject(conn io.Writer, status int, why error) error {
 	return errors.Join(why, err)
 }
 
+// Apply a host-owned allowance only after the request is otherwise admitted.
+func admitRequest(conn io.Writer, g Grant) error {
+	if g.Admit == nil {
+		return nil
+	}
+	retry, err := g.Admit()
+	if err != nil {
+		return reject(conn, http.StatusServiceUnavailable, err)
+	}
+	if retry <= 0 {
+		return nil
+	}
+	seconds := retry / time.Second
+	if retry%time.Second != 0 {
+		seconds++
+	}
+	_, err = fmt.Fprintf(conn, "HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nX-Karibako-Result: service-request-limit\r\nRetry-After: %d\r\nContent-Length: 0\r\n\r\n", seconds)
+	return errors.Join(errors.New("service request limit reached"), err)
+}
+
 // Parse headers separately from the body. ReadRequest has no header-size limit
 // of its own, and the guest controls both header length and framing.
 func readRequest(br *bufio.Reader) (*http.Request, error) {
@@ -191,6 +212,9 @@ func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool))
 		return reject(conn, 403, errors.New("service grant expired"))
 	}
 	if g.OpenDevice != nil {
+		if err := admitRequest(conn, g); err != nil {
+			return err
+		}
 		return streamDevice(conn, br, g.OpenDevice, g.ExpiresAt)
 	}
 	if err := g.Validate(); err != nil {
@@ -247,6 +271,9 @@ func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool))
 	// HTTP headers and body may have arrived after the grant was withdrawn.
 	if _, ok := lookup(id); !ok {
 		return reject(conn, 403, errors.New("service is not granted"))
+	}
+	if err := admitRequest(conn, g); err != nil {
+		return err
 	}
 	resp, err := transport.RoundTrip(up)
 	if err != nil {
