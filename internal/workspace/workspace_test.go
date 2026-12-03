@@ -363,3 +363,37 @@ func TestSeparateExportsCombineForRecovery(t *testing.T) {
 	}
 	dirty(false)
 }
+
+func TestVerifyExportReportsDamagedArtifactsAndRefs(t *testing.T) {
+	run, _, artifacts := guest(t)
+	state := t.TempDir()
+	if _, err := Import(run, "", "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, artifacts, "result", "one")
+	if err := Export(run, state, "box"); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(state, "exports", "box", "*", "receipt.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("receipts: %v, %v", files, err)
+	}
+	dir := filepath.Dir(files[0])
+	id := filepath.Base(dir)
+	if err := VerifyExport(state, "box", id); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "artifacts"), "result", "tampered")
+	if err := VerifyExport(state, "box", id); err == nil || !strings.Contains(err.Error(), "artifacts") {
+		t.Fatalf("artifact corruption: %v", err)
+	}
+	write(t, filepath.Join(dir, "artifacts"), "result", "one")
+	r, err := readReceipt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, filepath.Join(state, "staging.git"), "update-ref", "-d", "refs/karibako/exports/box/"+id+"/"+r.Head)
+	if err := VerifyExport(state, "box", id); err == nil || !strings.Contains(err.Error(), "Git objects and refs") {
+		t.Fatalf("removed ref: %v", err)
+	}
+}
