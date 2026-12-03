@@ -26,6 +26,23 @@ import (
 
 // Prepare publishes the complete disk and seed together. A failed preparation has no public instance name.
 func (s Store) Prepare(name, base, bridge, repo, configPath string, config project.Config, labels map[string]string) (Spec, error) {
+	return s.prepare(name, base, bridge, repo, configPath, config, labels, false)
+}
+
+// PrepareWindowsCheck creates an isolated overlay using the ordinary Windows boot path.
+func (s Store) PrepareWindowsCheck(ctx context.Context, name, bridge string, config project.Config) (Spec, error) {
+	if config.Guest.OS != project.GuestWindows {
+		return Spec{}, errors.New("Windows image check requires a Windows guest")
+	}
+	images, err := s.LockImages(ctx)
+	if err != nil {
+		return Spec{}, err
+	}
+	defer images.Close()
+	return s.prepare(name, "", bridge, "", "", config, nil, true)
+}
+
+func (s Store) prepare(name, base, bridge, repo, configPath string, config project.Config, labels map[string]string, windowsCheck bool) (Spec, error) {
 	var sp Spec
 	if err := config.Validate(); err != nil {
 		return sp, err
@@ -123,7 +140,9 @@ func (s Store) Prepare(name, base, bridge, repo, configPath string, config proje
 			return sp, err
 		}
 	}
-	if config.Guest.OS == project.GuestWindows {
+	if windowsCheck {
+		err = seed.CreateWindowsCheck(tmp, bridge)
+	} else if config.Guest.OS == project.GuestWindows {
 		err = seed.CreateWindows(tmp, bridge, bindings)
 	} else {
 		var packages []string

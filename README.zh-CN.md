@@ -149,6 +149,8 @@ curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/k
 - 在只有 root Shell 的精简 Alpine WSL2 发行版中，请运行 `sh karibako-install.sh --user YOUR_LINUX_USERNAME` 指定你的普通用户。
 - **升级方法：** 直接重新运行上述同一条安装命令即可。Karibako 会完整保留现有沙箱、导出结果、工具包以及自定义 `KARIBAKO_HOME`。离线安装与源码构建请参考上方的平台指南。
 
+运行 `karibako install versions` 可查看 PATH 找到的程序、当前激活的受管理安装，以及所选 `KARIBAKO_HOME` 中仍在运行的监控进程版本。如果其他目录遮蔽了受管理的安装，报告会列出该目录。宿主机限制进程检查时，旧版监控进程的路径可能无法读取。
+
 ## 快速上手：运行你的第一个沙箱
 
 以下示例使用默认的 Alpine Linux 客户机。使用 Windows 客户机时，请参阅[基础镜像配置与 PowerShell 快速上手](docs/windows-guests.md#configure-a-project-for-windows-guests)。

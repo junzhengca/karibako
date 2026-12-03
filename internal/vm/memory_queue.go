@@ -138,16 +138,16 @@ func (s Store) memoryTicketReady(ctx context.Context, sp Spec, ticket string) (b
 
 // StartWaiting waits for memory admission before applying the boot timeout.
 func (s Store) StartWaiting(ctx context.Context, sp Spec, reportWaiting func()) error {
-	return s.StartWaitingWithProgress(ctx, sp, reportWaiting, nil)
+	return s.StartWaitingWithProgress(ctx, ctx, sp, reportWaiting, nil)
 }
 
-// StartWaitingWithProgress also reports the completed boot stages.
-func (s Store) StartWaitingWithProgress(ctx context.Context, sp Spec, reportWaiting func(), reportStage func(string)) error {
+// StartWaitingWithProgress uses queueContext until admission and ctx for the boot.
+func (s Store) StartWaitingWithProgress(ctx, queueContext context.Context, sp Spec, reportWaiting func(), reportStage func(string)) error {
 	var ticket string
 	if !s.Running(sp) {
-		request, err := s.enqueueMemory(ctx, sp)
+		request, err := s.enqueueMemory(queueContext, sp)
 		if err != nil {
-			return err
+			return errors.Join(err, context.Cause(queueContext))
 		}
 		if request != nil {
 			ticket = filepath.Base(request.Name())
@@ -158,9 +158,9 @@ func (s Store) StartWaitingWithProgress(ctx context.Context, sp Spec, reportWait
 			poll := time.NewTicker(200 * time.Millisecond)
 			defer poll.Stop()
 			for {
-				ready, err := s.memoryTicketReady(ctx, sp, ticket)
+				ready, err := s.memoryTicketReady(queueContext, sp, ticket)
 				if err != nil {
-					return err
+					return errors.Join(err, context.Cause(queueContext))
 				}
 				if ready {
 					break
@@ -170,12 +170,15 @@ func (s Store) StartWaitingWithProgress(ctx context.Context, sp Spec, reportWait
 					reportWaiting = nil
 				}
 				select {
-				case <-ctx.Done():
-					return fmt.Errorf("waiting for memory for %s: %w", sp.Name, ctx.Err())
+				case <-queueContext.Done():
+					return fmt.Errorf("waiting for memory for %s: %w", sp.Name, context.Cause(queueContext))
 				case <-poll.C:
 				}
 			}
 		}
+	}
+	if err := context.Cause(queueContext); err != nil {
+		return err
 	}
 	return s.startWithProgress(ctx, sp, reportStage, ticket)
 }

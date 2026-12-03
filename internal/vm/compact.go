@@ -35,6 +35,11 @@ func (s Store) Compact(ctx context.Context, sp Spec) (CompactResult, error) {
 		return result, err
 	}
 	defer running.Close()
+	images, err := s.LockImages(ctx)
+	if err != nil {
+		return result, err
+	}
+	defer images.Close()
 	disk := filepath.Join(dir, "disk.qcow2")
 	stage := filepath.Join(dir, ".compact")
 	backup := filepath.Join(stage, "original.qcow2")

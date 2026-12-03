@@ -31,6 +31,9 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) 
 	var clockArgs []string
 	if accel == "kvm" || accel == "hvf" {
 		cpu = "host"
+	} else if accel == "whpx" && sp.IsWindowsGuest() {
+		// Windows Server 2025 needs CPU features missing from the default qemu64 model.
+		cpu = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+3dnowprefetch,-svm"
 	}
 	if GuestArch == "arm64" {
 		machine = "virt,highmem=on"
@@ -155,12 +158,12 @@ func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}
 	})
 }
 
-// Supervise runs as a dedicated background process and exclusively owns QMP.
 func (s Store) Supervise(name string) error {
-	return s.SuperviseWithMemoryTicket(name, "")
+	return s.SuperviseWithMemoryTicket(name, "", "")
 }
 
-func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
+// SuperviseWithMemoryTicket runs as a dedicated background process and exclusively owns QMP.
+func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) error {
 	sp, err := s.Read(name)
 	if err != nil {
 		return err
@@ -287,7 +290,8 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket string) error {
 		}
 	}()
 	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096}
-	state := runtimeInfo{Control: management.Addr().String(), SSH: proxy.Addr().String(), Token: newID() + newID(), Instance: sp.ID, InstructionTimed: instructionTimed}
+	executable, _ := os.Executable()
+	state := runtimeInfo{Executable: executable, Version: version, Control: management.Addr().String(), SSH: proxy.Addr().String(), Token: newID() + newID(), Instance: sp.ID, InstructionTimed: instructionTimed}
 	ready := make(chan struct{})
 	idle := &idleActivity{last: time.Now()}
 	idleCtx, cancelIdle := context.WithCancel(context.Background())

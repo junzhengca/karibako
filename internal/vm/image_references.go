@@ -48,6 +48,11 @@ func (s Store) ImageReferences(ctx context.Context, digest string) (ImageReferen
 	if err != nil {
 		return ImageReferenceReport{}, err
 	}
+	lock, err := s.LockImages(ctx)
+	if err != nil {
+		return ImageReferenceReport{}, err
+	}
+	defer lock.Close()
 	index, err := s.scanImageReferences(ctx)
 	if err != nil {
 		return ImageReferenceReport{}, err

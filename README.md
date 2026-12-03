@@ -151,6 +151,8 @@ What the installer does:
 - In a minimal Alpine WSL2 distro with only a root shell, run `sh karibako-install.sh --user YOUR_LINUX_USERNAME`.
 - **Upgrading:** Rerun the exact same command. Karibako keeps your existing sandboxes, exports, packs, and `KARIBAKO_HOME` intact. See the platform guides above for offline installs or source builds.
 
+Use `karibako install versions` to see the executable found on PATH, the active managed installation, and live supervisor versions in the selected `KARIBAKO_HOME`. If another directory shadows the installer, the report names it. Legacy supervisor paths may be unavailable when the host restricts process inspection.
+
 ## Quickstart: your first sandbox
 
 These examples use the default Alpine Linux guest. For Windows, see the [base-image setup and PowerShell quickstart](docs/windows-guests.md#configure-a-project-for-windows-guests).
@@ -322,6 +324,46 @@ test = ["sh", "scripts/test.sh"]
 
 See [Extensions and examples](docs/extensions.md) for working offline Go pack, Bazel cache, HTTP sidecar, and port-forwarding setups.
 
+### Select a project profile
+
+```toml
+[profiles.quick.resources]
+vcpus = 1
+memory_mib = 512
+
+[profiles.quick.tasks]
+test = ["sh", "scripts/test.sh", "smoke"]
+
+[profiles.integration.resources]
+vcpus = 4
+memory_mib = 4096
+
+[profiles.integration.tasks]
+test = ["sh", "scripts/test.sh", "integration"]
+```
+
+Select a profile with `--profile` when planning, creating, or running a sandbox. The profile replaces the resources and task names it declares and inherits the rest of the project settings. Explicit resource flags take precedence. For example, `karibako plan --repo . --profile integration --memory 3072` shows the selected profile and the source of each resolved resource value.
+
+### Lock the resolved project inputs
+
+```sh
+karibako plan --repo . --profile quick --write-lock karibako.lock.json
+karibako create verify --repo . --profile quick --lock karibako.lock.json --offline
+```
+
+A lock records the committed checkout, guest image digest, pack recipe digests, and resolved task definitions. Task environment values are pinned by digest. Use `--lock` with `plan`, `create`, or `run` to check the current settings. A moved ref, changed task, or other input drift is reported before startup. Host service permissions and endpoints still come from the current host's grants.
+
+### Replay a locked run
+
+```sh
+karibako run --repo . --profile quick --lock karibako.lock.json --receipt original.json -- sh scripts/test.sh
+karibako replay original.json --repo . --profile quick --lock karibako.lock.json --receipt replay.json --offline
+```
+
+A locked run receipt records the exact command arguments. Replay verifies the same lock and starts a fresh sandbox from the recorded commit, even after the original ref moves. The new receipt identifies the original sandbox and receipt digest. Replay uses the current checkout, installed inputs, and host grants.
+
+Use `karibako reproduce original.json --repo . --profile quick --lock karibako.lock.json --artifact build.tar.gz --offline` to replay a command twice and compare selected artifact digests. Repeat `--artifact` for each output path. The JSON result includes both run and export receipts and identifies changed or missing artifacts. Both sandboxes are stopped and kept for inspection.
+
 ### Run tasks across multiple Git refs
 
 ```sh
@@ -333,6 +375,12 @@ The matrix uses the configured tasks from the same host project configuration fo
 Karibako stops each sandbox after its cell finishes and retains its disk. Use the sandbox name from the manifest with `karibako inspect` or `karibako logs`. Start the sandbox again to interact with the workspace.
 
 Use `--workers N` to run up to N cells at a time. The default is one. The progress output identifies cells waiting for a worker or for shared host memory. Every worker uses the same memory queue as `start --wait`.
+
+Add `--fail-fast` to stop admitting cells after the first failure. Cells already booting or running finish normally. Cells waiting for a worker or host memory report `skipped` in the manifest.
+
+Run `karibako matrix retry matrix.json > retried.json` to run unsuccessful cells again in fresh sandboxes. Retry uses the recorded commits even if their refs have moved. It keeps each original outcome and appends new results to that cell's `retries` array. Restore the original project configuration and host grants if their resolved settings changed since the first run.
+
+Use `--cases cases.txt --shards 3` to divide the distinct case identifiers across three sandboxes for each ref and task pair. Supply one identifier per line. Each task reads its assigned identifiers from standard input, and the manifest records the same assignment. Reordering the file leaves the assignments unchanged.
 
 ### Check offline inputs before starting a sandbox
 

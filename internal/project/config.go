@@ -50,6 +50,7 @@ type Guest struct {
 	Bootstrap     string              `toml:"bootstrap" json:"bootstrap,omitempty"`
 	OS            string              `toml:"os" json:"os"`
 	Image         string              `toml:"image" json:"image,omitempty"`
+	ImageAlias    string              `toml:"image_alias" json:"image_alias,omitempty"`
 	SHA256        string              `toml:"sha256" json:"sha256,omitempty"`
 	Firmware      string              `toml:"firmware" json:"firmware,omitempty"`
 }
@@ -60,6 +61,8 @@ type Config struct {
 	manifest         manifest
 	packRequirements []resolvedPackRequirements
 	Source           string                 `json:"-"`
+	Profile          string                 `json:"profile,omitempty"`
+	ResourceSources  map[string]string      `json:"-"`
 	Guest            Guest                  `json:"guest"`
 	CPUs             int                    `json:"vcpus"`
 	MemoryMiB        int                    `json:"memory_mib"`
@@ -97,6 +100,9 @@ func (c *Config) Validate() error {
 	}
 	switch c.Guest.OS {
 	case GuestLinux:
+		if c.Guest.ImageAlias != "" {
+			return errors.New("image aliases require a Windows guest")
+		}
 		if _, err := c.Guest.LinuxImage(); err != nil {
 			return err
 		}
@@ -272,20 +278,21 @@ func (c Config) PackPins() []PackPin {
 }
 
 type manifest struct {
-	Forwards map[string]int `toml:"forwards"`
-
-	Guest     Guest `toml:"guest"`
-	Resources struct {
-		CPUs      *int `toml:"vcpus"`
-		MemoryMiB *int `toml:"memory_mib"`
-		DiskGiB   *int `toml:"disk_gib"`
-	} `toml:"resources"`
-	Tasks map[string]any `toml:"tasks"`
-	Hooks struct {
+	Forwards  map[string]int             `toml:"forwards"`
+	Guest     Guest                      `toml:"guest"`
+	Resources manifestResources          `toml:"resources"`
+	Tasks     map[string]any             `toml:"tasks"`
+	Profiles  map[string]manifestProfile `toml:"profiles"`
+	Hooks     struct {
 		Setup [][]string `toml:"setup"`
 	} `toml:"hooks"`
 	Services []Service `toml:"services"`
 	Packs    []PackPin `toml:"packs"`
+}
+
+// RequestedServices returns the project declarations before applying host grants.
+func (c Config) RequestedServices() []Service {
+	return slices.Clone(c.manifest.Services)
 }
 
 // Load reads manifests without running commands or contacting services.
@@ -299,10 +306,20 @@ func LoadFrom(repo, home, source string) (Config, error) {
 	return LoadForPlan(repo, home, source, "", nil)
 }
 
+// LoadProfile overlays the selected profile before resolving the project.
+func LoadProfile(repo, home, source, profile string) (Config, error) {
+	return LoadForProfilePlan(repo, home, source, "", profile, nil)
+}
+
 // LoadForPlan resolves pack variants for the selected guest OS. An empty OS
 // uses the manifest default. When report is set, pack issues are collected for
 // offline checks without opening payload files.
 func LoadForPlan(repo, home, source, guestOS string, report func(error)) (Config, error) {
+	return LoadForProfilePlan(repo, home, source, guestOS, "", report)
+}
+
+// LoadForProfilePlan applies a profile and resolves packs for the selected guest OS.
+func LoadForProfilePlan(repo, home, source, guestOS, profile string, report func(error)) (Config, error) {
 	cfg := DefaultConfig(GuestLinux)
 	if repo != "" {
 		abs, err := filepath.Abs(repo)
@@ -317,6 +334,9 @@ func LoadForPlan(repo, home, source, guestOS string, report func(error)) (Config
 	explicit := source != ""
 	if !explicit {
 		if repo == "" {
+			if profile != "" {
+				return Config{}, fmt.Errorf("project profile %q requires a project manifest", profile)
+			}
 			return cfg, nil
 		}
 		source = filepath.Join(repo, "karibako.toml")
@@ -330,6 +350,9 @@ func LoadForPlan(repo, home, source, guestOS string, report func(error)) (Config
 	var project manifest
 	err := readManifest(filepath.Dir(source), filepath.Base(source), "", &project)
 	if !explicit && errors.Is(err, os.ErrNotExist) {
+		if profile != "" {
+			return Config{}, fmt.Errorf("project profile %q requires a project manifest", profile)
+		}
 		return cfg, nil
 	}
 	if err != nil {
@@ -350,19 +373,17 @@ func LoadForPlan(repo, home, source, guestOS string, report func(error)) (Config
 	if cfg.Guest.OS == "" {
 		cfg.Guest.OS = GuestLinux
 	}
-	if project.Resources.CPUs != nil {
-		cfg.CPUs = *project.Resources.CPUs
+	tasks, err := cfg.applyProfile(project, profile)
+	if err != nil {
+		return Config{}, err
 	}
-	if project.Resources.MemoryMiB != nil {
-		cfg.MemoryMiB = *project.Resources.MemoryMiB
-	}
-	if project.Resources.DiskGiB != nil {
-		cfg.DiskGiB = *project.Resources.DiskGiB
+	if err := cfg.Guest.ResolveWindowsImage(home, repo); err != nil {
+		return Config{}, err
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
-	cfg.Tasks, cfg.TaskOptions, err = parseTasks(project.Tasks)
+	cfg.Tasks, cfg.TaskOptions, err = parseTasks(tasks)
 	if err != nil {
 		return Config{}, err
 	}

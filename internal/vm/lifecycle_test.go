@@ -132,6 +132,9 @@ func TestBootTimeoutForSoftwareRecovery(t *testing.T) {
 
 func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
 	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "/fw/code.fd", "", bootDefault)
+	if Accelerator == "whpx" && slices.Contains(args, "-cpu") {
+		t.Fatalf("Linux guests on WHPX must keep the default CPU profile: %v", args)
+	}
 	for _, want := range []string{Accelerator, "none", "-nodefaults", "-no-user-config", "virtserialport,chardev=control,name=org.karibako.control"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("missing %q", want)
@@ -171,6 +174,12 @@ func TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC(t *testing.T) {
 	}
 	if slices.Contains(args, "-netdev") {
 		t.Fatalf("unexpected network device in Windows args: %v", args)
+	}
+	if Accelerator == "whpx" {
+		cpu := slices.Index(args, "-cpu")
+		if cpu < 0 || cpu+1 >= len(args) || args[cpu+1] != "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+3dnowprefetch,-svm" {
+			t.Fatalf("Windows guests on WHPX require the compatible CPU profile: %v", args)
+		}
 	}
 	joined := strings.Join(args, " ")
 	for _, want := range []string{

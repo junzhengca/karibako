@@ -39,6 +39,30 @@ foreach ($line in ($metaText -split "`r?`n")) {
 }
 if (!$instanceId) { throw 'instance-id missing from meta-data' }
 
+$checking = $false
+foreach ($name in 'kb-check', 'KB-CHECK', 'KB_CHECK') {
+    if (Test-Path -LiteralPath (Join-Path $seed $name) -PathType Leaf) { $checking = $true; break }
+}
+
+function Write-CheckMarker([string]$Value) {
+    try {
+        $port = New-Object System.IO.Ports.SerialPort 'COM1',115200
+        try {
+            $port.Open()
+            $port.WriteLine("`nKARIBAKO-WINDOWS-CHECK $Value")
+        } finally { $port.Dispose() }
+    } catch {}
+}
+
+if ($checking) {
+    Write-CheckMarker 'seed'
+    try {
+        & git.exe --version | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'git --version failed' }
+        Write-CheckMarker 'git'
+    } catch { Write-CheckMarker 'no-git' }
+}
+
 $programData = if ($env:ProgramData) { $env:ProgramData } else { 'C:\ProgramData' }
 $kbDir = Join-Path $programData 'Karibako'
 $sshDir = Join-Path $programData 'ssh'
@@ -91,6 +115,9 @@ Set-StrictAcl $hostKeyDest @('*S-1-5-18:F', '*S-1-5-32-544:F')
 Set-StrictAcl $servicesDest @('*S-1-5-18:F', '*S-1-5-32-544:F')
 Set-StrictAcl $bridgeDest @('*S-1-5-18:F', '*S-1-5-32-544:F', "${agentSid}:RX")
 Set-StrictAcl 'C:\workspace' @('*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${agentSid}:(OI)(CI)F")
+# Git verifies repository ownership even when the agent can write via the ACL.
+& icacls.exe 'C:\workspace' /setowner $agentSid | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Set workspace owner failed (exit $LASTEXITCODE)" }
 Set-StrictAcl 'C:\artifacts' @('*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${agentSid}:(OI)(CI)F")
 
 $sshdConfig = @"
@@ -111,16 +138,35 @@ Subsystem sftp sftp-server.exe
 "@
 [IO.File]::WriteAllText((Join-Path $sshDir 'sshd_config'), $sshdConfig, [Text.UTF8Encoding]::new($false))
 
-$sshdExe = Join-Path $env:SystemRoot 'System32\OpenSSH\sshd.exe'
-if (!(Test-Path -LiteralPath $sshdExe -PathType Leaf)) {
-    $cmd = Get-Command sshd.exe -ErrorAction Stop | Select-Object -First 1
-    $sshdExe = $cmd.Source
-}
-& $sshdExe -t -f (Join-Path $sshDir 'sshd_config')
-if ($LASTEXITCODE -ne 0) { throw "sshd_config validation failed (exit $LASTEXITCODE)" }
+function Start-KaribakoSSH {
+    $sshdExe = Join-Path $env:SystemRoot 'System32\OpenSSH\sshd.exe'
+    if (!(Test-Path -LiteralPath $sshdExe -PathType Leaf)) {
+        $cmd = Get-Command sshd.exe -ErrorAction Stop | Select-Object -First 1
+        $sshdExe = $cmd.Source
+    }
+    & $sshdExe -t -f (Join-Path $sshDir 'sshd_config')
+    if ($LASTEXITCODE -ne 0) { throw "sshd_config validation failed (exit $LASTEXITCODE)" }
 
-Set-Service -Name 'sshd' -StartupType Automatic
-Restart-Service -Name 'sshd' -Force
+    Set-Service -Name 'sshd' -StartupType Automatic
+    Restart-Service -Name 'sshd' -Force
+}
+
+try {
+    Start-KaribakoSSH
+    if ($checking) {
+        $addresses = @()
+        for ($attempt = 0; $attempt -lt 12 -and $addresses.Count -eq 0; $attempt++) {
+            $addresses = @(Get-NetTCPConnection -LocalPort 22 -State Listen -ErrorAction SilentlyContinue |
+                Select-Object -ExpandProperty LocalAddress)
+            if ($addresses.Count -eq 0) { Start-Sleep -Milliseconds 250 }
+        }
+        if ($addresses.Count -eq 1 -and $addresses[0] -eq '127.0.0.1') { Write-CheckMarker 'loopback' }
+        else { Write-CheckMarker 'no-loopback' }
+    }
+} catch {
+    if (!$checking) { throw }
+    Write-CheckMarker 'no-loopback'
+}
 
 if (!$restore) {
     if (!(Get-Service -Name 'KaribakoGuestBridge' -ErrorAction SilentlyContinue)) {

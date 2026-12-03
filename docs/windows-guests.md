@@ -53,6 +53,16 @@ During setup:
 
 > Note: Windows 11 Setup checks for TPM 2.0 during initial OS installation; once installed into the base `.qcow2`, the guest boots under QEMU + WHPX + UEFI (`edk2-x86_64-code.fd`) without requiring a runtime software TPM.
 
+## Check a prepared image
+
+From a native Windows x64 WHPX host, point Karibako at the prepared image and its trusted digest.
+
+```powershell
+karibako check windows-image --image windows-eval.qcow2 --image-sha256 <SHA256> --json
+```
+
+Karibako starts a disposable, networkless VM with a fresh identity and a writable overlay. The report covers the CIDATA seed runner, the VirtIO control channel, Git on the guest system PATH, and authenticated SSH bound only to guest loopback. When SSH works, the check also initializes a Git workspace as the agent. The source image remains unchanged. Use `--firmware bios` for a BIOS base, or `--disk SIZE_GIB` when the base requires a larger virtual disk.
+
 ## Configure a project for Windows guests
 
 Add a `[guest]` section to `karibako.toml` in your checkout root:
@@ -86,6 +96,18 @@ karibako shell win-build
 karibako export win-build --commits --artifacts
 karibako destroy win-build
 ```
+
+### Use an owner-managed image alias
+
+Store aliases outside the checkout in `$KARIBAKO_HOME\windows-images.toml`. Each alias points to a filename in the same home's `images` directory and an exact SHA-256 digest.
+
+```toml
+[images.dotnet-lts]
+image = "windows-dotnet-lts.qcow2"
+sha256 = "<64-character SHA-256 of windows-dotnet-lts.qcow2>"
+```
+
+Set `image_alias = "dotnet-lts"` alongside `os = "windows"` in `[guest]`, or use `--guest windows --image-alias dotnet-lts`. Omit `image` and `sha256` when selecting an alias. The plan shows the alias, resolved filename, and pinned digest. Creation hashes the local file before starting QEMU. A mismatch requires the original file, or a deliberate change to the alias's filename and digest for a new base. Existing sandboxes keep their original backing path and digest.
 
 ## How Windows guests work under the hood
 

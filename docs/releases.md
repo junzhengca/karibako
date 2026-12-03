@@ -42,6 +42,12 @@ An upgrade can leave running Windows guests in place. For a stopped Windows sand
 
 Idle shutdown is off for existing sandboxes. The policy lives in a versioned `idle-stop.json` beside the instance record. A policy saved while a supervisor from an earlier release is running takes effect on the next start with the candidate. The supervisor uses the same graceful shutdown path as `karibako stop`.
 
+### Select a retained installation
+
+Use the public installer with `--select VERSION` on Linux or macOS, or `-SelectVersion VERSION` on Windows. Specify the same `KARIBAKO_HOME` and Linux account you used for the active installation. On macOS, carry over any custom install root or bin directory. Add `--check` or `-Check` to inspect the target before switching the active CLI.
+
+The installer checks the retained files and runs the selected CLI's compatibility check against local state and live supervisors before switching. If the selected version cannot read local data or report compatibility, the current CLI stays active. The compatibility report identifies data that needs attention.
+
 ### Record host qualification
 
 Run the report tool with the installed native CLI and a previously verified base image:
