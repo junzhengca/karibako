@@ -14,6 +14,12 @@ until [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d
         echo "Android boot or ADB authorization timed out" >&2
         exit 1
     fi
+    # adb connect can keep an existing offline transport registered.
+    if [ "$((attempts % 10))" -eq 0 ] &&
+        adb devices | awk -v serial="$serial" '$1 == serial && $2 == "offline" { found = 1 } END { exit !found }'; then
+        echo "Reconnecting offline Android transport $serial" >&2
+        adb disconnect "$serial" >/dev/null 2>&1 || :
+    fi
     sleep 2
 done
 adb -s "$serial" shell "echo $1 > /data/local/tmp/karibako-marker"
