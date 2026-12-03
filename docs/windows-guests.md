@@ -2,7 +2,7 @@
 
 Karibako can run isolated **Windows x86-64 guest VMs** alongside Linux guests so coding agents can build and test Windows-native software (Win32, MSVC, .NET, PowerShell, and Windows installers) inside disposable sandboxes.
 
-**Platform restriction:** Windows guest VMs are supported **only on Windows x64 hosts** (QEMU + WHPX). Attempting to plan, create, or read a Windows sandbox on a Linux host fails closed.
+Run the native Windows x64 CLI with QEMU and WHPX. A Windows sandbox must be planned, created, and opened from a native Windows x64 host.
 
 See also: [Windows x64 architecture](architecture-windows.md) · [Windows setup](setup.md) · [Extensions and examples](extensions.md)
 
@@ -89,7 +89,7 @@ karibako destroy win-build
 
 ## How Windows guests work under the hood
 
-Windows guests preserve the exact same isolation guarantees and host CLI workflow as Linux guests:
+Windows guests use the same host CLI lifecycle and export commands as Linux guests. They have Windows-specific provisioning and guest paths.
 
 - **Zero NIC (`-nic none`):** No virtual network adapter is attached. All SSH, file transfer, port forwarding, and granted HTTP service traffic rides over a single `virtio-serial` channel (`org.karibako.control`) multiplexed with `yamux`.
 - **UEFI NVRAM & RTC:** For `firmware = "uefi"`, Karibako attaches QEMU's `edk2-x86_64-code.fd` read-only and copies `edk2-i386-vars.fd` to a private per-VM `instances\<name>\efivars.fd`. Windows guests launch with `-rtc base=localtime,driftfix=slew`.

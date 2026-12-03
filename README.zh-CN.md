@@ -3,7 +3,7 @@
 
   <h1>Karibako</h1>
 
-  <p><strong>让每个编程 Agent 都在你的笔记本上拥有一台独立、用完即扔的 Linux 虚拟机。</strong></p>
+  <p><strong>为每个编程 Agent 提供一台独立、可随时销毁的虚拟机。</strong></p>
 
   <p>
     <a href="https://github.com/junzhengca/karibako/releases"><img src="https://img.shields.io/github/v/release/junzhengca/karibako?include_prereleases&style=flat-square&color=24292f&labelColor=57606a" alt="Latest release"></a>
@@ -25,7 +25,7 @@
   </p>
 </div>
 
-直接在宿主机上跑多个编程 Agent（或自动化测试循环）很快就会出问题：两个 Agent 抢占 `localhost:3000`、重置彼此的 Postgres 数据库、并行编译吃光内存，或者一条误操作命令直接碰到你的真实代码库和密钥。Karibako 让你宿主机上的编程 Agent 通过一个 CLI，基于指定 Git 提交快速拉起离线隔离的 Alpine Linux 虚拟机，在里面编译、启服务、跑测试，最后只导出你想审查的提交和产物。
+直接在宿主机上跑多个编程 Agent（或自动化测试循环）很快就会出问题：两个 Agent 抢占 `localhost:3000`、重置彼此的 Postgres 数据库、并行编译吃光内存，或者一条误操作命令直接碰到你的真实代码库和密钥。Karibako 为编程 Agent 提供离线隔离的 Linux 和 Windows 虚拟机。导入指定的 Git 提交，在客户机中运行构建和测试，再导出需要审查的提交和产物。移动端测试可使用每个沙箱独享的 Android 模拟器，或在 Mac 上运行的 iOS 模拟器。宿主机与客户机的要求见[支持的平台](#支持的平台)。
 
 ### 同一个仓库，七个并行 Agent，零冲突
 
@@ -81,40 +81,45 @@ karibako export fix-a --commits --artifacts
 - **彻底告别端口和文件冲突：** 两个 Agent 可以同时监听 `localhost:3000`、修改文件、跑集成测试——每台虚拟机都有独立的内核、私有写时复制磁盘和本地回环网络。
 - **保护宿主机干净与安全：** 你的真实 Git 工作区、API 密钥、环境变量和 Docker Socket 都留在宿主机上。客户机默认没有网卡（`-nic none`），只能看到你明确导入的提交或目录快照。
 - **专为 Agent 审查闭环打造：** Docker 和 Podman 也能做环境隔离，但 Karibako 开箱即提供完整的编程 Agent 工作流——导入 Git 提交、执行任务、导出提交到本地暂存仓库，合并前直接用 `git diff` 审查所有改动。
-- **带保护的销毁机制：** `karibako destroy` 在删除虚拟机前会自动检查 `/workspace` 和 `/artifacts` 是否有未提交或未导出的成果，避免工作被静默丢失。
+- **带保护的销毁机制：** `karibako destroy` 在删除虚拟机前会自动检查客户机工作区与产物目录是否有未提交或未导出的成果，避免工作被静默丢失。
 
 ## Karibako 适合你吗？
 
 **适合使用，如果你：**
 - 需要在同一个仓库上**并行运行多个编程 Agent**，或运行自动化的“尝试-测试-对比”循环。
 - 希望在 Windows 11 x64、原生 Linux x64（Ubuntu / Fedora）、WSL2 或 macOS（Apple Silicon / Intel）上获得**虚拟机级别的强隔离**，又不想手动折腾 cloud-init、SSH 密钥和虚拟网络。
-- 希望拥有**离线、可复现的 Linux 沙箱**，所有改动和产物先审查再合入主工作区。
+- 希望拥有**离线、可复现的沙箱**，所有改动和产物先审查再合入主工作区。
 
 **暂时不太适合，如果你：**
 - 使用 **Windows on Arm**（尚未完成硬件验证，见[支持的平台](#支持的平台)）。
 - 需要在沙箱内**直接访问公网**（例如每次运行都在线执行 `npm install` 或 `pip install`）。客户机默认无网卡；依赖需来自代码仓库、带校验和的本地工具包（pack），或宿主机显式授权的 HTTP 服务。
-- 需要现成的 Docker Hub 镜像或 GPU 直通。Karibako 启动的是精简 Alpine Linux 基础镜像（仅含 BusyBox、Git、OpenSSH），由项目配置或工具包按需装配工具。
+- 需要现成的 Docker Hub 镜像或 GPU 直通。Karibako 默认使用含 BusyBox、Git 和 OpenSSH 的精简 Alpine Linux 镜像。Linux 和 Windows 客户机都可通过项目工作区或工具包补充所需工具。
 
 ## 典型使用场景
 
 - **多 Agent 并行修 Bug 与 A/B 方案对比：** 基于同一个 `HEAD` 拉起两个沙箱（`fix-a`、`fix-b`），交给不同的 Agent 或 Prompt 分别尝试修复。两边同时起服务、跑全量测试互不干扰，最后导出两个分支直接 `git diff` 对比优劣。
 - **安全运行不可信代码或高风险重构：** 让 Agent 在一次性虚拟机里跑数据库迁移、Shell 脚本或第三方 PR 测试。宿主机的 `.env` 密钥、SSH 私钥和主工作区完全不会挂载进客户机。
-- **自动化评估与迭代闭环：** 用宿主机脚本编排 Karibako——从基线提交启动干净的虚拟机、应用候选补丁、运行回归测试、回收 `/artifacts` 与退出码并决策下一步修改。这一闭环同样适合探索“递归自我改进”（让 Agent 安全地修改并测试自己的代码）。
+- **自动化评估与迭代闭环：** 用宿主机脚本编排 Karibako——从基线提交启动干净的虚拟机、应用候选补丁、运行回归测试、回收导出的产物与退出码并决策下一步修改。这一闭环同样适合探索“递归自我改进”（让 Agent 安全地修改并测试自己的代码）。
 - **多版本工具链并行共存：** 在 `karibako.toml` 中声明资源配额、初始化脚本和命名任务，并通过带 SHA-256 校验的**可复用工具包（pack）**（例如离线 Go 工具链）按项目装配不同编译器版本，不污染宿主机 `PATH`。
 - **在宿主机浏览器里预览沙箱内的开发服务：** 在客户机本地回环启动 Web 服务后，用 `karibako forward fix-parser 8000 3000` 按需把单个端口转发到宿主机 `127.0.0.1:8000`，无需给虚拟机开放外部网络。
 
 ## 支持的平台
 
-所有已支持的宿主机默认开箱运行 Alpine Linux 3.23.4 客户机（Apple Silicon 上为原生 `arm64` UEFI，x64 宿主机上为 `x86-64` BIOS）。Windows x64 宿主机还支持运行隔离的 [Windows 客户机虚拟机](docs/windows-guests.md)（使用用户自备并经 SHA-256 校验的基础 `.qcow2` 镜像，例如基于微软官方 Windows Evaluation 评估版 ISO 制作）。
+所有受支持的宿主机默认运行与宿主机架构匹配的 Alpine Linux 3.23.4 客户机。项目可配置 [Ubuntu 24.04、Debian 12 或自定义校验镜像](docs/linux-guests.md)。在启用 WHPX 的原生 Windows x64 宿主机上，也可使用自行准备并固定校验和的 `.qcow2` 镜像运行 [Windows x64 客户机](docs/windows-guests.md)。
 
 | 宿主机环境 | 虚拟化方案 | 支持的客户机 | 安装与离线指南（英文） |
 | --- | --- | --- | --- |
-| Windows 11 Home x64 | QEMU + Windows Hypervisor Platform (WHPX) | Alpine Linux x86-64、[Windows x86-64](docs/windows-guests.md) | [Windows setup](docs/setup.md) |
-| 原生 Linux x86-64（Ubuntu 24.04、Fedora 41） | Linux QEMU + KVM | Alpine Linux x86-64 | [Native Linux setup](docs/linux.md) |
-| 原生 macOS（Apple Silicon arm64 与 Intel x86-64） | macOS QEMU + Hypervisor.framework (HVF) | Alpine Linux arm64（Apple Silicon）/ x86-64（Intel） | [Native macOS setup](docs/macos.md) |
-| Windows 11 Home x64 上 WSL2 内的 Alpine 3.23.4 x86-64（已于 AMD Ryzen AI 9 HX 370 验证） | Linux QEMU + 嵌套 KVM | Alpine Linux x86-64 | [WSL2 setup and lifecycle test](docs/wsl2.md) |
+| Windows 11 x64 | QEMU + Windows Hypervisor Platform (WHPX) | Linux x86-64 和 [Windows x86-64](docs/windows-guests.md) | [Windows setup](docs/setup.md) |
+| 原生 Linux x86-64（Ubuntu 24.04、Fedora 41） | Linux QEMU + KVM | Linux x86-64 | [Native Linux setup](docs/linux.md) |
+| 原生 macOS（Apple Silicon arm64 与 Intel x86-64） | macOS QEMU + Hypervisor.framework (HVF) | Linux arm64（Apple Silicon）或 x86-64（Intel） | [Native macOS setup](docs/macos.md) |
+| Windows 11 Home x64 上 WSL2 内的 Alpine 3.23.4 x86-64（已于 AMD Ryzen AI 9 HX 370 验证） | Linux QEMU + 嵌套 KVM | Linux x86-64 | [WSL2 setup and lifecycle test](docs/wsl2.md) |
 
-其他 Linux 发行版以及 Windows on Arm 尚未通过验证。
+Windows on Arm 和其他 Linux 宿主机发行版尚待验证。
+
+### 移动端测试
+
+- **Android。** 在使用 KVM 的 Linux x86-64 或使用 WHPX 的 Windows x64 上，可为每个 Linux 沙箱授权一个由宿主机运行的独立 Android 模拟器。Gradle 和 ADB 在 Linux 客户机内运行。[Android 模拟器配置](docs/android.md)
+- **iOS。** 可在装有 Xcode 的 Mac 上为沙箱分配独立的 iOS 模拟器。Mac 上的工作进程运行 `xcodebuild`，再将日志和测试产物返回客户机。Linux 或 Windows 宿主机通过 SSH 连接 Mac 工作进程。[iOS 模拟器配置](docs/ios.md)
 
 ## 安装或升级
 
@@ -128,7 +133,7 @@ Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/junzhengca/
 & $setup
 ```
 
-**Linux x86-64（Ubuntu、Fedora 或 WSL2 Alpine 3.23）** —— 在普通用户账户下执行：
+**Linux x86-64（Ubuntu、Fedora 或 WSL2 Alpine 3.23）和 macOS（Apple Silicon 或 Intel）** 使用同一个安装脚本。请在普通用户账户下执行。
 
 ```sh
 curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
@@ -136,7 +141,7 @@ curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/k
 
 （在没有 `curl` 的精简 Alpine 环境中，请使用 `wget -O karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh`。）
 
-**macOS（Apple Silicon / Intel）** —— 在发布包含 macOS 安装包的预览版之前，请按 [macOS 安装指南](docs/macos.md#build-and-verify-from-source)从源码构建和安装。
+在 macOS 上，请参阅 [macOS 安装指南](docs/macos.md)了解 Homebrew、QEMU 和 Hypervisor.framework 的要求。
 
 安装脚本会自动完成以下步骤：
 - 下载并校验预编译 CLI，配置 QEMU 与宿主机依赖，拉取固定校验和的 Alpine 基础镜像，并启动一台一次性虚拟机完成真实启动校验后，才切换当前生效的 `karibako`。
@@ -145,6 +150,8 @@ curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/k
 - **升级方法：** 直接重新运行上述同一条安装命令即可。Karibako 会完整保留现有沙箱、导出结果、工具包以及自定义 `KARIBAKO_HOME`。离线安装与源码构建请参考上方的平台指南。
 
 ## 快速上手：运行你的第一个沙箱
+
+以下示例使用默认的 Alpine Linux 客户机。使用 Windows 客户机时，请参阅[基础镜像配置与 PowerShell 快速上手](docs/windows-guests.md#configure-a-project-for-windows-guests)。
 
 ### 1. 创建虚拟机并执行命令
 
@@ -221,7 +228,9 @@ test = ["sh", "scripts/test.sh"]
 
 ## 架构概览
 
-你的编程 Agent、IDE 或自动化编排程序运行在**宿主机**上（LLM 密钥和真实代码库都留在宿主机），通过 `karibako` CLI 在独立的 Alpine Linux 虚拟机内执行命令、构建、启服务和跑测试。每台虚拟机拥有独立内核、私有写时复制磁盘以及纯本地回环网络（`-nic none`）。所有宿主机与客户机之间的控制、SSH 执行、端口转发、文件传输以及显式授权的 HTTP 服务流量，都通过单一的 `virtio-serial` 通道（`org.karibako.control`）经 `yamux` 多路复用传输。
+你的编程 Agent、IDE 或自动化编排程序运行在**宿主机**上（LLM 密钥和真实代码库都留在宿主机），通过 `karibako` CLI 在独立的 Linux 或 Windows 虚拟机内执行命令、构建、启服务和跑测试。每台虚拟机拥有独立内核、私有写时复制磁盘以及纯本地回环网络（`-nic none`）。所有宿主机与客户机之间的控制、SSH 执行、端口转发、文件传输以及显式授权的 HTTP 服务流量，都通过单一的 `virtio-serial` 通道（`org.karibako.control`）经 `yamux` 多路复用传输。
+
+[移动端测试服务](#移动端测试)会在宿主机上运行 Android 模拟器，或在 Mac 工作进程中运行 iOS 模拟器。沙箱通过当前代码工作区的授权访问这些服务。
 
 ```mermaid
 flowchart LR
@@ -244,11 +253,11 @@ flowchart LR
         VirtIO["virtio-serial + virtio-blk + ISO9660"]
     end
 
-    subgraph Guest["Alpine Linux 3.23.4 客户机 (仅回环网络)"]
+    subgraph Guest["Linux 或 Windows 客户机 (仅回环网络)"]
         Bridge["karibako-guestbridge (yamux 服务端)"]
         SSHD["sshd (127.0.0.1:22, 仅 agent 公钥)"]
         Svc["本地服务监听 (127.0.0.1:PORT)"]
-        Work["客户机命令与开发服务 (/workspace, /artifacts)"]
+        Work["客户机命令、工作区和产物"]
     end
 
     Agent -->|"create / exec / task / export"| CLI
@@ -272,7 +281,7 @@ flowchart LR
 - **宿主机驱动执行边界：** Agent 与编排循环留在宿主机上，通过 `karibako` 经 SSH 驱动沙箱。由于客户机配置了 `-nic none`，即使在虚拟机内部启动工具或 Agent 进程，也没有直接访问公网的能力，只能通过宿主机 HTTP 代理访问显式授权的端点。
 - **单 VM 独立后台监控进程：** 启动沙箱时会分离出 `karibako _supervise NAME` 后台进程，独占 `running.lock` 文件锁、接管 QEMU 的 QMP `stdio` 管道、绑定本地回环临时端口，并利用操作系统机制确保监控进程退出时自动终止 QEMU。
 - **无网卡的 `virtio-serial` 通道：** 客户机内的 `karibako-guestbridge` 在 `org.karibako.control` 上运行 `yamux` 服务端，将宿主机发起的流转发到 `sshd`（`127.0.0.1:22`），并将客户机发起的服务请求（携带每台 VM 独立的 `service.key` 认证）反向路由给宿主机服务代理。
-- **不可变基础镜像 + NoCloud 启动注入：** 每台虚拟机基于经过 SHA-512 校验的共享 Alpine 基础镜像创建私有 `qcow2` 增量盘，同时生成 `seed.iso`（卷标 `CIDATA`），注入全新的独立 Ed25519 客户端/主机 SSH 密钥、离线校验过的 Git APK 包、`guestbridge` 与首次启动脚本。
+- **基础镜像校验与首次启动。** 每台虚拟机从私有 `qcow2` 增量盘启动，底层镜像经过校验。`seed.iso`（卷标 `CIDATA`）提供每台虚拟机的 Ed25519 SSH 密钥、客户机桥接程序以及首次启动配置。Linux 使用 cloud-init，Windows 使用预先配置的启动程序或 Cloudbase-Init。
 - **带校验的导入导出边界：** 宿主机 Git 与产物传输均实施大小配额、Git pack 膨胀校验及跨平台安全路径检查；导出时写入不可变的内容寻址目录（`exports/NAME/RECEIPT_SHA256/`）并在 `staging.git` 固定引用。
 
 ```mermaid
@@ -305,8 +314,8 @@ flowchart LR
 
 - **虚拟机隔离：** 每台客户机拥有私有 `qcow2` 增量盘、独立 Ed25519 SSH 密钥、`virtio-serial` 控制连接且无虚拟网卡。Windows 通过 Job Object 将 QEMU 生命周期绑定到监控进程；Linux 通过父进程死亡信号（`Pdeathsig`）在监控进程退出时终止 QEMU；macOS 通过 `kqueue` 守卫进程监控监控进程退出。
 - **不进入客户机的内容：** 宿主机代码库、环境变量、各类密钥以及 Docker Socket 均不暴露给客户机。（使用 `--snapshot` 时需注意，显式导入的目录本身可能包含敏感凭据。）
-- **恢复与导出检查范围：** 导出与销毁保护覆盖 `/workspace` 下的 Git 状态以及 `/artifacts` 下的文件。执行 `export` 或 `destroy` 前，请先停止客户机内的后台写入进程。
-- **极简基础镜像：** 基础镜像仅预装 BusyBox、Git、OpenSSH 与 `karibako-guestbridge`。其他 Linux 二进制工具或依赖请通过项目配置或工具包提供。
+- **恢复与导出检查范围：** 导出与销毁保护覆盖工作区中的 Git 状态和产物目录中的文件。Linux 使用 `/workspace` 和 `/artifacts`，Windows 使用 `C:\workspace` 和 `C:\artifacts`。执行 `export` 或 `destroy` 前，请先停止客户机内的后台写入进程。
+- **客户机工具。** 默认 Alpine 客户机配有 BusyBox、Git、OpenSSH 和客户机桥接程序。Windows 客户机使用自行准备的基础镜像，其中需包含 VirtIO 驱动、Git for Windows 和 OpenSSH Server。
 - **适用定位：** 当前配置面向本地开发场景。更多信息请参阅 [QEMU security model](https://www.qemu.org/docs/master/system/security.html)。
 
 ## 免责声明

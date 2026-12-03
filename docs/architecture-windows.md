@@ -1,12 +1,12 @@
 # Windows x64 Architecture
 
-This document details how Karibako runs isolated Alpine Linux x86-64 (and optional [Windows x86-64](windows-guests.md)) sandboxes on **Windows 11 Home x64** (`windows/amd64`) using QEMU and the Windows Hypervisor Platform (WHPX).
+This document details how Karibako runs isolated [Linux x86-64](linux-guests.md) and [Windows x86-64](windows-guests.md) sandboxes on **Windows 11 x64** (`windows/amd64`) using QEMU and the Windows Hypervisor Platform (WHPX).
 
 See also: [Architecture overview](../README.md#architecture) · [Windows guest VMs](windows-guests.md) · [Linux (Native KVM & WSL2) architecture](architecture-linux.md) · [macOS (HVF) architecture](architecture-macos.md) · [Windows setup](setup.md)
 
 ## Host-to-guest stack
 
-On Windows, your coding agent or harness runs on the host and invokes `karibako.exe` to execute builds, servers, and tests inside an isolated QEMU virtual machine accelerated by WHPX. Each sandbox is owned by a detached per-VM supervisor process (`karibako.exe _supervise <name>`). The guest has no virtual network interface (`-nic none`); all control, SSH, file transfer, port forwarding, and explicitly granted host HTTP service traffic flows over a single `virtio-serial` channel multiplexed with `yamux`.
+On Windows, your coding agent or harness runs on the host and invokes `karibako.exe` to execute builds, servers, and tests inside an isolated QEMU virtual machine accelerated by WHPX. Each sandbox is owned by a detached per-VM supervisor process (`karibako.exe _supervise <name>`). The Linux examples use the default Alpine base. Windows guests use their own prepared image and native guest bridge. Guests boot without a virtual network interface (`-nic none`). Control, SSH, file transfer, port forwarding, and explicitly granted host HTTP service traffic share a single `virtio-serial` channel multiplexed with `yamux`.
 
 ```mermaid
 flowchart TB

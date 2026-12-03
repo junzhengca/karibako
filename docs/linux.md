@@ -4,6 +4,8 @@ For a first installation or an upgrade, run the [Linux bootstrap in the README](
 
 The sections below cover manual prerequisites, AppArmor/SELinux behavior, offline builds, and reproducing the full lifecycle checks on **Ubuntu** and **Fedora**. For WSL2 nested KVM setup on Windows 11, see [WSL2 setup and lifecycle test](wsl2.md).
 
+Choose a [Linux guest image](linux-guests.md) for your project. For mobile tests, grant the Linux sandbox a host-run [Android emulator](android.md) or connect to an [iOS Simulator worker](ios.md) on a Mac.
+
 ## Prerequisites and KVM access
 
 Enable hardware virtualization (AMD-V or Intel VT-x) in your machine's firmware.

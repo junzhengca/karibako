@@ -1,6 +1,6 @@
 # Android emulator sandboxes
 
-Karibako can run one headless Android device per sandbox on x64 Windows (WHPX) or x64 Linux (KVM). The host runs the emulator and the sandbox runs Gradle, tests, and its own ADB server. Two sandboxes can use the same sandbox-local ADB port. Each has a separate device, writable AVD directory, and copy of the workspace.
+Karibako can provision one headless Android emulator for each Linux sandbox on a Windows x64 host with WHPX or a Linux x86-64 host with KVM. The host runs the emulator as a separate process. Gradle, the test client, and the sandbox’s ADB server run in the Linux VM. Two sandboxes can use the same sandbox-local ADB port. Each has a separate device, writable AVD directory, and copy of the workspace.
 
 ## Install the host SDK
 

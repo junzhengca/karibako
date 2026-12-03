@@ -1,12 +1,12 @@
 # Linux (Native KVM & WSL2) Architecture
 
-This document details how Karibako runs isolated Alpine Linux x86-64 sandboxes on **Linux x86-64** (`linux/amd64`) using QEMU and KVM—both on **native Linux hosts** (qualified on **Ubuntu 24.04** and **Fedora 41**) and on **Alpine Linux 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64** with nested virtualization (`nestedVirtualization=true`).
+This document details how Karibako runs isolated Linux x86-64 sandboxes on **Linux x86-64** (`linux/amd64`) using QEMU and KVM—both on **native Linux hosts** (qualified on **Ubuntu 24.04** and **Fedora 41**) and on **Alpine Linux 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64** with nested virtualization (`nestedVirtualization=true`).
 
 See also: [Architecture overview](../README.md#architecture) · [Windows (WHPX) architecture](architecture-windows.md) · [macOS (HVF) architecture](architecture-macos.md) · [Native Linux setup (Ubuntu & Fedora)](linux.md) · [WSL2 setup and lifecycle test](wsl2.md)
 
 ## Virtualization and host-to-guest stack
 
-On native Linux hosts, `qemu-system-x86_64` opens the host kernel's `/dev/kvm` directly (`-machine q35 -accel kvm -cpu host`). On WSL2, Windows 11 Hyper-V exposes AMD-V or Intel VT-x nested into the WSL2 utility VM kernel as `/dev/kvm`. In both environments, your coding agent or harness runs on the Linux host and uses `karibako` to execute builds, servers, and tests inside isolated Alpine guests. Each sandbox gets a detached per-VM supervisor (`karibako _supervise <name>`), a private `qcow2` overlay, and no guest NIC (`-nic none`).
+On native Linux hosts, `qemu-system-x86_64` opens the host kernel's `/dev/kvm` directly (`-machine q35 -accel kvm -cpu host`). On WSL2, Windows 11 Hyper-V exposes AMD-V or Intel VT-x nested into the WSL2 utility VM kernel as `/dev/kvm`. In both environments, your coding agent or harness runs on the Linux host and uses `karibako` to execute builds, servers, and tests inside isolated Linux guests. The examples use the default Alpine image. Other [Linux guests](linux-guests.md) use the same host transport. Each sandbox gets a detached per-VM supervisor (`karibako _supervise <name>`), a private `qcow2` overlay, and no guest NIC (`-nic none`).
 
 ```mermaid
 flowchart TB

@@ -1,6 +1,6 @@
 # iOS Simulator sandboxes
 
-An iOS service gives one Karibako sandbox a fresh simulator on a Mac. The sandbox sends its source archive to the Mac for `xcodebuild`. The grant determines the simulator runtime, device type, and Mac. Each job has its own source, DerivedData, and test results directory. No Xcode tools are required on the Linux or Windows machine that runs Karibako against a remote Mac.
+An iOS service assigns a fresh simulator to a Karibako sandbox. Xcode and the simulator run on a Mac worker. The sandbox sends a source archive to the worker for `xcodebuild` and receives the logs and results. The worker can run on the same Mac as Karibako or on a remote Mac reached over SSH. When you use a remote worker, install Xcode on the worker Mac. The grant selects the worker, runtime, and device type. Each job gets its own source, DerivedData, and test results directories.
 
 ## Set up the Mac
 
@@ -95,4 +95,4 @@ sh scripts/build-macos.sh --arch amd64
 python3 scripts/test-ios.py build/darwin-amd64/karibako /tmp/karibako-ios-results
 ```
 
-The workflow runs automatically on pull requests that change the iOS worker, VM integration, or simulator test harness. Shared Karibako changes use the regular platform checks. Dispatch the iOS workflow manually to qualify a shared change, a workflow edit, or a release candidate.
+The workflow runs automatically on pull requests that change the iOS worker, VM integration, or simulator test harness. Shared Karibako changes use the regular platform checks. Dispatch the iOS workflow manually when a shared change, workflow edit, or release candidate needs an end-to-end Simulator check.

@@ -1,6 +1,6 @@
 # macOS (Hypervisor.framework) Architecture
 
-This document details how Karibako runs isolated Alpine Linux 3.23.4 sandboxes on **native macOS** using QEMU and Apple's **Hypervisor.framework (`hvf`)**:
+This document details how Karibako runs isolated Linux sandboxes on **native macOS** using QEMU and Apple's **Hypervisor.framework (`hvf`)**:
 
 - **Apple Silicon (`darwin/arm64`):** boots native `linux/arm64` Alpine Linux 3.23.4 UEFI guests (`qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host`).
 - **Intel macOS (`darwin/amd64`):** boots native `linux/amd64` Alpine Linux 3.23.4 BIOS guests (`qemu-system-x86_64 -machine q35 -accel hvf -cpu host`).
@@ -9,7 +9,7 @@ See also: [Architecture overview](../README.md#architecture) · [Windows (WHPX) 
 
 ## Virtualization and host-to-guest stack
 
-Your coding agent or harness runs directly on macOS and uses `karibako` to execute builds, dev servers, and tests inside isolated Alpine Linux VMs. Each sandbox gets a detached per-VM supervisor (`karibako _supervise <name>`), a dedicated `kqueue` orphan-VMM guard (`karibako _guard <pid>`), a private `qcow2` overlay, and no guest NIC (`-nic none`).
+Your coding agent or harness runs directly on macOS and uses `karibako` to execute builds, dev servers, and tests inside isolated Linux VMs. The examples use the default Alpine image. See [Linux guest images](linux-guests.md) for other bases and [iOS Simulator setup](ios.md) for the Xcode worker service. Each sandbox gets a detached per-VM supervisor (`karibako _supervise <name>`), a dedicated `kqueue` orphan-VMM guard (`karibako _guard <pid>`), a private `qcow2` overlay, and no guest NIC (`-nic none`).
 
 ```mermaid
 flowchart TB

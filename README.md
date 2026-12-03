@@ -3,7 +3,7 @@
 
   <h1>Karibako</h1>
 
-  <p><strong>Give every coding agent its own disposable Linux VM on your laptop.</strong></p>
+  <p><strong>Give every coding agent its own disposable VM.</strong></p>
 
   <p>
     <a href="https://github.com/junzhengca/karibako/releases"><img src="https://img.shields.io/github/v/release/junzhengca/karibako?include_prereleases&style=flat-square&color=24292f&labelColor=57606a" alt="Latest release"></a>
@@ -25,7 +25,7 @@
   </p>
 </div>
 
-Running coding agents (or automated test loops) directly on your machine breaks quickly: two agents grab `localhost:3000`, reset each other's Postgres database, exhaust RAM with parallel builds, or run a destructive command next to your real checkout and API keys. Karibako lets your host coding agent spin up an isolated, offline Alpine Linux VM from a Git commit with one CLI, run builds and test suites inside it, and export only the commits and artifacts you want to review.
+Running coding agents (or automated test loops) directly on your machine breaks quickly: two agents grab `localhost:3000`, reset each other's Postgres database, exhaust RAM with parallel builds, or run a destructive command next to your real checkout and API keys. Karibako gives coding agents disposable, offline Linux and Windows VM sandboxes. Import a Git commit, run builds and tests in the guest, and export the commits and artifacts you want to review. Use a per-sandbox Android emulator or an iOS Simulator on a Mac for mobile testing. See [supported platforms](#supported-platforms) for host and guest requirements.
 
 ### One repo. Seven parallel agents. Zero collisions.
 
@@ -83,40 +83,45 @@ karibako export fix-a --commits --artifacts
 - **Built for the agent review workflow:** Docker and Podman can isolate environments, but Karibako gives you the full coding-agent loop out of the box—import a Git commit, run tasks, export commits to a local staging repo, and inspect everything with `git diff` before merging.
 - **Background tasks:** Start a named task with `karibako task NAME --background TASK [ARG...]` and keep the run ID. In a later terminal, `karibako task NAME --result RUN_ID` reports the run state, guest exit code when available, and up to 256 KiB per output stream. A background task uses the running sandbox and takes no terminal input. Results stay with the sandbox until it is destroyed.
 - **Task cancellation:** Run `karibako task NAME --cancel RUN_ID` to stop one background run and its child processes. The command returns the final run state and available output. Other tasks, forwards, and the sandbox remain active.
-- **Guarded cleanup:** `karibako destroy` checks `/workspace` and `/artifacts` for uncommitted or unexported work before deleting a VM, so results aren't silently lost.
+- **Guarded cleanup:** `karibako destroy` checks the guest workspace and artifacts for uncommitted or unexported work before deleting a VM, so results aren't silently lost.
 
 ## Is Karibako right for you?
 
 **Use Karibako if you:**
 - Run **multiple coding agents in parallel** or automated try-and-compare loops on the same repository.
 - Want **VM-level isolation** on Windows 11 x64, native Linux x64 (Ubuntu / Fedora), WSL2, or macOS (Apple Silicon / Intel) without configuring cloud-init, SSH keys, or virtual networking by hand.
-- Want **offline, reproducible Linux sandboxes** where you review diffs and artifacts before anything touches your main working tree.
+- Want **offline, reproducible sandboxes** where you review diffs and artifacts before anything touches your main working tree.
 
 **Skip Karibako (for now) if you:**
 - Develop on **Windows on Arm** (not yet hardware-qualified—see [Supported platforms](#supported-platforms)).
 - Need **unrestricted internet inside the sandbox** (for example, running live `npm install` or `pip install` on every run). Guests have no NIC by default; dependencies come from your checkout, checksum-pinned local packs, or explicitly granted host HTTP services.
-- Expect prebuilt Docker Hub images or GPU passthrough. Karibako boots a minimal Alpine Linux base (BusyBox, Git, OpenSSH) and lets your project or reusable packs layer the tools it needs.
+- Expect prebuilt Docker Hub images or GPU passthrough. Karibako defaults to a minimal Alpine Linux image with BusyBox, Git, and OpenSSH. For Linux or Windows, add project tools through the workspace or reusable packs.
 
 ## Use cases
 
 - **Parallel bug-fixing & A/B agent comparisons:** Start two sandboxes (`fix-a`, `fix-b`) from the same `HEAD` commit and hand each one to a different coding agent or prompt. Both run the full test suite and local servers without colliding; export both and compare `git diff` results side by side.
 - **Safe execution for untrusted code or risky refactors:** Let an agent run migrations, shell scripts, or third-party PR tests inside a throwaway VM. Your host `.env` files, SSH keys, and primary working copy are never mounted into the guest.
-- **Automated evaluate-and-iterate loops:** Drive Karibako from your own host harness—boot fresh VMs from a known commit, execute a candidate change and regression suite, collect `/artifacts` and exit codes, and choose the next attempt. This same loop supports recursive self-improvement experiments where an agent tests revisions to its own codebase safely.
+- **Automated evaluate-and-iterate loops:** Drive Karibako from your own host harness—boot fresh VMs from a known commit, execute a candidate change and regression suite, collect exported artifacts and exit codes, and choose the next attempt. This same loop supports recursive self-improvement experiments where an agent tests revisions to its own codebase safely.
 - **Reproducible, side-by-side toolchains:** Pin per-project resources, setup hooks, and named tasks in `karibako.toml`, and attach checksum-verified **packs** (such as an offline Go toolchain) so projects needing different compiler versions never fight over your host `PATH`.
 - **Inspecting a sandboxed web app from your browser:** Start a dev server on loopback inside the guest and selectively tunnel one port (`karibako forward fix-parser 8000 3000`) to `127.0.0.1:8000` on your host—without giving the VM general network access.
 
 ## Supported platforms
 
-All supported hosts default to Alpine Linux 3.23.4 (native `arm64` UEFI on Apple Silicon and `x86-64` BIOS on x64 hosts). A project can also configure [Ubuntu, Debian, or a custom pinned Linux image](docs/linux-guests.md). Windows x64 hosts also support isolated [Windows guest VMs](docs/windows-guests.md) using a user-supplied, checksum-pinned `.qcow2` base image (for example from a Microsoft Windows Evaluation ISO).
+Every supported host defaults to Alpine Linux 3.23.4 with a native-architecture image. Choose [Ubuntu 24.04, Debian 12, or a custom pinned Linux image](docs/linux-guests.md) in your project configuration. On native Windows x64 with WHPX, you can also select a [Windows x64 guest](docs/windows-guests.md) using a prepared, checksum-pinned `.qcow2` image.
 
 | Run the CLI in | Virtualization | Guests | Setup & offline guide |
 | --- | --- | --- | --- |
-| Windows 11 Home x64 | QEMU with Windows Hypervisor Platform (WHPX) | Alpine Linux x86-64, [Windows x86-64](docs/windows-guests.md) | [Windows setup](docs/setup.md) |
-| Native Linux x86-64 (Ubuntu 24.04, Fedora 41) | Linux QEMU with KVM | Alpine Linux x86-64 | [Native Linux setup](docs/linux.md) |
-| Native macOS (Apple Silicon arm64 & Intel x86-64) | macOS QEMU with Hypervisor.framework (HVF) | Alpine Linux arm64 (Apple Silicon) / x86-64 (Intel) | [Native macOS setup](docs/macos.md) |
-| Alpine 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64 (tested on AMD Ryzen AI 9 HX 370) | Linux QEMU with nested KVM | Alpine Linux x86-64 | [WSL2 setup and lifecycle test](docs/wsl2.md) |
+| Windows 11 x64 | QEMU with Windows Hypervisor Platform (WHPX) | Linux x86-64 and [Windows x86-64](docs/windows-guests.md) | [Windows setup](docs/setup.md) |
+| Native Linux x86-64 (Ubuntu 24.04, Fedora 41) | Linux QEMU with KVM | Linux x86-64 | [Native Linux setup](docs/linux.md) |
+| Native macOS (Apple Silicon arm64 & Intel x86-64) | macOS QEMU with Hypervisor.framework (HVF) | Linux arm64 (Apple Silicon) or x86-64 (Intel) | [Native macOS setup](docs/macos.md) |
+| Alpine 3.23.4 x86-64 inside WSL2 on Windows 11 Home x64 (tested on AMD Ryzen AI 9 HX 370) | Linux QEMU with nested KVM | Linux x86-64 | [WSL2 setup and lifecycle test](docs/wsl2.md) |
 
-Other Linux distributions and Windows on Arm have yet to pass qualification.
+Windows on Arm and other Linux host distributions await qualification.
+
+### Mobile testing
+
+- **Android.** On Linux x86-64 with KVM or Windows x64 with WHPX, grant a Linux sandbox its own host-run Android emulator. Gradle and ADB run inside the Linux guest. [Android emulator setup](docs/android.md)
+- **iOS.** Grant a sandbox a simulator on a Mac with Xcode. The worker runs `xcodebuild` locally on the Mac and returns logs and test artifacts to the guest. A Karibako host on Linux or Windows connects to a Mac worker over SSH. [iOS Simulator setup](docs/ios.md)
 
 ## Install or upgrade
 
@@ -130,7 +135,7 @@ Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/junzhengca/
 & $setup
 ```
 
-**Linux x86-64 (Ubuntu, Fedora, or WSL2 Alpine 3.23)** — run from your regular user account:
+**Linux x86-64 (Ubuntu, Fedora, or WSL2 Alpine 3.23) and macOS (Apple Silicon or Intel)** use the same installer. Run it from your regular user account.
 
 ```sh
 curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh
@@ -138,7 +143,7 @@ curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/k
 
 (On minimal Alpine without `curl`, use `wget -O karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh`.)
 
-**macOS (Apple Silicon / Intel)** — build and install from a checkout until a preview ships macOS bundles. See the [macOS setup guide](docs/macos.md#build-and-verify-from-source).
+On macOS, see the [setup guide](docs/macos.md) for Homebrew, QEMU, and Hypervisor.framework requirements.
 
 What the installer does:
 - Downloads and verifies the prebuilt CLI, sets up QEMU and host tools, pulls the pinned Alpine guest image, and boots a disposable VM to verify everything works before switching your active `karibako`.
@@ -147,6 +152,8 @@ What the installer does:
 - **Upgrading:** Rerun the exact same command. Karibako keeps your existing sandboxes, exports, packs, and `KARIBAKO_HOME` intact. See the platform guides above for offline installs or source builds.
 
 ## Quickstart: your first sandbox
+
+These examples use the default Alpine Linux guest. For Windows, see the [base-image setup and PowerShell quickstart](docs/windows-guests.md#configure-a-project-for-windows-guests).
 
 ### 1. Create a VM and run commands
 
@@ -327,7 +334,9 @@ needs = ["build", "prepare"]
 
 ## Architecture
 
-Your coding agent, IDE, or automation harness stays on the **host**—where your LLM credentials and main checkout live—and uses `karibako` to execute commands, builds, dev servers, and tests inside a dedicated Alpine Linux VM. Each VM runs with its own kernel, private copy-on-write disk, and loopback-only network (`-nic none`). All host-guest control, SSH execution, port forwarding, file transfers, and granted HTTP service traffic flows over a single `virtio-serial` channel (`org.karibako.control`) multiplexed with `yamux`.
+Your coding agent, IDE, or automation harness stays on the **host**—where your LLM credentials and main checkout live—and uses `karibako` to execute commands, builds, dev servers, and tests inside a dedicated Linux or Windows VM. Each VM runs with its own kernel, private copy-on-write disk, and loopback-only network (`-nic none`). All host-guest control, SSH execution, port forwarding, file transfers, and granted HTTP service traffic flows over a single `virtio-serial` channel (`org.karibako.control`) multiplexed with `yamux`.
+
+The [mobile testing services](#mobile-testing) run the Android emulator on the host or the iOS Simulator on a Mac worker. The sandbox reaches those services through its checkout-scoped grant.
 
 ```mermaid
 flowchart LR
@@ -350,11 +359,11 @@ flowchart LR
         VirtIO["virtio-serial + virtio-blk + ISO9660"]
     end
 
-    subgraph Guest["Alpine Linux 3.23.4 Guest (loopback only)"]
+    subgraph Guest["Linux or Windows guest (loopback only)"]
         Bridge["karibako-guestbridge (yamux Server)"]
         SSHD["sshd (127.0.0.1:22, agent pubkey)"]
         Svc["Service Listeners (127.0.0.1:PORT)"]
-        Work["Guest Commands & Dev Servers (/workspace, /artifacts)"]
+        Work["Guest commands, workspace, and artifacts"]
     end
 
     Agent -->|"create / exec / task / export"| CLI
@@ -378,7 +387,7 @@ flowchart LR
 - **Host-driven execution:** Agents and orchestrators run on the host and invoke `karibako` over SSH. Because guests have `-nic none`, even a tool or agent run inside the VM has no direct internet access and can only reach endpoints explicitly granted through the host HTTP broker.
 - **Per-VM detached supervisor:** Starting a sandbox spawns `karibako _supervise NAME`, which holds an exclusive `running.lock`, owns QEMU's QMP `stdio` pipe, binds ephemeral `127.0.0.1` listeners for control, SSH proxying, and the `virtio-serial` transport, and ensures QEMU exits if its supervisor dies.
 - **Zero-NIC `virtio-serial` transport:** Inside the guest, `karibako-guestbridge` runs a `yamux` server on `org.karibako.control`, routing host-initiated streams to `sshd` (`127.0.0.1:22`) and guest-initiated service calls (authenticated with a per-VM `service.key`) back to the host broker.
-- **Shared base + NoCloud seed:** Every Linux VM boots from a private `qcow2` overlay backed by a shared checksum-verified base image. Its `seed.iso` (`CIDATA`) carries per-VM Ed25519 client and host SSH keys, offline packages when needed, `guestbridge`, and first-boot setup.
+- **Verified base and first-boot seed.** Each VM boots from a private `qcow2` overlay backed by a checksum-verified image. Its `seed.iso` (`CIDATA`) supplies per-VM Ed25519 SSH keys, the guest bridge, and first-boot setup. Linux uses cloud-init. Windows uses a prepared seed runner or Cloudbase-Init.
 - **Guarded export boundary:** Host Git and artifact transfers enforce size quotas, packfile inflation checks, and cross-platform path validation. Exports write immutable content-addressed generations (`exports/NAME/RECEIPT_SHA256/`) and pin refs in `staging.git`.
 
 ```mermaid
@@ -411,8 +420,8 @@ All three hosts share the same guest `yamux` protocol and export model while usi
 
 - **VM boundary:** Each guest gets a private `qcow2` overlay, fresh per-VM Ed25519 SSH keys, a `virtio-serial` control link, and no virtual NIC. Windows binds QEMU to its supervisor with a Job Object; Linux terminates QEMU on supervisor exit via a parent-death signal; macOS monitors supervisor exit via a `kqueue` guard process.
 - **What stays outside the VM:** Your host checkout, environment variables, credentials, and Docker socket are not exposed to the guest. (Watch what you pass to `--snapshot`: an explicitly imported directory can still contain secrets.)
-- **Recovery scope:** The export and destroy guards cover Git state under `/workspace` and files under `/artifacts`. Quiesce background writers before running `export` or `destroy`.
-- **Minimal guest image:** The base guest ships BusyBox, Git, OpenSSH, and `karibako-guestbridge`. Bring additional Linux binaries or dependencies via your project or packs.
+- **Recovery scope:** The export and destroy guards cover Git state under `/workspace` and files under `/artifacts` on Linux, or `C:\workspace` and `C:\artifacts` on Windows. Quiesce background writers before running `export` or `destroy`.
+- **Guest tooling.** The default Alpine guest includes BusyBox, Git, OpenSSH, and the guest bridge. A Windows guest uses your prepared base with VirtIO drivers, Git for Windows, and OpenSSH Server.
 - **Intended use:** These configurations are built for local development. See the [QEMU security model](https://www.qemu.org/docs/master/system/security.html).
 
 ## Disclaimer
