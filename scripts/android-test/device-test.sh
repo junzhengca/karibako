@@ -32,6 +32,10 @@ adb -s "$serial" install -r /artifacts/probe.apk
 adb -s "$serial" shell am instrument -w dev.karibako.probe/.Probe > /artifacts/instrumentation.txt
 grep 'INSTRUMENTATION_RESULT: karibako=dev.karibako.probe' /artifacts/instrumentation.txt
 grep '^INSTRUMENTATION_CODE: -1' /artifacts/instrumentation.txt
+adb version >&2
+adb -s "$serial" shell getprop ro.build.fingerprint >&2
+trap 'status=$?; if [ "$status" -ne 0 ]; then adb -s "$serial" logcat -b crash -d 2>&1 | tail -70 >&2; fi; exit "$status"' EXIT
+set -x
 adb -s "$serial" logcat -d > /artifacts/logcat.txt
 adb -s "$serial" exec-out screencap -p > /artifacts/screen.png
 adb -s "$serial" shell screenrecord --time-limit 1 /data/local/tmp/karibako.mp4
