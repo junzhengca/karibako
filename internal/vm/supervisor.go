@@ -94,7 +94,7 @@ func waitBridgeReady(mux *yamux.Session, ready chan struct{}) {
 	}()
 }
 
-func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}) http.Handler {
+func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}, revoke func(string) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -113,6 +113,16 @@ func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}
 		case r.Method == "POST" && (r.URL.Path == "/stop" || r.URL.Path == "/force"):
 			shutdown(r.URL.Path == "/force")
 			w.WriteHeader(http.StatusAccepted)
+		case r.Method == http.MethodPost && r.URL.Path == "/revoke-service" && revoke != nil:
+			if r.URL.Query().Get("instance") != id {
+				http.Error(w, "instance identity mismatch", http.StatusConflict)
+				return
+			}
+			if err := revoke(r.URL.Query().Get("binding")); err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
 		}
@@ -192,7 +202,7 @@ func (s Store) Supervise(name string) error {
 	}
 	defer release()
 	defer killVMM(cmd)
-	grants := make(map[string]broker.Grant)
+	bindings := serviceBindings{grants: make(map[string]broker.Grant)}
 	for _, service := range s.grantedServices(sp) {
 		grant := broker.Grant{Name: service.Name, Kind: service.Kind, Endpoint: service.Endpoint, Methods: service.Methods}
 		if service.Kind == project.AndroidEmulator {
@@ -211,7 +221,7 @@ func (s Store) Supervise(name string) error {
 			defer cleanup()
 			grant.OpenDevice = session.Open
 		}
-		grants[service.Name] = grant
+		bindings.grants[service.Name] = grant
 	}
 	var writer sync.Mutex
 	send := func(op string) {
@@ -240,7 +250,9 @@ func (s Store) Supervise(name string) error {
 		} else {
 			send("system_powerdown")
 		}
-	}, ready)
+	}, ready, func(name string) error {
+		return s.revokeService(sp, name, &bindings)
+	})
 	go server.Serve(management)
 	defer server.Close()
 	path := filepath.Join(dir, "runtime.json")
@@ -265,7 +277,7 @@ func (s Store) Supervise(name string) error {
 		defer mux.Close()
 		waitBridgeReady(mux, ready)
 		if len(sp.Services) != 0 {
-			go serveServices(mux, grants, dir)
+			go serveServices(mux, &bindings, dir)
 		}
 		for {
 			local, err := proxy.Accept()
@@ -307,17 +319,21 @@ func (s Store) Supervise(name string) error {
 
 var localHTTP = &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-func callControl(info runtimeInfo, method, path string) error {
+func controlRequest(info runtimeInfo, method, path string) (*http.Response, error) {
 	host, _, err := net.SplitHostPort(info.Control)
 	if err != nil || host != "127.0.0.1" {
-		return errors.New("invalid supervisor endpoint")
+		return nil, errors.New("invalid supervisor endpoint")
 	}
 	req, err := http.NewRequestWithContext(context.Background(), method, "http://"+info.Control+path, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+info.Token)
-	resp, err := localHTTP.Do(req)
+	return localHTTP.Do(req)
+}
+
+func callControl(info runtimeInfo, method, path string) error {
+	resp, err := controlRequest(info, method, path)
 	if err != nil {
 		return err
 	}
