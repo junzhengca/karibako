@@ -198,6 +198,16 @@ To verify a saved generation after destroying its sandbox, run `karibako verify-
 - Run `karibako destroy fix-parser --check` to check for working tree changes, unexported Git commits or refs, and unexported artifacts. The check requires an already running sandbox and leaves it running.
 - Pass `karibako destroy fix-parser --discard` when you intentionally want to wipe the entire disk, including unexported work.
 
+### Set a shared VM memory budget
+
+Add an optional limit to `KARIBAKO_HOME/limits.toml` on the host:
+
+```toml
+memory_budget_mib = 8192
+```
+
+The limit caps the sum of configured VM RAM for starting and running sandboxes that share this data home. Leave the file absent or use `0` for unlimited starts. Karibako reports the available memory and shortfall when a new start would exceed the limit. Stop an existing sandbox to free its reservation. Leave room outside this budget for the host, QEMU overhead, and any granted host services.
+
 ## Project configuration, packs, and host services
 
 Add a `karibako.toml` in your checkout root to declare VM resources, one-time setup hooks, and reusable tasks. The CLI reads this file from your host checkout even when importing an older Git ref, and a failing setup hook leaves the sandbox running so you can inspect it.
