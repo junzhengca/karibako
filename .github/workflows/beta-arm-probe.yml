@@ -1,0 +1,52 @@
+name: Beta Arm host capability probe
+on:
+  push:
+    branches: [codex/beta-arm-host-probe]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Probe Linux Arm hardware acceleration
+        run: |
+          uname -a
+          lscpu
+          ls -l /dev/kvm || true
+          python3 - <<'PY'
+          import fcntl, os
+          try:
+              with open('/dev/kvm', 'r+b', buffering=0) as device:
+                  print('KVM API', fcntl.ioctl(device, 0xAE00))
+                  vm = fcntl.ioctl(device, 0xAE01, 0)
+                  os.close(vm)
+                  print('KVM_CREATE_VM succeeded')
+          except OSError as err:
+              print('KVM unavailable:', err)
+          PY
+  windows:
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Probe Windows on Arm and run the public installer check
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model,HypervisorPresent
+          Get-CimInstance Win32_Processor | Select-Object Name,Architecture,VirtualizationFirmwareEnabled
+          Get-CimInstance Win32_OptionalFeature -Filter "Name = 'HypervisorPlatform'" | Select-Object Name,InstallState
+          Add-Type -Namespace KaribakoProbe -Name WHP -MemberDefinition @'
+          [System.Runtime.InteropServices.DllImport("WinHvPlatform.dll")]
+          public static extern int WHvGetCapability(int code, out int value, uint size, out uint written);
+          '@
+          $value = 0
+          $written = [uint32]0
+          try {
+            $hr = [KaribakoProbe.WHP]::WHvGetCapability(0,[ref]$value,4,[ref]$written)
+            "WHvGetCapability(HypervisorPresent): {0:X8} present={1} bytes={2}" -f $hr,$value,$written
+          } catch { "WHP probe failed: $($_.Exception.Message)" }
+          "PROCESSOR_ARCHITECTURE=$env:PROCESSOR_ARCHITECTURE PROCESSOR_ARCHITEW6432=$env:PROCESSOR_ARCHITEW6432"
+          $env:KARIBAKO_HOME = Join-Path $env:RUNNER_TEMP 'isolated probe state'
+          try { & .\install.ps1 -Check; 'Bootstrap check succeeded.' } catch { "Bootstrap check refused: $($_.Exception.Message)" }
