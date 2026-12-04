@@ -218,7 +218,7 @@ function Install-Karibako([string]$AssetDirectory, [switch]$Check, [string]$Sele
         Select-KaribakoVersion $SelectVersion -Check:$Check
         return
     }
-    $tag = 'v0.1-alpha'
+    $tag = 'v0.2-beta'
     $base = "https://github.com/junzhengca/karibako/releases/download/$tag"
     $name = 'karibako-windows-amd64.zip'
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')

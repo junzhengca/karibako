@@ -125,7 +125,7 @@ Windows on Arm and other Linux host distributions await qualification.
 
 ## Install or upgrade
 
-The current preview is [v0.1-alpha](https://github.com/junzhengca/karibako/releases/tag/v0.1-alpha). The installers use prebuilt binaries, so you don't need Go or a repository checkout.
+The current preview is [v0.2-beta](https://github.com/junzhengca/karibako/releases/tag/v0.2-beta). The installers use prebuilt binaries, so you don't need Go or a repository checkout.
 
 **Windows 11 x64** — run in PowerShell under your regular account:
 
