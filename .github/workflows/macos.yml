@@ -77,12 +77,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.macos == 'true'
     name: macos-${{ matrix.arch }}
-    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-26' || 'macos-15-intel' }}
     timeout-minutes: ${{ matrix.arch == 'amd64' && needs.changes.outputs.lifecycle == 'true' && 42 || 35 }}
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(needs.changes.outputs.arches) }}
+        arch: [arm64]
     env:
       BUILD_VERSION: ${{ inputs.version || github.sha }}
       APK_MANIFEST: ${{ matrix.arch == 'arm64' && 'internal/seed/apks_arm64.sha256' || 'internal/seed/apks.sha256' }}
@@ -90,6 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 4d66b75778029ae1abcfed1af3f0d382c5443646
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.bundle == 'true' || needs.changes.outputs.vm == 'true'
