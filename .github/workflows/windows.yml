@@ -62,8 +62,37 @@ jobs:
         run: go vet ./...
       - name: Verify Go modules
         run: go mod verify
+      # Signing secrets reach only tag builds started by the release workflow; other builds stay unsigned.
+      - name: Import the Authenticode certificate
+        id: signing
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (!$env:CERTIFICATE) {
+            Write-Output '::warning::No Windows signing secrets are set. karibako.exe is unsigned.'
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERTIFICATE))
+          $password = ConvertTo-SecureString $env:CERTIFICATE_PASSWORD -AsPlainText -Force
+          $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password |
+            Where-Object HasPrivateKey | Select-Object -First 1
+          Remove-Item -LiteralPath $pfx
+          if (!$certificate) { throw 'WINDOWS_CERTIFICATE_PFX holds no certificate with a private key.' }
+          "thumbprint=$($certificate.Thumbprint)" >> $env:GITHUB_OUTPUT
       - name: Build host, guest and ZIP
-        run: .\scripts\build.ps1 -Version $env:BUILD_VERSION
+        env:
+          KARIBAKO_SIGN_CERT_SHA1: ${{ steps.signing.outputs.thumbprint }}
+        run: |
+          .\scripts\build.ps1 -Version $env:BUILD_VERSION
+          if ($env:KARIBAKO_SIGN_CERT_SHA1) {
+            $unpacked = Join-Path $env:RUNNER_TEMP 'signed-zip'
+            Expand-Archive -LiteralPath .\build\karibako-windows-amd64.zip -DestinationPath $unpacked
+            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $unpacked 'karibako.exe')
+            if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) { throw "The ZIP's karibako.exe is not validly signed: $($signature.Status)" }
+          }
       - name: Test per-user installation, upgrade and bundled CLI
         shell: powershell
         run: |

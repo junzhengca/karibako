@@ -86,6 +86,25 @@ ldflags="-X main.version=${version:-dev} -X main.commit=$commit -X main.buildDat
 GOOS=darwin go build -mod=readonly -trimpath -buildvcs=false -ldflags "$ldflags" -o "$stage/karibako" ./cmd/karibako
 GOOS=linux go build -mod=readonly -trimpath -buildvcs=false -o "$stage/guestbridge" ./cmd/guestbridge
 
+# Release signing: set all four variables (docs/releases.md) or none for an unsigned build.
+signing="${KARIBAKO_CODESIGN_IDENTITY:+1}${KARIBAKO_NOTARY_KEY:+1}${KARIBAKO_NOTARY_KEY_ID:+1}${KARIBAKO_NOTARY_ISSUER:+1}"
+if [ "$signing" = 1111 ]; then
+    codesign --force --options runtime --timestamp --sign "$KARIBAKO_CODESIGN_IDENTITY" "$stage/karibako"
+    codesign --verify --strict --verbose=2 "$stage/karibako"
+    # A bare Mach-O cannot be stapled, so Gatekeeper looks up the notarization ticket online.
+    ditto -c -k "$stage/karibako" "$stage/notarize.zip"
+    xcrun notarytool submit "$stage/notarize.zip" --key "$KARIBAKO_NOTARY_KEY" \
+        --key-id "$KARIBAKO_NOTARY_KEY_ID" --issuer "$KARIBAKO_NOTARY_ISSUER" \
+        --wait --output-format json > "$stage/notarize.json"
+    cat "$stage/notarize.json"
+    grep -q '"status" *: *"Accepted"' "$stage/notarize.json" || { echo 'notarization was not accepted' >&2; exit 1; }
+    rm "$stage/notarize.zip" "$stage/notarize.json"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "$stage/karibako"
+elif [ -n "$signing" ]; then
+    echo 'set KARIBAKO_CODESIGN_IDENTITY, KARIBAKO_NOTARY_KEY, KARIBAKO_NOTARY_KEY_ID and KARIBAKO_NOTARY_ISSUER together' >&2
+    exit 2
+fi
+
 if [ -n "$version" ]; then
     archive=karibako-darwin-$arch.tar.gz
     python3 scripts/package-macos.py "$stage" "$archive" "$arch"

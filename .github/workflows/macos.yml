@@ -171,8 +171,44 @@ jobs:
         with:
           path: ${{ runner.temp }}/macports-qemu.tar
           key: macports-qemu-macos15-x86_64-v1
+      # Signing secrets reach only tag builds started by the release workflow; other builds stay unsigned.
+      - name: Import the Developer ID certificate
+        id: signing
+        if: needs.changes.outputs.bundle == 'true' && github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$CERTIFICATE$NOTARY_KEY$NOTARY_KEY_ID$NOTARY_ISSUER" ]; then
+            echo "::warning::No macOS signing secrets are set. The macOS bundles are unsigned."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -f pkcs12 -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')
+          test -n "$identity" || { echo "::error::MACOS_CERTIFICATE_P12 holds no Developer ID Application identity."; exit 1; }
+          printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          echo "notary-key=$RUNNER_TEMP/notary.p8" >> "$GITHUB_OUTPUT"
       - name: Build and check macOS release bundle
         if: needs.changes.outputs.bundle == 'true'
+        # Only this build signs; later test builds in this job stay unsigned.
+        env:
+          KARIBAKO_CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
+          KARIBAKO_NOTARY_KEY: ${{ steps.signing.outputs.notary-key }}
+          KARIBAKO_NOTARY_KEY_ID: ${{ steps.signing.outputs.identity && secrets.MACOS_NOTARY_KEY_ID || '' }}
+          KARIBAKO_NOTARY_ISSUER: ${{ steps.signing.outputs.identity && secrets.MACOS_NOTARY_ISSUER_ID || '' }}
         run: |
           sh scripts/build-macos.sh --arch "${{ matrix.arch }}" --version "$BUILD_VERSION"
           cd "build/darwin-${{ matrix.arch }}"
@@ -185,6 +221,10 @@ jobs:
           test -x "$unpacked/guestbridge"
           cmp "$unpacked/apks.sha256" "../../$APK_MANIFEST"
           test "$("$unpacked/karibako" version)" = "$BUILD_VERSION"
+          if [ -n "$KARIBAKO_CODESIGN_IDENTITY" ]; then
+            codesign --verify --strict --verbose=2 "$unpacked/karibako"
+            spctl --assess --type open --context context:primary-signature --verbose=2 "$unpacked/karibako"
+          fi
       - name: Upload checked macOS release bundle
         if: inputs.version
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
