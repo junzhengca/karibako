@@ -393,7 +393,7 @@ Write an offline kit with the project's base image, offline packages, and pinned
 karibako kit import --sha256 DIGEST FILE
 ```
 
-Verify an offline kit against its SHA-256 and import its contents into the selected KARIBAKO_HOME.
+Verify an offline kit against its SHA-256 and import its contents into the selected KARIBAKO_HOME. The digest proves integrity, not authorship: kits are unsigned.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -640,10 +640,11 @@ karibako task NAME --receipt FILE TASK [ARG...]
 karibako task NAME --background TASK [ARG...]
 karibako task NAME --list [--json]
 karibako task NAME --result RUN_ID
+karibako task NAME --follow RUN_ID
 karibako task NAME --cancel RUN_ID
 ```
 
-Run a task configured in the project manifest. A background task prints a run ID; use --result or --cancel with that ID later, or --list to find it.
+Run a task configured in the project manifest. A background task prints a run ID; use --follow, --result, or --cancel with that ID later, or --list to find it.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -654,6 +655,7 @@ Run a task configured in the project manifest. A background task prints a run ID
 | `--list` |  | print saved background runs, newest first |
 | `--json` |  | with --list, write JSON |
 | `--result RUN_ID` |  | print a background task result |
+| `--follow RUN_ID` |  | stream a background task's output and exit with its exit code |
 | `--cancel RUN_ID` |  | cancel a background task and print its result |
 
 **Exit status:** The task's status, 124 when its timeout expires, or 125 when Karibako fails before the task returns.
@@ -1049,7 +1051,7 @@ Write a ZIP with an export's patch, its receipt, selected artifacts, and a SHA-2
 karibako review-packet verify FILE
 ```
 
-Verify a review packet offline and print its manifest.
+Verify a review packet offline and print its manifest with signed: false. Verification proves integrity, not authorship: anyone can build a packet that verifies.
 
 **Exit status:** 0 on success, 125 on failure.
 
@@ -1308,7 +1310,7 @@ Package a stopped sandbox's disk and firmware into a portable archive.
 karibako verify-archive FILE
 ```
 
-Check a sandbox archive and its required base image.
+Check a sandbox archive and its required base image, and print its manifest with signed: false. Verification proves integrity, not authorship: anyone can build an archive that verifies.
 
 **Exit status:** 0 on success, 125 on failure.
 
