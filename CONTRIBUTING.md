@@ -69,3 +69,5 @@ Target `main` and keep the diff focused on the issue you claimed.
 - Describe what changes for the user. Use `Closes #<issue-number>` with the GitHub issue number so merging the PR closes the ticket.
 - Show how you verified it. For a CLI change, include the command, host and guest, and the result that satisfies the acceptance criteria. For a guide change, name the steps or links you checked.
 - If you need someone with different hardware to confirm a result, say which host and command would help.
+
+The platform workflows run only when a pull request changes the paths they cover. The `ci-ok` check from the [CI OK workflow](.github/workflows/ci-ok.yml) runs on every pull request and is the one required check: it passes only when every workflow selected by the changed paths ran and succeeded. If you rerun a failed platform workflow, rerun `ci-ok` too. When you add a Go file, script, or installer, make sure a workflow's `paths` filter covers it; `python3 scripts/test-ci-paths.py` fails otherwise.

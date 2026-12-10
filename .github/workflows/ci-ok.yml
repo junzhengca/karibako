@@ -1,0 +1,33 @@
+name: CI OK
+# Always runs on pull requests, so branch protection can require its `ci-ok` check.
+# It passes only when every path-filtered workflow the changed files select has run and succeeded.
+on:
+  pull_request:
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-ok:
+    name: ci-ok
+    runs-on: ubuntu-24.04
+    # The slowest selected workflow (iOS Simulator) can take about an hour.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test CI path routing
+        run: python3 scripts/test-ci-paths.py
+      - name: Wait for the workflows the changed paths require
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci-ok.py
