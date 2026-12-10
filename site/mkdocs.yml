@@ -1,0 +1,28 @@
+# Build from the repository root: python3 -m mkdocs build --strict -f site/mkdocs.yml
+site_name: Karibako
+site_url: https://junzhengca.github.io/karibako/
+site_description: A local VM for each coding task.
+repo_url: https://github.com/junzhengca/karibako
+edit_uri: edit/main/docs/
+# docs/ stays the source of truth so the Markdown still renders on GitHub.
+docs_dir: ../docs
+site_dir: ../build/site
+theme:
+  name: material
+  logo: assets/karibako.png
+  favicon: assets/favicon.ico
+  # Self-hosted system fonts only; no requests to Google Fonts.
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark theme
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light theme
+hooks:
+  - hooks.py
