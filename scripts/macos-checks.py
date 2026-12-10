@@ -37,7 +37,7 @@ def checks(paths, full=False):
         "bundle": full or bool(paths & packaging),
         "installer": full or bool(paths & installer),
         "services": boot or services or workspace or "internal/vm/services.go" in paths or "scripts/test-services.py" in paths,
-        "upgrade": boot or workspace or "scripts/test-upgrade.py" in paths,
+        "upgrade": boot or workspace or bool(paths & {"scripts/test-upgrade.py", "scripts/fetch-release.sh"}),
         "lifecycle": boot or workspace or "scripts/test-sandbox-linux.py" in paths,
     }
 
