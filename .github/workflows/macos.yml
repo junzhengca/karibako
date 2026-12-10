@@ -116,31 +116,53 @@ jobs:
           GOARCH: arm64
           CGO_ENABLED: '0'
         run: go build -mod=readonly ./...
+      # Homebrew no longer publishes Intel bottles, so brew compiles QEMU and ~30
+      # dependencies until the job times out. Intel uses MacPorts binaries instead,
+      # cached because the Intel buildbots can lag a dependency's rebuild by days.
+      - name: Restore Intel QEMU
+        id: qemu-cache
+        if: needs.changes.outputs.vm == 'true' && matrix.arch == 'amd64'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/macports-qemu.tar
+          # shortcut: the key pins this QEMU build; bump it to pick up a newer QEMU.
+          key: macports-qemu-macos15-x86_64-v1
       - name: Install QEMU
         if: needs.changes.outputs.vm == 'true'
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           MACPORTS_PKG: https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg
           MACPORTS_SHA256: 87b2e87ed7adc4aca947b42eb7ff991614cc0edfccb486237f2bbc75f28aae63
+          QEMU_TAR: ${{ runner.temp }}/macports-qemu.tar
         run: |
           if [ "${{ matrix.arch }}" = arm64 ]; then
             brew install qemu
             qemu_dir=$(brew --prefix)/bin
           else
-            # Homebrew no longer publishes Intel bottles, so brew compiles QEMU and ~30
-            # dependencies until the job times out. MacPorts still ships Intel binaries.
-            curl -fsSL --retry 3 -o "$RUNNER_TEMP/macports.pkg" "$MACPORTS_PKG"
-            echo "$MACPORTS_SHA256  $RUNNER_TEMP/macports.pkg" | shasum -a 256 -c
-            sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
-            sudo /opt/local/bin/port -q sync
-            # Prefer binary archives. Compile only a dependency whose archive the MacPorts
-            # buildbots have not published yet; the step timeout bounds that build.
-            sudo /opt/local/bin/port -N -b install qemu || sudo /opt/local/bin/port -N install qemu
+            if [ -f "$QEMU_TAR" ]; then
+              sudo tar -xpf "$QEMU_TAR" -C /
+            else
+              curl -fsSL --retry 3 -o "$RUNNER_TEMP/macports.pkg" "$MACPORTS_PKG"
+              echo "$MACPORTS_SHA256  $RUNNER_TEMP/macports.pkg" | shasum -a 256 -c
+              sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
+              sudo /opt/local/bin/port -q sync
+              # Prefer binary archives; compile only a dependency that has none yet.
+              sudo /opt/local/bin/port -N -b install qemu || sudo /opt/local/bin/port -N install qemu
+              sudo tar -cpf "$QEMU_TAR" -C / --exclude opt/local/var/macports/sources \
+                --exclude opt/local/var/macports/software --exclude opt/local/var/macports/build opt/local
+              sudo chown "$(id -u)" "$QEMU_TAR"
+            fi
             qemu_dir=/opt/local/bin
             echo "KARIBAKO_QEMU_DIR=$qemu_dir" >> "$GITHUB_ENV"
           fi
           "$qemu_dir/$QEMU_BIN" --version
           "$qemu_dir/qemu-img" --version
+      - name: Save Intel QEMU
+        if: needs.changes.outputs.vm == 'true' && matrix.arch == 'amd64' && steps.qemu-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/macports-qemu.tar
+          key: macports-qemu-macos15-x86_64-v1
       - name: Build and check macOS release bundle
         if: needs.changes.outputs.bundle == 'true'
         run: |
