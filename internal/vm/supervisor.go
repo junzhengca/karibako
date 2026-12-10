@@ -377,7 +377,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 		if force {
 			killVMM(cmd)
 		} else {
-			powerdown()
+			powerdownOnceReady(powerdown, ready, idleCtx.Done())
 		}
 	}, ready, func(name string) error {
 		return s.revokeService(sp, name, &bindings)
@@ -517,3 +517,21 @@ func (s Store) runtime(sp Spec) (runtimeInfo, error) {
 	return run, callControl(run, "GET", "/status")
 }
 func (s Store) Running(sp Spec) bool { _, err := s.runtime(sp); return err == nil }
+
+// powerdownOnceReady repeats the ACPI request when the guest finishes booting,
+// because a guest that is still booting, for example after its starting CLI was killed, ignores it.
+func powerdownOnceReady(powerdown func(), ready, done <-chan struct{}) {
+	powerdown()
+	select {
+	case <-ready:
+		return
+	default:
+	}
+	go func() {
+		select {
+		case <-ready:
+			powerdown()
+		case <-done:
+		}
+	}()
+}

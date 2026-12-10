@@ -69,6 +69,10 @@ func (s Store) prepare(name, base, bridge, repo, configPath string, config proje
 		return sp, err
 	}
 	if _, err = os.Stat(dir); err == nil {
+		// A killed create leaves a published record whose workspace import never finished.
+		if prior, readErr := s.Read(name); readErr == nil && !prior.Imported {
+			return sp, fmt.Errorf("sandbox %s already exists but its workspace was never imported, as after an interrupted create; if it holds nothing you need, run `karibako destroy %s --discard` and create it again", name, name)
+		}
 		return sp, fmt.Errorf("sandbox %s already exists", name)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return sp, err
