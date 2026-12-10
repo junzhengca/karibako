@@ -35,6 +35,7 @@ These entries can appear at the top level. Karibako creates most of them on firs
 | `exports/NAME/GENERATION/` | Export receipts (`receipt.json`) and the artifacts copied out of a sandbox. The directory name is the receipt's SHA-256. | Guest data | No |
 | `staging.git/` | Bare Git repository that receives exported commits from SHA-1 workspaces. Fetch from it. | Guest data | No |
 | `staging-sha256.git/` | The same for SHA-256 workspaces. | Guest data | No |
+| `tmp/` | Spool files for snapshot, export, artifact, and pack transfers while they run. The next transfer removes any left behind. | Guest data | No |
 | `packs/NAME/VERSION/` | Installed packs: `pack.toml` and its payloads. | No | Add new versions only |
 | `apks/` | Alpine packages imported from an offline kit. | No | No |
 | `config.toml` | Host service grants. See the [configuration reference](configuration.md). | No | Yes |

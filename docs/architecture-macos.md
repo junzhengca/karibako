@@ -220,6 +220,7 @@ ${KARIBAKO_HOME:-~/Library/Caches/Karibako}/      # Mode 0700, owned by euid
 │       └── console.log                           # Guest serial console output
 ├── packs/<name>/<version>/                       # SHA-256-pinned reusable guest packs
 ├── staging.git/                                  # Bare host Git repo receiving exported commits
+├── tmp/                                          # Transfer spools; leftovers removed on the next transfer
 └── exports/<name>/<receipt-sha256>/              # Immutable content-addressed export generations
     ├── receipt.json                              # SHA-256 of receipt.json == directory name
     └── artifacts/                                # Verified files exported from /artifacts
