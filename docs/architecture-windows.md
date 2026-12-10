@@ -95,7 +95,7 @@ Each VM is launched with a minimal, deterministic Q35 hardware configuration (`i
 - **Machine & accelerator:** `-no-user-config -nodefaults -machine q35 -accel whpx` (note: `-cpu host` is only used on Linux/KVM, not WHPX).
 - **Compute & lifecycle:** `-smp <1..32> -m <512..65536> -display none -nic none -no-reboot`.
 - **Storage & seed:** `-boot order=c -drive file=disk.qcow2,format=qcow2,if=virtio -cdrom seed.iso`.
-- **Control & logging:** `-serial file:console.log -qmp stdio -device virtio-serial-pci -chardev socket,id=control,host=127.0.0.1,port=<ephemeral> -device virtserialport,chardev=control,name=org.karibako.control`.
+- **Control & logging:** `-chardev socket,id=console,host=127.0.0.1,port=<ephemeral> -serial chardev:console -qmp stdio -device virtio-serial-pci -chardev socket,id=control,host=127.0.0.1,port=<ephemeral> -device virtserialport,chardev=control,name=org.karibako.control`.
 
 ## Process supervision and Job Object containment
 
@@ -251,7 +251,7 @@ Installation files and user data are stored in separate directory trees so upgra
 │       ├── runtime.json                        # Active supervisor endpoints & Bearer token
 │       ├── running.lock                        # Exclusive supervisor lock while QEMU runs
 │       ├── supervisor.log                      # Supervisor stdout/stderr
-│       └── console.log                         # Guest serial console output
+│       └── console.log                         # Guest serial console output (16 MiB cap, previous in console.log.1)
 ├── packs\<name>\<version>\                     # SHA-256-pinned reusable guest packs
 ├── staging.git\                                # Bare host Git repo receiving exported commits
 └── exports\<name>\<receipt-sha256>\            # Immutable content-addressed export generations

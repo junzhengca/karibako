@@ -51,12 +51,19 @@ func TestLogTailAndFollow(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = io.WriteString(log, "appended\n")
-			log.Close()
-			if err != nil {
+			defer log.Close()
+			if _, err = io.WriteString(log, "appended\n"); err != nil {
 				t.Fatal(err)
 			}
 			read("appended\n")
+			// The supervisor rotates a full log by truncating it in place.
+			if err = log.Truncate(0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = io.WriteString(log, "rotated\n"); err != nil {
+				t.Fatal(err)
+			}
+			read("rotated\n")
 			cancel()
 			select {
 			case err := <-done:

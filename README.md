@@ -265,7 +265,7 @@ Use `karibako browse` to see local sandboxes and their boot stages. Enter a sand
 
 
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.
-- Watch guest startup with `karibako logs fix-parser --source console --tail 25 --follow`. Choose `supervisor` for host-side logs or `android` for an emulator log. Use `--tail 0` for new entries only and Ctrl-C to exit.
+- Watch guest startup with `karibako logs fix-parser --source console --tail 25 --follow`. Choose `supervisor` for host-side logs or `android` for an emulator log. Use `--tail 0` for new entries only and Ctrl-C to exit. Each log is capped at 16 MiB: when it fills, Karibako moves its contents to `<source>.log.1` in the sandbox directory and starts it again, so a sandbox keeps at most 32 MiB per log. `--follow` continues across the switch.
 - Run `karibako idle NAME 30m` to have an idle sandbox shut down gracefully. Shells, forwards, commands, and background tasks keep the sandbox active. Its disk and task results are available when you start it again. Run `karibako idle NAME` to show the policy or `karibako idle NAME off` to disable it.
 - `karibako destroy fix-parser` verifies that all Git commits and `/artifacts` files have been exported before deleting the VM.
 - If destroy reports an older Git stash, run the printed `git tag` command in the sandbox, then run `karibako export fix-parser --commits` again to preserve it on the host.

@@ -141,12 +141,11 @@ func startAndroid(dir, image string) (*androidEmulator, error) {
 			conn.Close()
 		}
 	}()
-	log, err := os.OpenFile(filepath.Join(dir, "android.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	log, err := openCappedLog(filepath.Join(dir, "android.log"))
 	if err != nil {
 		notifications.Close()
 		return nil, err
 	}
-	defer log.Close()
 
 	consolePort := console.Addr().(*net.TCPAddr).Port
 	devicePort := device.Addr().(*net.TCPAddr).Port
@@ -160,6 +159,8 @@ func startAndroid(dir, image string) (*androidEmulator, error) {
 		"-network-user-mode-options", "restrict=on,ipv6=off",
 		"-wifi-user-mode-options", "restrict=on,ipv6=off")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = home, log, log
+	// Emulator helpers can outlive the launcher with the output pipe open.
+	cmd.WaitDelay = time.Second
 	notificationPort := strconv.Itoa(notifications.Addr().(*net.TCPAddr).Port)
 	cmd.Env = append(androidHostEnv(), "ANDROID_HOME="+sdk, "ANDROID_SDK_ROOT="+sdk,
 		"ANDROID_USER_HOME="+home, "ANDROID_AVD_HOME="+home, "ANDROID_EMULATOR_HOME="+home,
@@ -170,6 +171,7 @@ func startAndroid(dir, image string) (*androidEmulator, error) {
 	kill, err := startAndroidProcess(cmd)
 	if err != nil {
 		notifications.Close()
+		log.Close()
 		return nil, fmt.Errorf("start Android emulator: %w", err)
 	}
 	emulator := &androidEmulator{address: net.JoinHostPort("127.0.0.1", strconv.Itoa(devicePort)), done: make(chan struct{})}
@@ -179,6 +181,7 @@ func startAndroid(dir, image string) (*androidEmulator, error) {
 	}
 	go func() {
 		_ = cmd.Wait()
+		log.Close()
 		notifications.Close()
 		close(emulator.done)
 		report.Close()
