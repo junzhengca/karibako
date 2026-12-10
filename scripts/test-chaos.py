@@ -3,8 +3,9 @@
 Each case starts a command, sends SIGKILL after a delay drawn from the seed, checks that
 the home is consistent, then reruns the command. The rerun must succeed, or fail with a
 documented error code while the command's result already exists. Saved exports,
-checkpoints, archives and sandbox disks must survive every kill. A failure prints the
-command that replays it.
+checkpoints, archives and sandbox disks must survive every kill. After each case,
+doctor --repair must remove the leftovers it lists and keep the home consistent. A failure
+prints the command that replays it.
 """
 import argparse
 import hashlib
@@ -59,8 +60,20 @@ def chaos(cli, image, seed, rounds, only):
                 return True
 
     def stray():
-        # Hidden temporaries that a killed command left behind; doctor --repair (#441) can collect them.
+        # Hidden temporaries that a killed command left behind.
         return {p for p in fixture.rglob(".*") if not {"staging.git", "locks"} & set(p.parts)}
+
+    def repair():
+        """Run doctor --repair, check it removed what its dry run listed, and that a rerun finds nothing."""
+        listed = json.loads(run("doctor", "--repair", "--dry-run", "--json"))["items"]
+        assert all(not item["removed"] and (state / item["path"]).exists() for item in listed), listed
+        result = json.loads(run("doctor", "--repair", "--json"))["items"]
+        for item in result:
+            assert item["removed"] != item["in_use"], item
+            assert item["in_use"] or not (state / item["path"]).exists(), f"doctor --repair kept {item}"
+            print(f"  repaired {item['path']}" + (" (in use, kept)" if item["in_use"] else ""), flush=True)
+        again = json.loads(run("doctor", "--repair", "--dry-run", "--json"))["items"]
+        assert all(item["in_use"] for item in again), f"doctor --repair is not idempotent: {again}"
 
     def consistent():
         names = [row["name"] for row in json.loads(run("list", "--json"))]
@@ -207,7 +220,11 @@ def chaos(cli, image, seed, rounds, only):
                 consistent()
                 for name in ("c", "r", "i", "v"):
                     destroy(f"{name}{r}")
+                repair()
+                consistent()
+                # Only data outside the home, like a killed archive's temporary file, may remain.
                 left = stray() - baseline
+                assert not {p for p in left if state in p.parents and p.name.startswith((".pending-", ".prepare-", ".restore-", ".deleting-"))}, left
                 if left:
                     print("  left behind: " + ", ".join(sorted(str(p.relative_to(fixture)) for p in left)), flush=True)
                     baseline |= left

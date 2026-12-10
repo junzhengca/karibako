@@ -16,7 +16,7 @@ type referenceNote struct {
 
 // referenceNotes is keyed by commandHelp.Name.
 var referenceNotes = map[string]referenceNote{
-	"doctor":               {output: "With `--json`, a JSON report of each host check."},
+	"doctor":               {output: "With `--json`, a JSON report of each host check, or with `--repair` an object with `dry_run` and `items` (`path`, `bytes`, `reason`, `in_use`, `removed`, `error`)."},
 	"check windows-image":  {experimental: true, output: "With `--json`, a JSON report of each guest capability."},
 	"upgrade-check":        {exit: "125 after the report when this CLI cannot take over.", output: "A JSON compatibility report."},
 	"install versions":     {output: "A JSON report of the installations and supervisor versions."},

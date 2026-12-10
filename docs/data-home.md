@@ -42,6 +42,8 @@ These entries can appear at the top level. Karibako creates most of them on firs
 
 An interrupted operation can leave a temporary entry behind: `.kit-importing`, `packs/.installing`, or a hidden `.CHECKPOINT.pending` directory under `checkpoints`. The next run of the same operation removes it.
 
+Other entries stay until `karibako doctor --repair` removes them: `instances/.prepare-NAME-*`, `instances/.restore-NAME`, and `instances/.deleting-ID` from an interrupted create, restore, archive import, or destroy, `exports/NAME/.pending-*` from an interrupted export, `tmp/` spools, and lock owner notes in `locks/` whose command has exited. Run `karibako doctor --repair --dry-run` first to see each item, its size, and why it is safe to remove. Repair keeps an item while its sandbox lock is held, and never removes sandbox disks, saved exports, or keys. A killed `archive` can also leave a hidden `.sandbox-archive-*` file next to its destination, outside the data home; delete it by hand.
+
 "Guest data" means the entry holds code, files, or Git history that came from a sandbox. Anything that ran in the sandbox, including credentials you typed or copied into it, can end up in a disk, a checkpoint, or an export.
 
 ### Sandbox files

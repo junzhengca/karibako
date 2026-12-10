@@ -84,7 +84,8 @@ func (s Store) prepare(name, base, bridge, repo, configPath string, config proje
 			return sp, err
 		}
 	}
-	tmp, err := os.MkdirTemp(filepath.Dir(dir), ".prepare-")
+	// The name lets doctor --repair check the sandbox lock this create holds.
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), ".prepare-"+name+"-")
 	if err != nil {
 		return sp, err
 	}
