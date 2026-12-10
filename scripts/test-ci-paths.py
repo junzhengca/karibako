@@ -19,6 +19,7 @@ assert selected("internal/project/config_test.go") == {"packages"}
 assert selected("internal/broker/broker.go") == {"packages", "services"}
 assert selected("scripts/test-services.py") == {"services"}
 assert selected("scripts/test-upgrade.py") == {"upgrade"}
+assert selected("scripts/fetch-release.sh") == {"upgrade"}
 assert selected("scripts/test-sandbox-linux.py") == {"lifecycle"}
 assert selected("scripts/test-install-macos.sh") == {"installer"}
 assert selected("install.sh") == {"installer", "services", "upgrade", "lifecycle"}

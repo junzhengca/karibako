@@ -22,6 +22,7 @@ on:
       - 'scripts/test-sandbox-linux.py'
       - 'scripts/test-services.py'
       - 'scripts/test-upgrade.py'
+      - 'scripts/fetch-release.sh'
   pull_request:
     paths: *macos-paths
   workflow_dispatch:
@@ -173,10 +174,14 @@ jobs:
         if: steps.probe.outputs.hv == '1' && needs.changes.outputs.services == 'true'
         timeout-minutes: 8
         run: python3 scripts/test-services.py "$INSTALLED_CLI" "$BASE_IMAGE"
-      - name: Run HVF live-supervisor upgrade test
+      - name: Run HVF upgrade test from the previous published release
         if: steps.probe.outputs.hv == '1' && needs.changes.outputs.upgrade == 'true'
-        timeout-minutes: 8
-        run: python3 scripts/test-upgrade.py "$INSTALLED_CLI" "$PWD/build/darwin-${{ matrix.arch }}/karibako" "$BASE_IMAGE"
+        timeout-minutes: 15
+        run: |
+          # The public installer always names the last published release.
+          previous=$(mktemp -d)
+          sh scripts/fetch-release.sh "$(sed -n 's/^release=//p' install.sh)" "$previous"
+          python3 scripts/test-upgrade.py "$previous/karibako" "$PWD/build/darwin-${{ matrix.arch }}/karibako" "$BASE_IMAGE"
       - name: Run HVF sandbox lifecycle test
         if: steps.probe.outputs.hv == '1' && needs.changes.outputs.lifecycle == 'true'
         # Intel exercises two software recovery boots before forwarding, export and teardown.

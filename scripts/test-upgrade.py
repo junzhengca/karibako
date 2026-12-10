@@ -1,5 +1,6 @@
 """Check that a new CLI can recover a previous version's live sandbox and saved work."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,11 +31,28 @@ def verify(previous, candidate, image, install):
         # Ask the old CLI to verify the cache before preparing its guest.
         shutil.copyfile(image, images / image.name)
         run(previous, "image", "pull", "--offline")
-        pack = state / "packs/tools/1/pack.toml"
-        pack.parent.mkdir(parents=True)
-        saved_files = {state / "config.toml": b"# local host grants\n", pack: b"# local tool pack\n"}
+        helper = b"#!/bin/sh\necho ready\n"
+        pack = state / "packs/tools/1"
+        pack.mkdir(parents=True)
+        recipe = f'''setup = [["sh", "-ec", "/home/agent/.local/share/karibako/packs/tools/1/status.sh > /home/agent/pack-ready"]]
+[[files]]
+path = "status.sh"
+sha256 = "{hashlib.sha256(helper).hexdigest()}"
+executable = true
+'''.encode()
+        profile = fixture / "profile.toml"
+        profile.write_text(f'[[packs]]\nname = "tools"\nversion = "1"\nsha256 = "{hashlib.sha256(recipe).hexdigest()}"\n')
+        saved_files = {state / "config.toml": b"# local host grants\n", pack / "pack.toml": recipe, pack / "status.sh": helper}
         for path, contents in saved_files.items():
             path.write_bytes(contents)
+        # A stopped sandbox using the installed pack, with an export and a checkpoint.
+        run(previous, "create", "kept", "--offline", "--memory", "512", "--disk", "2", "--config", profile)
+        assert run(previous, "exec", "kept", "--", "cat", "/home/agent/pack-ready") == "ready"
+        run(previous, "exec", "kept", "--", "sh", "-ec", "git commit -q --allow-empty -m kept; echo kept > /artifacts/kept")
+        kept_head = run(previous, "exec", "kept", "--", "git", "rev-parse", "HEAD")
+        kept_artifact, = Path(run(previous, "export", "kept", "--commits", "--artifacts")).glob("*/artifacts/kept")
+        run(previous, "stop", "kept")
+        run(previous, "checkpoint", "kept", "saved")
         run(previous, "create", "upgrade", "--offline", "--memory", "512", "--disk", "2")
         instance = json.loads(run(previous, "inspect", "upgrade"))
         nonce = secrets.token_hex(20)
@@ -50,7 +68,8 @@ def verify(previous, candidate, image, install):
         report = json.loads(run(candidate, "upgrade-check", "--active-version", active))
         assert report["home"] == str(state) and report["compatible"], report
         assert report["active_version"] == active and report["candidate_version"] == run(candidate, "version"), report
-        assert report["instances"] == [{"name": "upgrade", "running": True, "stop_required": False}], report
+        rows = sorted((row["name"], row["running"], row["stop_required"]) for row in report["instances"])
+        assert rows == [("kept", False, False), ("upgrade", True, False)], report
 
         future = state / "instances/future"
         future.mkdir(mode=0o700)
@@ -85,12 +104,30 @@ def verify(previous, candidate, image, install):
         assert artifact.read_text().strip() == nonce
         assert run("git", "-C", state / "staging.git", "rev-parse", "refs/heads/upgrade") == head
         run(candidate, "destroy", "upgrade")
+
+        assert not json.loads(run(candidate, "inspect", "kept"))["running"]
+        run(candidate, "start", "kept")
+        assert run(candidate, "exec", "kept", "--", "git", "rev-parse", "HEAD") == kept_head
+        assert run(candidate, "exec", "kept", "--", "cat", "/home/agent/pack-ready") == "ready"
+        run(candidate, "destroy", "kept")
+        generation = kept_artifact.parent.parent.name
+        assert run(candidate, "verify-export", "kept", generation) == f"Verified export kept/{generation}"
+        run(candidate, "restore", "saved", "restored")
+        run(candidate, "start", "restored")
+        assert run(candidate, "exec", "restored", "--", "git", "rev-parse", "HEAD") == kept_head
+        run(candidate, "destroy", "restored", "--discard")
+        # The candidate resolves the installed pack for new sandboxes.
+        plan = json.loads(run(candidate, "plan", "--config", profile))
+        assert plan["pack_files"] == [{"target": "tools/1/status.sh", "sha256": hashlib.sha256(helper).hexdigest(),
+                                       "executable": True}], plan
         assert json.loads(run(candidate, "list", "--json")) == []
     except BaseException:
-        if (state / "instances/upgrade/instance.json").exists():
+        for name in ("upgrade", "kept", "restored"):
+            if not (state / "instances" / name / "instance.json").exists():
+                continue
             for cli in (candidate, previous):
                 try:
-                    run(cli, "stop", "upgrade", "--force")
+                    run(cli, "stop", name, "--force")
                     break
                 except (OSError, RuntimeError):
                     continue
@@ -103,7 +140,7 @@ def verify(previous, candidate, image, install):
             if obj.is_file():
                 obj.chmod(stat.S_IREAD | stat.S_IWRITE)
     shutil.rmtree(fixture)
-    print("Passed upgrade with a live supervisor, private disk, guarded destroy, Git export and artifact recovery")
+    print("Passed upgrade with a live supervisor, stopped sandbox, checkpoint, export, pack, guarded destroy and artifact recovery")
 
 
 if __name__ == "__main__":
