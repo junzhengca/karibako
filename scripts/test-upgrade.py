@@ -8,6 +8,7 @@ import secrets
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 
 
@@ -19,8 +20,9 @@ def verify(previous, candidate, image, install):
     state.mkdir(mode=0o700)
     env = dict(os.environ, KARIBAKO_HOME=str(state))
 
-    def run(*argv, expected=0):
-        result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=240)
+    def run(*argv, expected=0, timeout=240):
+        print("+", *argv, flush=True)  # The last command names the step that failed or timed out.
+        result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=timeout)
         if result.returncode != expected:
             raise RuntimeError(f"{argv} returned {result.returncode}\n{result.stdout}\n{result.stderr}")
         return result.stdout.strip()
@@ -139,11 +141,17 @@ executable = true
         for name in ("upgrade", "kept", "restored"):
             if not (state / "instances" / name / "instance.json").exists():
                 continue
+            for log_name in ("console.log", "supervisor.log"):
+                log = state / "instances" / name / log_name
+                if log.exists():
+                    with log.open("rb") as stream:
+                        stream.seek(max(0, log.stat().st_size - 8192))
+                        print(f"--- {name}/{log_name} ---\n{stream.read().decode(errors='replace')}", file=sys.stderr)
             for cli in (candidate, previous):
                 try:
-                    run(cli, "stop", name, "--force")
+                    run(cli, "stop", name, "--force", timeout=60)
                     break
-                except (OSError, RuntimeError):
+                except (OSError, RuntimeError, subprocess.TimeoutExpired):
                     continue
         print(f"Upgrade fixture retained at {fixture}", flush=True)
         raise
