@@ -96,6 +96,8 @@ func (w *schemaWalker) value(t reflect.Type, path string) (map[string]any, error
 		return map[string]any{"type": "string"}, nil
 	case reflect.Int, reflect.Int64:
 		return map[string]any{"type": "integer"}, nil
+	case reflect.Bool:
+		return map[string]any{"type": "boolean"}, nil
 	case reflect.Slice:
 		items, err := w.value(t.Elem(), path)
 		return map[string]any{"type": "array", "items": items}, err
@@ -218,6 +220,8 @@ func typeName(t reflect.Type) string {
 		return "string"
 	case reflect.Int, reflect.Int64:
 		return "integer"
+	case reflect.Bool:
+		return "boolean"
 	case reflect.Slice:
 		if t.Elem().Kind() == reflect.Struct {
 			return "array of tables"
@@ -358,6 +362,8 @@ var keyDocs = map[string]map[string]keyDoc{
 			def: "no limit", example: "request_limit = 20", bounds: []int{1}, experimental: true},
 		"grants.request_window": {text: "Go duration of each fixed UTC window for `request_limit`.",
 			def: "no limit", example: `request_window = "1m"`, experimental: true},
+		"grants.allow_link_local": {text: "Permit an `endpoint` that is or resolves to a link-local (including `169.254.0.0/16` cloud metadata), `fd00:ec2::254`, or unspecified address. The broker checks every resolved address when it connects.",
+			def: "`false`", example: "allow_link_local = true"},
 	},
 	"limits.toml": {
 		"memory_budget_mib": {text: "Cap on the total configured memory of starting and running sandboxes in this `KARIBAKO_HOME`. `0` means unlimited.",

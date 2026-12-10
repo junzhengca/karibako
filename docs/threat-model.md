@@ -79,6 +79,7 @@ To report a vulnerability, follow [SECURITY.md](../SECURITY.md). Do not open a p
 - A grant exists only in `KARIBAKO_HOME/config.toml`, outside the checkout, and matches one checkout path. The project's `karibako.toml` can only request a service. Grants are frozen at `create`, rechecked against the current host config on every `start`, and dropped if the request or grant changed ([`internal/vm/services.go`](../internal/vm/services.go)).
 - Every request checks the grant's expiry and optional request budget. `karibako service revoke` withdraws a binding from a running sandbox.
 - A grant endpoint must be a fixed `http` or `https` URL without credentials, query, fragment, or non-canonical path. The guest selects a grant by name and cannot choose the host or port ([`internal/broker/broker.go`](../internal/broker/broker.go)).
+- Unless the host grant sets `allow_link_local`, the broker refuses link-local (including `169.254.0.0/16` cloud metadata), `fd00:ec2::254`, and unspecified addresses, both as literal endpoints and as the address of every connection it dials, so DNS rebinding cannot reach them.
 - Each kind allows a narrow set of requests. `http` allows only `/`. `bazel-http` allows only `/ac/` and `/cas/` SHA-256 paths. `go-proxy` and `pypi-cache` allow only the registry paths in [`internal/broker/registry.go`](../internal/broker/registry.go). Methods are GET and HEAD, plus POST for `http`.
 - The broker accepts only HTTP/1.1 with a known length. It rejects chunked bodies, `Upgrade`, `Expect` and `Trailer`, and caps headers at 16 KiB and POST bodies at 1 MiB. It drops all guest headers and sends POST bodies as `application/octet-stream`.
 - Upstream requests ignore host proxy settings and use no keep-alives. The broker refuses redirects and informational responses, returns only `Content-Type` from the upstream headers, caps responses at 16 MiB, and ends each stream after 30 seconds.
@@ -86,9 +87,9 @@ To report a vulnerability, follow [SECURITY.md](../SECURITY.md). Do not open a p
 
 **Residual risk**
 
-- A grant host name can resolve to a link-local or cloud metadata address, either by mistake or through DNS rebinding ([#393](https://github.com/junzhengca/karibako/issues/393)).
 - Responses are buffered in memory, up to 16 MiB for each of 8 slots ([#394](https://github.com/junzhengca/karibako/issues/394)). A saturated broker closes the stream without a status ([#392](https://github.com/junzhengca/karibako/issues/392)).
 - There is no per-request audit log ([#395](https://github.com/junzhengca/karibako/issues/395)).
+- Accepted: loopback and private-network endpoints stay allowed because local upstreams are the normal use. Other provider-specific metadata addresses outside these ranges are not blocked ([#393](https://github.com/junzhengca/karibako/issues/393)).
 - Accepted: a grant applies to the whole sandbox, so any guest process can use it. A compromised upstream can send any content within these limits into the guest. That content is treated like other guest code and reaches the host only through a reviewed export.
 
 ## Android emulator streams

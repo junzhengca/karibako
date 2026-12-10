@@ -705,6 +705,19 @@ methods = ["GET", "HEAD"]
 endpoint = "http://127.0.0.1:8080/cache"
 ```
 
+### `grants.allow_link_local`
+
+Permit an `endpoint` that is or resolves to a link-local (including `169.254.0.0/16` cloud metadata), `fd00:ec2::254`, or unspecified address. The broker checks every resolved address when it connects.
+
+- Type: boolean
+- Default: `false`
+- Allowed values: any boolean
+- Stability: stable in 1.x
+
+```toml
+allow_link_local = true
+```
+
 ### `grants.device_type`
 
 iOS simulator device type. Must match the request.

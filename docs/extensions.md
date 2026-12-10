@@ -207,6 +207,8 @@ karibako service grant cache --repo CHECKOUT --endpoint http://127.0.0.1:8080
 
 The review shows the canonical checkout, operation, endpoint, guest port, and allowed methods. To write the grant, repeat the command with `--approve DIGEST` using the review's `approval` value. A changed request or conflicting grant changes the review. If the action is `replace`, pass `--replace` along with the reviewed approval. Approval edits only that checkout's named grant in the host configuration.
 
+The broker refuses endpoints that are, or resolve to, link-local addresses (including the `169.254.0.0/16` cloud metadata range), `fd00:ec2::254`, or unspecified addresses such as `0.0.0.0`. It checks the resolved address on every connection, so a DNS answer that changes later cannot reach these ranges. To grant such an endpoint deliberately, set `allow_link_local = true` on the host grant, or pass `--allow-link-local` to the review.
+
 For Android, the review shows the requested SDK image and local emulator operation. For iOS, supply the host SSH alias with `--ssh-host` and the optional host template with `--simulator-template`. A local macOS simulator has no SSH alias. Use `--config FILE` when the project manifest is outside the checkout.
 
 Add `--expires-at 2031-01-02T15:04:05Z` to review and approve temporary access. For a manually managed host config, use `expires_at = "2031-01-02T15:04:05Z"` in the selected grant. The UTC deadline is saved with the binding and enforced for each request from a running guest. To withdraw an existing binding immediately, use `karibako service revoke INSTANCE_ID BINDING`.

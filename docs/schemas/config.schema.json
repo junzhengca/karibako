@@ -8,6 +8,10 @@
       "items": {
         "additionalProperties": false,
         "properties": {
+          "allow_link_local": {
+            "description": "Permit an `endpoint` that is or resolves to a link-local (including `169.254.0.0/16` cloud metadata), `fd00:ec2::254`, or unspecified address. The broker checks every resolved address when it connects. Default: `false`.",
+            "type": "boolean"
+          },
           "device_type": {
             "description": "Experimental. iOS simulator device type. Must match the request.",
             "pattern": "^com\\.apple\\.CoreSimulator\\.SimDeviceType\\.[a-zA-Z0-9][a-zA-Z0-9-]{0,95}$",
