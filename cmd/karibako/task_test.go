@@ -93,8 +93,10 @@ func TestTaskListShowsSavedRunsNewestFirst(t *testing.T) {
 	if err := cli(context.Background(), []string{"task", "box", "--list", "--json"}, nil, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	var listed []map[string]any
-	if err := json.Unmarshal([]byte(out.String()), &listed); err != nil || len(listed) != 4 {
+	var document struct{ Items []map[string]any }
+	err := json.Unmarshal([]byte(out.String()), &document)
+	listed := document.Items
+	if err != nil || len(listed) != 4 {
 		t.Fatalf("json=%s err=%v", out.String(), err)
 	}
 	if listed[0]["id"] != runs[2].id || listed[0]["started_at"] != "2026-02-01T00:00:00Z" || listed[1]["error"] != "boom" {

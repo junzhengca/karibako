@@ -92,7 +92,7 @@ func listTaskRuns(s vm.Store, sp vm.Spec, args []string, out io.Writer) error {
 		return err
 	}
 	if len(args) == 1 {
-		return jsonOut(out, runs)
+		return printJSON(out, runs)
 	}
 	for _, run := range runs {
 		fmt.Fprintf(out, "%s\t%s\t%s", run.ID, run.Task, run.State)

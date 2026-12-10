@@ -362,6 +362,7 @@ Export copies both commits and artifacts by default. Each flag selects its own o
 Run retains the VM for export and recovery. Use destroy to remove it. Use --receipt FILE to save a JSON receipt.
 Use --lock-timeout DURATION to wait for a busy sandbox instead of failing with busy_lock.
 Run karibako COMMAND --help or karibako help COMMAND for a command's flags.
+Commands that report state or results accept --json and print one versioned JSON document.
 `
 
 var usage = func() string {
@@ -413,7 +414,7 @@ func helpCLI(args []string, out io.Writer) error {
 		return err
 	}
 	if len(args) == 1 && args[0] == "--json" {
-		return jsonOut(out, commands)
+		return printJSON(out, commands)
 	}
 	found := findHelp(args[0], args[1:])
 	if len(found) == 0 {
