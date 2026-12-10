@@ -45,23 +45,34 @@ func observeFor(run Remote, guestOS string) (receipt, error) {
 		return receipt{}, err
 	}
 	format := gitformat.FromOID(h)
-	r := receipt{Head: h, Refs: map[string]string{}}
+	refs, err := parseRefList(list, format)
+	if err != nil {
+		return receipt{}, err
+	}
+	r := receipt{Head: h, Refs: refs}
 	if format != gitformat.SHA1 {
 		r.ObjectFormat = format
 	}
-	if list != "" {
-		for line := range strings.SplitSeq(list, "\n") {
-			o, n, ok := strings.Cut(strings.TrimSuffix(line, "\r"), " ")
-			if !ok || gitformat.FromOID(o) != format || !strings.HasPrefix(n, "refs/") || len(n) > 1024 || !utf8Ref(n) || len(r.Refs) >= maxEntries {
-				return receipt{}, errors.New("invalid or oversized guest ref list")
-			}
-			if _, exists := r.Refs[n]; exists {
-				return receipt{}, errors.New("duplicate guest ref")
-			}
-			r.Refs[n] = o
-		}
-	}
 	return r, nil
+}
+
+// parseRefList reads the guest's `git for-each-ref` output, which the guest controls.
+func parseRefList(list string, format gitformat.Format) (map[string]string, error) {
+	refs := map[string]string{}
+	if list == "" {
+		return refs, nil
+	}
+	for line := range strings.SplitSeq(list, "\n") {
+		o, n, ok := strings.Cut(strings.TrimSuffix(line, "\r"), " ")
+		if !ok || gitformat.FromOID(o) != format || !strings.HasPrefix(n, "refs/") || len(n) > 1024 || !utf8Ref(n) || len(refs) >= maxEntries {
+			return nil, errors.New("invalid or oversized guest ref list")
+		}
+		if _, exists := refs[n]; exists {
+			return nil, errors.New("duplicate guest ref")
+		}
+		refs[n] = o
+	}
+	return refs, nil
 }
 func utf8Ref(n string) bool {
 	// JSON replaces invalid UTF-8, which could alias two distinct ref names.
