@@ -18,7 +18,7 @@ import (
 	"unicode/utf8"
 )
 
-var windowsDevice = regexp.MustCompile("^(CON|PRN|AUX|NUL|CLOCK\\$|CONIN\\$|CONOUT\\$|(COM|LPT)[0-9¹²³])$")
+var windowsDevice = regexp.MustCompile(`^(CON|PRN|AUX|NUL|CLOCK\$|CONIN\$|CONOUT\$|(COM|LPT)[0-9¹²³])$`)
 var shortAlias = regexp.MustCompile("~[0-9]")
 
 func component(s string) bool {
@@ -276,7 +276,7 @@ func unpackArtifacts(r *io.LimitedReader, dest string) (tree, error) {
 			return nil, err
 		}
 		dir := h.Typeflag == tar.TypeDir
-		if !dir && h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
+		if !dir && h.Typeflag != tar.TypeReg {
 			return nil, fmt.Errorf("unsupported artifact type for %q", h.Name)
 		}
 		name := strings.TrimPrefix(h.Name, "./")

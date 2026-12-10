@@ -1,0 +1,84 @@
+name: Static checks
+on:
+  push:
+    branches: [main]
+    paths: &check-paths
+      - '.github/workflows/checks.yml'
+      - '**.go'
+      - 'go.*'
+      - 'staticcheck.conf'
+      - 'install.sh'
+      - 'scripts/**.sh'
+      - 'install.ps1'
+      - 'scripts/**.ps1'
+      - 'PSScriptAnalyzerSettings.psd1'
+  pull_request:
+    paths: *check-paths
+  schedule:
+    # New advisories arrive without code changes, so check main nightly.
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - name: Install pinned Go analyzers
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+      - name: Check for reachable vulnerabilities
+        run: |
+          for os in linux windows darwin; do
+            echo "govulncheck GOOS=$os"
+            GOOS=$os govulncheck ./...
+          done
+      - name: Run staticcheck on every supported host build
+        run: |
+          out=$(mktemp -d)
+          for target in linux/amd64 windows/amd64 darwin/amd64 darwin/arm64; do
+            GOOS=${target%/*} GOARCH=${target#*/} staticcheck -f binary ./... > "$out/${target%/*}-${target#*/}.bin"
+          done
+          # Merging reports code as unused only when no platform uses it.
+          staticcheck -merge "$out"/*.bin
+
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SHELLCHECK_VERSION: v0.11.0
+      SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+      PSSCRIPTANALYZER_VERSION: 1.25.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run ShellCheck on the installer and scripts
+        run: |
+          archive="shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.xz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/$archive"
+          echo "$SHELLCHECK_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          git ls-files -z install.sh 'scripts/*.sh' | xargs -0 "$RUNNER_TEMP/shellcheck-$SHELLCHECK_VERSION/shellcheck" --severity=warning
+      - name: Run PSScriptAnalyzer on PowerShell scripts
+        shell: pwsh
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -RequiredVersion $env:PSSCRIPTANALYZER_VERSION -Scope CurrentUser
+          $findings = git ls-files install.ps1 'scripts/*.ps1' | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Settings ./PSScriptAnalyzerSettings.psd1 }
+          $findings | Format-Table -AutoSize -Wrap ScriptName, Line, Severity, RuleName, Message
+          if ($findings) { exit 1 }

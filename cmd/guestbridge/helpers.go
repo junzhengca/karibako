@@ -32,10 +32,10 @@ func isHelperCommand(name string) bool {
 		return true
 	case "install-lfs", "lfs-clean", "lfs-smudge":
 		return true
-	default:
-		return false
 	case "checkout-sparse", "check-sparse-paths":
 		return true
+	default:
+		return false
 	}
 }
 
@@ -335,7 +335,7 @@ func extractSafeTar(r io.Reader, dest string, forbidGit bool) error {
 			return err
 		}
 		isDir := h.Typeflag == tar.TypeDir
-		if !isDir && h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
+		if !isDir && h.Typeflag != tar.TypeReg {
 			return fmt.Errorf("unsupported tar entry type for %q", h.Name)
 		}
 		clean := strings.TrimPrefix(h.Name, "./")

@@ -17,6 +17,7 @@ import (
 func buildTestBridge(t *testing.T) string {
 	t.Helper()
 	goBin := "go"
+	//lint:ignore SA1019 tests should build with the toolchain that is running them
 	if goroot := runtime.GOROOT(); goroot != "" {
 		suffix := ""
 		if runtime.GOOS == "windows" {

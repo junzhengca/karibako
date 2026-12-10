@@ -26,6 +26,25 @@ Host parsers that read data sent by the guest have Go fuzz targets (`func Fuzzâ€
 
 CI also vets Windows-only files from Linux. Run `GOOS=windows go vet ./...` on Linux or macOS when you change a `*_windows.go` file.
 
+The [static checks workflow](.github/workflows/checks.yml) also runs on pull requests that touch Go code or the installers, and nightly on `main`. To run the same checks locally, install the versions pinned in that workflow:
+
+```sh
+go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+for os in linux windows darwin; do GOOS=$os govulncheck ./...; done
+staticcheck ./...
+git ls-files -z install.sh 'scripts/*.sh' | xargs -0 shellcheck --severity=warning
+```
+
+CI runs staticcheck for each host OS and merges the results, so code that only one platform uses is not reported as unused; locally, set `GOOS` to check another host. [`staticcheck.conf`](staticcheck.conf) lists the disabled checks. Use ShellCheck v0.11.0. For the PowerShell scripts, install PSScriptAnalyzer 1.25.0 and run it with the repository settings:
+
+```powershell
+Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser
+git ls-files install.ps1 'scripts/*.ps1' | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Settings ./PSScriptAnalyzerSettings.psd1 }
+```
+
+Fix new findings rather than suppressing them. When a finding is intentional, suppress that one occurrence with a reason (`//lint:ignore` in Go, `# shellcheck disable=` in shell, or `SuppressMessageAttribute` in PowerShell).
+
 Build both the host CLI and guest bridge with the script for your host. Invoke the freshly built CLI by path so you exercise your change. The following commands print the resolved sandbox plan without booting a guest.
 
 **Windows x64 Â· PowerShell**

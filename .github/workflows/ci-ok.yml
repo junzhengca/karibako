@@ -15,6 +15,7 @@ on:
       - macOS build
       - Pages
       - Release
+      - Static checks
       - Windows build and install
     types: [completed]
 
