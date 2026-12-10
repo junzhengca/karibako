@@ -124,7 +124,7 @@ karibako check offline --repo CHECKOUT
 karibako create sandbox --offline --repo CHECKOUT
 ```
 
-Import verifies every input before publishing them in the local cache. Repeating an import reuses matching verified inputs. The archive holds no checkout, guest overlays, SSH keys, or host service grants. Configure any explicitly needed grants on the receiving host.
+Import verifies every input before publishing them in the local cache. Kits are unsigned, so the digest proves integrity, not authorship, and import prints `unsigned: origin not verified`. Get the digest from someone you trust. Repeating an import reuses matching verified inputs. The archive holds no checkout, guest overlays, SSH keys, or host service grants. Configure any explicitly needed grants on the receiving host.
 
 Kits use exact upstream stock image bytes. Prepared derivatives, custom images, and Windows bases are ineligible. Share only assets you have permission to redistribute and follow their applicable terms. [Alpine cloud images](https://alpinelinux.org/cloud/), [Canonical redistribution policy](https://canonical.com/legal/intellectual-property-policy), [Debian redistribution guidance](https://www.debian.org/doc/manuals/debian-faq/redistributing.en.html)
 
