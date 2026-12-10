@@ -1,4 +1,4 @@
-//go:build (windows || linux) && amd64
+//go:build (windows || linux) && amd64 && !race
 
 package vm
 
@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// macOS does not enforce RLIMIT_AS, so this runs on Linux and Windows only.
+// macOS has no address-space limit, and a -race child cannot start under one.
 func TestQEMUImgMemoryExhaustionFailsWithClassifiedError(t *testing.T) {
 	if os.Getenv("KARIBAKO_TEST_ALLOCATE") == "1" {
 		b := make([]byte, 2*qemuImgAddressSpace)

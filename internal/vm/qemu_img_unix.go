@@ -6,16 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"syscall"
 	"time"
 )
 
 // Go cannot set a child's rlimits, so a shell sets them and then execs
-// qemu-img. macOS accepts but does not enforce RLIMIT_AS; the deadline and
-// CPU limit still apply there.
+// qemu-img. macOS rejects RLIMIT_AS, so only the deadline and CPU limit
+// apply there.
 func startLimitedQEMUImg(cmd *exec.Cmd, cpu time.Duration) (func(), error) {
-	seconds := int64((cpu + time.Second - 1) / time.Second)
-	script := fmt.Sprintf(`ulimit -t %d && ulimit -v %d && exec "$0" "$@"`, seconds, qemuImgAddressSpace>>10)
+	script := fmt.Sprintf(`ulimit -t %d && `, (cpu+time.Second-1)/time.Second)
+	if runtime.GOOS == "linux" {
+		script += fmt.Sprintf(`ulimit -v %d && `, qemuImgAddressSpace>>10)
+	}
+	script += `exec "$0" "$@"`
 	cmd.Args = append([]string{"sh", "-c", script, cmd.Path}, cmd.Args[1:]...)
 	cmd.Path = "/bin/sh"
 	return func() {}, cmd.Start()

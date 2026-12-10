@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -24,8 +25,12 @@ func fakeQEMUImg(t *testing.T, body string) string {
 }
 
 func TestQEMUImgRunsWithCPUAndAddressSpaceLimits(t *testing.T) {
-	out, err := runQEMUImg(context.Background(), qemuImgMetadataBudget, "", fakeQEMUImg(t, `ulimit -t; ulimit -v; echo "$@"`), "info", "a b")
-	if err != nil || string(out) != "60\n4194304\ninfo a b\n" {
+	script, want := `ulimit -t; ulimit -v; echo "$@"`, "60\n4194304\ninfo a b\n"
+	if runtime.GOOS == "darwin" {
+		script, want = `ulimit -t; echo "$@"`, "60\ninfo a b\n"
+	}
+	out, err := runQEMUImg(context.Background(), qemuImgMetadataBudget, "", fakeQEMUImg(t, script), "info", "a b")
+	if err != nil || string(out) != want {
 		t.Fatalf("limited qemu-img = %q, %v", out, err)
 	}
 }
