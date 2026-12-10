@@ -43,6 +43,10 @@ func TestCompletionReadsStoppedStateWithoutOpeningStore(t *testing.T) {
 		{[]string{"--error-format", "=", "json", "inspect"}, "sav", []string{"saved-box"}},
 		{[]string{"--error-format=json", "task", "saved-box"}, "bu", []string{"build"}},
 		{[]string{"--error-format", "unknown"}, "ins", nil},
+		{nil, "--lock", []string{"--lock-timeout"}},
+		{[]string{"--lock-timeout"}, "3", nil},
+		{[]string{"--lock-timeout", "30s", "--error-format=json", "inspect"}, "sav", []string{"saved-box"}},
+		{[]string{"--error-format=json", "--lock-timeout=30s", "inspect"}, "sav", []string{"saved-box"}},
 	} {
 		if got := completionCandidates(test.prefix, test.words); !slices.Equal(got, test.want) {
 			t.Errorf("complete %v %q = %v, want %v", test.words, test.prefix, got, test.want)

@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/project"
@@ -199,7 +201,7 @@ func (s Store) Lock(name string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	lock, err := acquire(filepath.Join(s.Home, "locks", name+".lock"))
+	lock, err := sandboxLock(filepath.Join(s.Home, "locks", name+".lock"), true)
 	if lockBusy(err) {
 		return nil, fmt.Errorf("sandbox %s is busy (%s): %w", name, s.sessionOwners(name), err)
 	}
@@ -230,7 +232,41 @@ func (s Store) SessionLock(name string) (*os.File, error) {
 	if _, err := s.Dir(name); err != nil {
 		return nil, err
 	}
-	return fileLock(filepath.Join(s.Home, "locks", name+".lock"), false)
+	return sandboxLock(filepath.Join(s.Home, "locks", name+".lock"), false)
+}
+
+// lockWait holds the global --lock-timeout. Zero keeps sandbox locks non-blocking.
+var lockWait struct {
+	ctx     context.Context
+	timeout time.Duration
+}
+
+// SetLockTimeout makes sandbox locks retry until timeout or until ctx ends.
+func SetLockTimeout(ctx context.Context, timeout time.Duration) {
+	lockWait.ctx, lockWait.timeout = ctx, timeout
+}
+
+// sandboxLock polls the non-blocking lock with backoff, so Ctrl-C and the
+// deadline stay responsive.
+func sandboxLock(path string, exclusive bool) (*os.File, error) {
+	deadline := time.Now().Add(lockWait.timeout)
+	delay := 10 * time.Millisecond
+	for {
+		f, err := fileLock(path, exclusive)
+		remaining := time.Until(deadline)
+		if !lockBusy(err) || remaining <= 0 {
+			if lockBusy(err) && lockWait.timeout > 0 {
+				err = fmt.Errorf("waited %s: %w", lockWait.timeout, err)
+			}
+			return f, err
+		}
+		select {
+		case <-lockWait.ctx.Done():
+			return nil, fmt.Errorf("stopped waiting for a busy lock: %w", lockWait.ctx.Err())
+		case <-time.After(min(delay, remaining)):
+		}
+		delay = min(2*delay, time.Second)
+	}
 }
 
 func fileLock(path string, exclusive bool) (*os.File, error) {

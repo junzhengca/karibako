@@ -10,29 +10,42 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/task"
+	"github.com/junzhengca/karibako/internal/vm"
 	"golang.org/x/crypto/ssh"
 )
 
 func runCLI(ctx context.Context, args []string, in io.Reader, out, errout io.Writer) int {
 	machine := false
-	if len(args) > 0 {
-		if option, hasValue := strings.CutPrefix(args[0], "--error-format="); hasValue {
-			if option != "json" {
-				fmt.Fprintln(errout, "karibako: --error-format accepts json")
-				return 125
-			}
-			machine, args = true, args[1:]
-		} else if args[0] == "--error-format" {
-			if len(args) < 2 || args[1] != "json" {
-				fmt.Fprintln(errout, "karibako: --error-format accepts json")
-				return 125
-			}
-			machine, args = true, args[2:]
+	var lockTimeout time.Duration
+	for len(args) > 0 {
+		option, value, joined := strings.Cut(args[0], "=")
+		if option != "--error-format" && option != "--lock-timeout" {
+			break
 		}
+		args = args[1:]
+		if !joined && len(args) > 0 {
+			value, args = args[0], args[1:]
+		}
+		if option == "--error-format" {
+			if value != "json" {
+				fmt.Fprintln(errout, "karibako: --error-format accepts json")
+				return 125
+			}
+			machine = true
+			continue
+		}
+		timeout, err := time.ParseDuration(value)
+		if err != nil || timeout <= 0 {
+			fmt.Fprintln(errout, "karibako: --lock-timeout requires a positive duration such as 30s")
+			return 125
+		}
+		lockTimeout = timeout
 	}
+	vm.SetLockTimeout(ctx, lockTimeout)
 	err := cli(ctx, args, in, out, errout)
 	if err == nil {
 		return 0

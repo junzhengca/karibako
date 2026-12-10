@@ -175,6 +175,8 @@ karibako shell fix-parser
 
 自动化脚本可以使用 `karibako --error-format=json COMMAND`。命令失败时，标准错误的最后一行是包含 `code`、`message` 和 `exit_code` 的 JSON，进程退出码与默认模式相同。根据 `code` 判断失败原因，使用 `message` 向用户显示详情。稳定错误码见[英文说明](README.md#1-create-a-vm-and-run-commands)。
 
+沙盒锁默认不等待，被占用时立即以 `busy_lock` 失败。并行自动化可以加上全局参数 `--lock-timeout DURATION`（例如 `karibako --lock-timeout 2m exec NAME -- make`），在期限内以退避方式重试获取沙盒锁。超时后命令仍以 `busy_lock` 失败，并在消息中写出持有锁的会话，例如 `exec PID 4242`。按 Ctrl-C 可停止等待。
+
 ### 2. 导出并在合并前审查
 
 ```sh

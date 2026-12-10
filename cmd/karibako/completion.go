@@ -86,8 +86,20 @@ func completionCandidates(prefix string, words []string) []string {
 			choices[text] = true
 		}
 	}
-	if len(words) > 0 {
-		if value, joined := strings.CutPrefix(words[0], "--error-format="); joined {
+	for len(words) > 0 {
+		if strings.HasPrefix(words[0], "--lock-timeout=") {
+			words = words[1:]
+		} else if words[0] == "--lock-timeout" {
+			words = words[1:]
+			if len(words) > 0 && words[0] == "=" {
+				words = words[1:]
+			}
+			// A duration is free text.
+			if len(words) == 0 {
+				return nil
+			}
+			words = words[1:]
+		} else if value, joined := strings.CutPrefix(words[0], "--error-format="); joined {
 			if value != "json" {
 				return nil
 			}
@@ -106,6 +118,8 @@ func completionCandidates(prefix string, words []string) []string {
 				return nil
 			}
 			words = words[1:]
+		} else {
+			break
 		}
 	}
 	if slices.Contains(words, "--") {
@@ -116,6 +130,7 @@ func completionCandidates(prefix string, words []string) []string {
 			add("--error-format=json")
 		}
 		add("--help")
+		add("--lock-timeout")
 		add("--version")
 	}
 	namePosition := false
