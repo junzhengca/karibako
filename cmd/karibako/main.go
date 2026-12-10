@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
@@ -28,8 +29,11 @@ import (
 
 var version = "dev"
 
+// Windows delivers console close, logoff, and shutdown events as SIGTERM.
+var cancelSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
+
 func main() {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := signal.NotifyContext(context.Background(), cancelSignals...)
 	code := runCLI(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	cancel()
 	os.Exit(code)
@@ -67,6 +71,12 @@ func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return s.Stop(ctx, sp, force)
+}
+func discardInterrupted(s vm.Store, sp vm.Spec) error {
+	if err := halt(context.Background(), s, sp, true); err != nil {
+		return err
+	}
+	return s.Remove(sp)
 }
 func remote(ctx context.Context, s vm.Store, sp vm.Spec) workspace.Remote {
 	return func(argv []string, in io.Reader, out, errout io.Writer) error {
@@ -986,6 +996,13 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintln(errout, "sandbox", name)
 		sp, err := create(ctx, s, name, o, errout)
 		if err != nil {
+			if ctx.Err() != nil && sp.ID != "" {
+				// An interrupted create leaves no user work, so remove it and let a rerun succeed.
+				if cleanupErr := discardInterrupted(s, sp); cleanupErr != nil {
+					return errors.Join(err, fmt.Errorf("remove interrupted sandbox: %w", cleanupErr))
+				}
+				return fmt.Errorf("sandbox %s removed after interruption: %w", name, ctx.Err())
+			}
 			return err
 		}
 		fmt.Fprintln(out, sp.Name)
