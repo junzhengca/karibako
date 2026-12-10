@@ -40,6 +40,18 @@ For changes that affect a running VM, configure QEMU and run the built CLI with 
 
 If you’re tracing a command, start at the [CLI entry point](cmd/karibako/main.go). Sandbox start and stop live in the [VM package](internal/vm), while Git imports, artifact exports, and the checks behind guarded destruction live in the [workspace package](internal/workspace).
 
+## Preview the website
+
+The [project site](https://junzhengca.github.io/karibako/) is built with MkDocs Material from the Markdown in `docs/` and the configuration in `site/`. The [Pages workflow](.github/workflows/pages.yml) builds it on pull requests that touch either directory and deploys it from `main`. With Python 3.10 or later, preview it from the repository root:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r site/requirements.txt
+.venv/bin/python -m mkdocs serve -f site/mkdocs.yml
+```
+
+Open http://127.0.0.1:8000/karibako/ to see your changes as you save them. To check the build the same way CI does, run `.venv/bin/python -m mkdocs build --strict -f site/mkdocs.yml`; the output goes to `build/site/`. Keep `docs/` readable on GitHub, since the same files render there.
+
 ## Preserve existing sandboxes
 
 Guests start offline. Host service access requires an explicit checkout grant, and guarded destruction protects work that still needs exporting. Keep those guarantees when changing imports, exports, services, or cleanup. [Extensions and grants](docs/extensions.md)
