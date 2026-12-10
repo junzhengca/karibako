@@ -44,8 +44,13 @@ func runQEMUImg(ctx context.Context, budget time.Duration, dir, img string, args
 		return stdout.Bytes(), nil
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
-	case limited.Err() != nil || qemuImgLimitExit(err) || bytes.Contains(stderr.Bytes(), []byte("allocate")):
+	case limited.Err() != nil || qemuImgLimitExit(err) || outOfMemory(stderr.Bytes()):
 		return nil, fmt.Errorf("%s %s %w: %v: %s", filepath.Base(img), args[0], errQEMUImgLimit, err, stderr.Bytes())
 	}
 	return nil, fmt.Errorf("%s %s: %w: %s", filepath.Base(img), args[0], err, stderr.Bytes())
+}
+
+// glib reports "failed to allocate"; other runtimes report "out of memory".
+func outOfMemory(stderr []byte) bool {
+	return bytes.Contains(stderr, []byte("allocate")) || bytes.Contains(stderr, []byte("out of memory"))
 }
