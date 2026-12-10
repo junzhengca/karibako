@@ -74,6 +74,7 @@ nav:
   - Reference:
       - configuration.md
       - data-home.md
+      - compatibility.md
   - Architecture:
       - architecture-linux.md
       - architecture-macos.md
@@ -81,4 +82,3 @@ nav:
       - threat-model.md
       - releases.md
       - guest-bridge-protocol.md
-      - compatibility.md

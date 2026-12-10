@@ -12,13 +12,13 @@ The installers accept both forms for `--select` and `-SelectVersion`, and `karib
 
 ## Stable surfaces
 
-Within a major version, a later release keeps these working for anything that worked with an earlier release of the same major version:
+Within a major version, a later release keeps these working for anything that worked with an earlier release of the same major version. The [CLI reference](cli.md) and the [configuration reference](configuration.md) mark which commands and configuration keys are experimental. Everything else they list is stable.
 
-- **Commands and flags** listed by `karibako help` and in the README and these docs. Existing commands, flags and arguments keep their meaning. New commands and flags can be added.
+- **Commands and flags** listed in the [CLI reference](cli.md) and by `karibako COMMAND --help`, except commands marked experimental. Existing commands, flags and arguments keep their meaning. New commands and flags can be added.
 - **JSON output** from `--json`, `--receipt` and other documented machine-readable files. Documented fields keep their names, types and meaning. New fields can be added, so ignore fields you do not recognize.
-- **Error codes** in the `--error-format=json` record (`code`, `message` and `exit_code`), and the documented `code` values. New codes can be added for new failures. The `message` text is for display and can change.
-- **Exit statuses.** Commands exit with 0 on success and nonzero on failure. Commands that run a guest command preserve its exit status, and task timeouts return 124.
-- **Project configuration** in `karibako.toml`. A configuration accepted by one 1.x release is accepted with the same meaning by later 1.x releases.
+- **Error codes**: the `code`, `message` and `exit_code` fields of the `--error-format json` record, and the `code` values listed in the [CLI reference](cli.md#exit-status-and-errors). New codes can be added for new failures. The `message` text is for display and can change.
+- **Exit statuses** listed in the [CLI reference](cli.md#exit-status-and-errors): 0 on success, 125 when Karibako fails, the guest command's own status where it is passed through, and 124 when a task times out.
+- **Configuration keys** marked stable in the [configuration reference](configuration.md) for `karibako.toml`, `config.toml` and `limits.toml`. A file that uses only stable keys and is accepted by one 1.x release is accepted with the same meaning by later 1.x releases.
 - **On-disk state** under `KARIBAKO_HOME`, including instances, overlays, SSH identities, exports, staging refs, packs and host grants. A later 1.x CLI reads state written by an earlier 1.x CLI, converting it automatically when needed. A CLI can refuse state written by a newer release. It does not modify that state.
 - **Installer options**: `--check`, `--select`, `--asset-directory` and `--user` on Linux and macOS, and `-Check`, `-SelectVersion` and `-AssetDirectory` on Windows. Rerunning the public installer remains the upgrade path.
 
@@ -26,7 +26,7 @@ Within a major version, a later release keeps these working for anything that wo
 
 These can change in any minor release. Release notes describe the change.
 
-- Commands, flags, fields and configuration keys that the help or documentation marks as experimental.
+- Commands marked **Experimental** in the [CLI reference](cli.md), configuration keys marked **experimental** in the [configuration reference](configuration.md) (`"x-karibako-stability": "experimental"` in the schemas), and any other flag or field the documentation marks as experimental.
 - Human-readable output, progress messages, warnings and error `message` text.
 - The protocol between the CLI, its supervisor and the guest bridge. A 1.x CLI still reconnects to supervisors started by earlier 1.x releases.
 - The layout of installer history records and the private files inside an installation directory.
