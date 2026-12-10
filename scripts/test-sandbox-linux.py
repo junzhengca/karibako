@@ -64,6 +64,8 @@ import sys
 import time
 
 argv = sys.argv[1:]
+if argv == ["--version"]:
+    os.execv({qemu!r}, [{qemu!r}, *argv])
 machine = argv[argv.index("-machine") + 1]
 accel = argv[argv.index("-accel") + 1]
 cpu = argv[argv.index("-cpu") + 1]
