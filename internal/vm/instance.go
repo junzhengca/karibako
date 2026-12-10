@@ -523,7 +523,16 @@ func (s Store) runSession(sp Spec, argv []string, prefix string, stdin io.Reader
 		return err
 	}
 	defer c.Close()
+	hung := func() bool { return false }
+	if guestKeepAlive(sp) {
+		var stop func()
+		hung, stop = keepAlive(c)
+		defer stop()
+	}
 	session, err := c.NewSession()
+	if hung() {
+		return errGuestUnresponsive
+	}
 	if err != nil {
 		return err
 	}
@@ -531,10 +540,15 @@ func (s Store) runSession(sp Spec, argv []string, prefix string, stdin io.Reader
 	session.Stdin = stdin
 	session.Stdout = stdout
 	session.Stderr = stderr
-	if err = session.Start(text); err != nil {
+	if err = session.Start(text); hung() {
+		return errGuestUnresponsive
+	} else if err != nil {
 		return err
 	}
 	err = wait(session, result != nil)
+	if hung() {
+		return errGuestUnresponsive
+	}
 	if result == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
