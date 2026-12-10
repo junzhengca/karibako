@@ -329,6 +329,7 @@ flowchart LR
 - **恢复与导出检查范围：** 导出与销毁保护覆盖工作区中的 Git 状态和产物目录中的文件。Linux 使用 `/workspace` 和 `/artifacts`，Windows 使用 `C:\workspace` 和 `C:\artifacts`。执行 `export` 或 `destroy` 前，请先停止客户机内的后台写入进程。
 - **客户机工具。** 默认 Alpine 客户机配有 BusyBox、Git、OpenSSH 和客户机桥接程序。Windows 客户机使用自行准备的基础镜像，其中需包含 VirtIO 驱动、Git for Windows 和 OpenSSH Server。
 - **适用定位：** 当前配置面向本地开发场景。更多信息请参阅 [QEMU security model](https://www.qemu.org/docs/master/system/security.html)。
+- **报告漏洞：** 请按照 [SECURITY.md](SECURITY.md)（英文）中的说明私下报告安全问题，不要创建公开 issue。
 
 ## 免责声明
 
