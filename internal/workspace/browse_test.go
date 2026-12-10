@@ -15,7 +15,7 @@ func TestLatestVerifiedExportIgnoresReplacementAndCorruptArtifacts(t *testing.T)
 	publish := func(id, content string, seconds int64) ExportResult {
 		t.Helper()
 		write(t, artifacts, "report.txt", content)
-		out, err := PublishExportForInstance(run, state, "box", id, false, true, GuestLinux, "")
+		out, err := PublishExportForInstance(run, state, "box", id, false, true, GuestLinux, "", maxTransfer)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,6 +55,25 @@ func windowsGuest(t *testing.T, bridge string) (Remote, string, string, string) 
 	return func(argv []string, in io.Reader, out, stderr io.Writer) error {
 		// Replicate how Store.Run dispatches Windows guest commands via guestbridge exec.
 		var cmd *exec.Cmd
+		if len(argv) > 0 && argv[0] == "powershell.exe" {
+			// Stand in for the PowerShell artifact size query.
+			var total int64
+			err := filepath.WalkDir(art, func(_ string, d fs.DirEntry, err error) error {
+				if err == nil && d.Type().IsRegular() {
+					info, statErr := d.Info()
+					if statErr != nil {
+						return statErr
+					}
+					total += info.Size()
+				}
+				return err
+			})
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(out, total)
+			return err
+		}
 		if len(argv) > 0 && argv[0] == windowsBridge {
 			full := append([]string{"-workspace", ws, "-artifacts", art, "-home", home}, argv[1:]...)
 			cmd = exec.Command(bridge, full...)

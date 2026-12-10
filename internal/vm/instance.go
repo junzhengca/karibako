@@ -178,6 +178,7 @@ func (s Store) prepare(name, base, bridge, repo, configPath string, config proje
 		sp.GuestInit = config.Guest.Init
 	}
 	sp.Forwards = config.Forwards
+	sp.ArtifactsMiB = config.Limits.ArtifactsMiB
 	sp.Labels = labels
 	if err = writeSpec(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err

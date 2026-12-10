@@ -19,7 +19,13 @@ type WorkspaceLimits struct {
 	TransferMiB int `toml:"transfer_mib" json:"transfer_mib"`
 	ExpandedMiB int `toml:"expanded_mib" json:"expanded_mib"`
 	Entries     int `toml:"entries" json:"entries"`
+	// ArtifactsMiB is the per-export artifact quota; 0 uses the host maximum.
+	ArtifactsMiB int `toml:"artifacts_mib" json:"artifacts_mib,omitempty"`
 }
+
+// MaxArtifactsMiB matches the fixed export transfer limit, which bounds every
+// artifact archive regardless of the quota.
+const MaxArtifactsMiB = DefaultTransferMiB
 
 var DefaultLimits = WorkspaceLimits{DefaultTransferMiB, DefaultExpandedMiB, DefaultEntries}
 
@@ -27,8 +33,11 @@ func (l WorkspaceLimits) TransferBytes() int64 { return int64(l.TransferMiB) << 
 func (l WorkspaceLimits) ExpandedBytes() int64 { return int64(l.ExpandedMiB) << 20 }
 
 func (l WorkspaceLimits) validate() error {
-	if l.TransferMiB < 0 || l.ExpandedMiB < 0 || l.Entries < 0 {
+	if l.TransferMiB < 0 || l.ExpandedMiB < 0 || l.Entries < 0 || l.ArtifactsMiB < 0 {
 		return errors.New("limits must be positive")
+	}
+	if l.ArtifactsMiB > MaxArtifactsMiB {
+		return fmt.Errorf("limits.artifacts_mib must be at most %d, the export transfer limit", MaxArtifactsMiB)
 	}
 	return nil
 }
@@ -64,6 +73,8 @@ func resolveLimits(home string, requested WorkspaceLimits) (WorkspaceLimits, err
 	if err := requested.validate(); err != nil {
 		return resolved, err
 	}
+	// The host caps the artifact quota at export time, so it is recorded as requested.
+	resolved.ArtifactsMiB = requested.ArtifactsMiB
 	host, err := readHostLimits(home)
 	if err != nil {
 		return resolved, err
@@ -86,4 +97,24 @@ func resolveLimits(home string, requested WorkspaceLimits) (WorkspaceLimits, err
 		*l.out = l.want
 	}
 	return resolved, nil
+}
+
+// ArtifactQuota resolves the per-export artifact limit in bytes: the
+// project's value (0 when unset) capped by the host's current maximum.
+func ArtifactQuota(home string, projectMiB int) (int64, error) {
+	limits, err := readHostLimits(home)
+	if err != nil {
+		return 0, err
+	}
+	hostMiB := limits.MaxArtifactsMiB
+	if hostMiB == 0 {
+		hostMiB = MaxArtifactsMiB
+	}
+	if hostMiB < 1 || hostMiB > MaxArtifactsMiB {
+		return 0, fmt.Errorf("limits.toml: max_artifacts_mib must be between 1 and %d", MaxArtifactsMiB)
+	}
+	if projectMiB > 0 && projectMiB < hostMiB {
+		hostMiB = projectMiB
+	}
+	return int64(hostMiB) << 20, nil
 }

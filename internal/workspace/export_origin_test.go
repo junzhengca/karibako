@@ -20,7 +20,7 @@ func TestExportOriginAcrossNameReuse(t *testing.T) {
 	}
 	for _, id := range []string{"01000000000000000000000000000000", "02000000000000000000000000000000"} {
 		for range 2 {
-			if _, err := PublishExportForInstance(run, state, "box", id, true, false, GuestLinux, ""); err != nil {
+			if _, err := PublishExportForInstance(run, state, "box", id, true, false, GuestLinux, "", maxTransfer); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -80,3 +80,10 @@ func TestValidateManifestStopsAtSyntaxErrors(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestValidateManifestRejectsArtifactQuotaAboveTransferLimit(t *testing.T) {
+	got := ValidateManifest([]byte("[limits]\nartifacts_mib = 1024\n"))
+	if len(got) != 1 || got[0].Key != "limits" || !strings.Contains(got[0].Message, "artifacts_mib") {
+		t.Fatalf("diagnostics = %+v", got)
+	}
+}
