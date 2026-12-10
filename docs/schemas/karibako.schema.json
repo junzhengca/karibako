@@ -1,0 +1,427 @@
+{
+  "$id": "https://junzhengca.github.io/karibako/schemas/karibako.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "forwards": {
+      "additionalProperties": {
+        "description": "Guest port for this named forward.",
+        "maximum": 65535,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "description": "Named guest ports. `karibako forward NAME --project KEY` opens one on a host loopback port.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]{0,31}$"
+      },
+      "type": "object"
+    },
+    "guest": {
+      "additionalProperties": false,
+      "description": "Guest operating system and base image.",
+      "properties": {
+        "bootstrap": {
+          "description": "Shell script that guest root runs once in a custom Linux image before Karibako sets up the agent account, SSH, and the bridge.",
+          "type": "string"
+        },
+        "compatibility": {
+          "additionalProperties": false,
+          "description": "Experimental. Properties of a custom image that pack requirements are checked against.",
+          "properties": {
+            "libc": {
+              "description": "Experimental. libc family of the custom image.",
+              "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+              "type": "string",
+              "x-karibako-stability": "experimental"
+            },
+            "tools": {
+              "additionalProperties": {
+                "description": "Experimental. Version with one to three numeric components, optionally prefixed with `v`.",
+                "pattern": "^v?[0-9]+(\\.[0-9]+){0,2}$",
+                "type": "string",
+                "x-karibako-stability": "experimental"
+              },
+              "description": "Experimental. Installed tool versions, by tool name.",
+              "propertyNames": {
+                "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+              },
+              "type": "object",
+              "x-karibako-stability": "experimental"
+            }
+          },
+          "type": "object",
+          "x-karibako-stability": "experimental"
+        },
+        "distro": {
+          "description": "Curated Linux image, or `custom` for your own image. Linux only. Default: `alpine`.",
+          "enum": [
+            "alpine",
+            "ubuntu",
+            "debian",
+            "custom"
+          ],
+          "type": "string"
+        },
+        "firmware": {
+          "description": "Firmware to boot the image with. arm64 Linux guests require `uefi`. Default: `bios` for x86-64 Linux, `uefi` for arm64 and Windows.",
+          "enum": [
+            "bios",
+            "uefi"
+          ],
+          "type": "string"
+        },
+        "image": {
+          "description": "Filename of a `.qcow2` base image in `KARIBAKO_HOME/images`. Required for Windows unless `image_alias` is set. For a custom Linux image, set exactly one of `image` or `url`.",
+          "type": "string"
+        },
+        "image_alias": {
+          "description": "Name of a Windows base image in `KARIBAKO_HOME/windows-images.toml`. Replaces `image` and `sha256`.",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "type": "string"
+        },
+        "init": {
+          "description": "Init system of a Linux guest. Curated images accept only their own init system. Default: `openrc` for Alpine, `systemd` otherwise.",
+          "enum": [
+            "openrc",
+            "systemd",
+            "custom"
+          ],
+          "type": "string"
+        },
+        "os": {
+          "description": "Guest operating system. Windows guests need a Windows host. Default: `linux`.",
+          "enum": [
+            "linux",
+            "windows"
+          ],
+          "type": "string"
+        },
+        "service_setup": {
+          "description": "Experimental. Shell script that guest root runs to start SSH and the guest bridge. Required when `init = \"custom\"` and rejected otherwise.",
+          "type": "string",
+          "x-karibako-stability": "experimental"
+        },
+        "sha256": {
+          "description": "SHA-256 of the base image. Required with `image` or `url`.",
+          "pattern": "^[0-9a-fA-F]{64}$",
+          "type": "string"
+        },
+        "url": {
+          "description": "HTTPS URL of a custom Linux base image, without credentials or a fragment. Fetch it with `karibako image pull`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "hooks": {
+      "additionalProperties": false,
+      "description": "Commands that run once as `agent` after the workspace is imported.",
+      "properties": {
+        "setup": {
+          "description": "Setup commands in order, each an argv array. A failing hook leaves the sandbox running for inspection.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "packs": {
+      "description": "Experimental. Installed guest packs to deliver, pinned by recipe digest.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "components": {
+            "description": "Experimental. Recipe components to install. Omit to use the recipe's defaults.",
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+              "type": "string"
+            },
+            "type": "array",
+            "x-karibako-stability": "experimental"
+          },
+          "name": {
+            "description": "Experimental. Pack name in `KARIBAKO_HOME/packs`.",
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          },
+          "sha256": {
+            "description": "Experimental. SHA-256 of the installed `pack.toml`, printed by `karibako pack install`.",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          },
+          "version": {
+            "description": "Experimental. Installed pack version.",
+            "pattern": "^v?[0-9]+(\\.[0-9]+){0,2}(-[A-Za-z0-9][A-Za-z0-9.-]*)?$",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "type": "array",
+      "x-karibako-stability": "experimental"
+    },
+    "profiles": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "description": "One profile.",
+        "properties": {
+          "resources": {
+            "additionalProperties": false,
+            "description": "Resource values that replace `[resources]`. Keys are the same as in `[resources]`.",
+            "properties": {
+              "disk_gib": {
+                "description": "Root disk size in GiB. Linux allows 2–128, Windows 20–128. Default: `12` (Linux), `64` (Windows).",
+                "maximum": 128,
+                "minimum": 2,
+                "type": "integer"
+              },
+              "memory_mib": {
+                "description": "Memory in MiB. Linux allows 512–65536, Windows 2048–65536. Default: `1024` (Linux), `4096` (Windows).",
+                "maximum": 65536,
+                "minimum": 512,
+                "type": "integer"
+              },
+              "vcpus": {
+                "description": "Virtual CPUs. Linux allows 1–32, Windows 2–32. Default: `2` (Linux), `4` (Windows).",
+                "maximum": 32,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "tasks": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "argv": {
+                      "description": "Command and arguments.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "cwd": {
+                      "description": "Working directory relative to the workspace. Default: `.`.",
+                      "type": "string"
+                    },
+                    "env": {
+                      "additionalProperties": {
+                        "description": "Value of the environment variable.",
+                        "type": "string"
+                      },
+                      "description": "Literal, nonsecret environment variables for the task. Values are not expanded.",
+                      "propertyNames": {
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                      },
+                      "type": "object"
+                    },
+                    "needs": {
+                      "description": "Tasks that run first, once per invocation.",
+                      "items": {
+                        "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "timeout": {
+                      "description": "Positive Go duration. When it expires, the task is stopped with exit code 124. Default: no limit.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "argv"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "description": "An argv array, or a table with `argv` and optional settings."
+            },
+            "description": "Tasks that replace project tasks with the same name. Values are the same as in `[tasks]`.",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Named variants selected with `--profile`. Each overrides the resources and tasks it declares.",
+      "type": "object"
+    },
+    "resources": {
+      "additionalProperties": false,
+      "description": "VM size. Command-line flags take precedence.",
+      "properties": {
+        "disk_gib": {
+          "description": "Root disk size in GiB. Linux allows 2–128, Windows 20–128. Default: `12` (Linux), `64` (Windows).",
+          "maximum": 128,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "memory_mib": {
+          "description": "Memory in MiB. Linux allows 512–65536, Windows 2048–65536. Default: `1024` (Linux), `4096` (Windows).",
+          "maximum": 65536,
+          "minimum": 512,
+          "type": "integer"
+        },
+        "vcpus": {
+          "description": "Virtual CPUs. Linux allows 1–32, Windows 2–32. Default: `2` (Linux), `4` (Windows).",
+          "maximum": 32,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "services": {
+      "description": "Host services the sandbox requests. Each needs a matching grant in the host's `config.toml`.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "device_type": {
+            "description": "Experimental. Simulator device type identifier. iOS simulators only.",
+            "pattern": "^com\\.apple\\.CoreSimulator\\.SimDeviceType\\.[a-zA-Z0-9][a-zA-Z0-9-]{0,95}$",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          },
+          "image": {
+            "description": "Experimental. Android SDK system image (x86_64). Android emulators only.",
+            "pattern": "^system-images;android-[0-9]+(\\.[0-9]+)?;[a-z][a-z0-9_]*;x86_64$",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          },
+          "kind": {
+            "description": "Service type. `android-emulator` and `ios-simulator` are experimental.",
+            "enum": [
+              "http",
+              "bazel-http",
+              "go-proxy",
+              "pypi-cache",
+              "android-emulator",
+              "ios-simulator"
+            ],
+            "type": "string"
+          },
+          "methods": {
+            "description": "HTTP methods the guest may use. `POST` is only for `http` services. Omit for device services.",
+            "items": {
+              "enum": [
+                "GET",
+                "HEAD",
+                "POST"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Service name, matching the grant.",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "type": "string"
+          },
+          "port": {
+            "description": "Guest loopback port.",
+            "maximum": 65535,
+            "minimum": 1024,
+            "type": "integer"
+          },
+          "runtime": {
+            "description": "Experimental. Simulator runtime identifier. iOS simulators only.",
+            "pattern": "^com\\.apple\\.CoreSimulator\\.SimRuntime\\.iOS-[0-9]+(-[0-9]+){0,2}$",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "port"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "tasks": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "argv": {
+                "description": "Command and arguments.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "cwd": {
+                "description": "Working directory relative to the workspace. Default: `.`.",
+                "type": "string"
+              },
+              "env": {
+                "additionalProperties": {
+                  "description": "Value of the environment variable.",
+                  "type": "string"
+                },
+                "description": "Literal, nonsecret environment variables for the task. Values are not expanded.",
+                "propertyNames": {
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "type": "object"
+              },
+              "needs": {
+                "description": "Tasks that run first, once per invocation.",
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "timeout": {
+                "description": "Positive Go duration. When it expires, the task is stopped with exit code 124. Default: no limit.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "argv"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "An argv array, or a table with `argv` and optional settings."
+      },
+      "description": "Named commands for `karibako task NAME TASK`, run from the workspace root.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+      },
+      "type": "object"
+    }
+  },
+  "title": "Karibako project manifest (karibako.toml)",
+  "type": "object"
+}

@@ -9,9 +9,7 @@ import (
 // MemoryBudget reads the owner's optional memory limit separately from
 // checkout configuration and from grants understood by earlier releases.
 func MemoryBudget(home string) (int64, error) {
-	var limits struct {
-		MemoryMiB int64 `toml:"memory_budget_mib"`
-	}
+	var limits hostLimits
 	if err := readManifest(home, "limits.toml", "", &limits); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return 0, fmt.Errorf("host limits: %w", err)
 	}

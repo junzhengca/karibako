@@ -60,6 +60,8 @@ nav:
       - ios.md
   - Extensions:
       - extensions.md
+  - Reference:
+      - configuration.md
   - Architecture:
       - architecture-linux.md
       - architecture-macos.md
