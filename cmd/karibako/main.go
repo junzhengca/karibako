@@ -1074,9 +1074,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	switch op {
 	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "compact", "grow":
+	case "archive":
 	default:
 		return fmt.Errorf("unknown command %q", op)
-	case "archive":
 	}
 	if len(a) == 0 {
 		return fmt.Errorf("%s needs a sandbox name", op)

@@ -1,5 +1,7 @@
 //go:build !linux && !windows
 
+//lint:file-ignore U1000 stubs keep the shared bridge code compiling on hosts that never run the bridge
+
 package main
 
 import (

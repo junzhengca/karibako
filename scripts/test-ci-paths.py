@@ -54,9 +54,9 @@ always = {Path(name).stem for name in ci["workflows"]()} - {Path(name).stem for 
 assert {"android", "ios", "linux", "macos", "pages", "release", "windows"} <= {Path(name).stem for name in filtered}
 assert required("README.md") == always
 assert required("docs/releases.md") == always | {"pages"}
-assert required("install.sh") == always | {"linux", "macos"}
-assert required("install.ps1", "internal/vm/doctor_windows_amd64.go") == always | {"windows"}
-assert required("internal/ios/worker_darwin.go") == always | {"ios", "macos"}
+assert required("install.sh") == always | {"checks", "linux", "macos"}
+assert required("install.ps1", "internal/vm/doctor_windows_amd64.go") == always | {"checks", "windows"}
+assert required("internal/ios/worker_darwin.go") == always | {"checks", "ios", "macos"}
 assert required(".github/workflows/release.yml") == always | {"release"}
 
 # ci-ok evaluates once per event: the newest run of each required workflow decides the status.

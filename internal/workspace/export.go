@@ -30,10 +30,6 @@ type receipt struct {
 	ObjectFormat gitformat.Format  `json:"object_format,omitempty"`
 }
 
-func observe(run Remote) (receipt, error) {
-	return observeFor(run, GuestLinux)
-}
-
 func observeFor(run Remote, guestOS string) (receipt, error) {
 	h, err := headFor(run, guestOS)
 	if err != nil {

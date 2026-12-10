@@ -209,6 +209,7 @@ func Worker(ctx context.Context, args []string, pipes Pipes, log io.Writer) (err
 	cancel()
 	_ = server.Close()
 	active.Lock()
+	//lint:ignore SA2001 waits for an active build to release the simulator
 	active.Unlock()
 	if errors.Is(err, yamux.ErrSessionShutdown) || errors.Is(err, http.ErrServerClosed) {
 		return nil

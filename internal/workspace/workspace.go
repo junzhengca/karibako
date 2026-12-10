@@ -123,10 +123,6 @@ git config user.name 'Karibako Agent'
 git config user.email 'agent@karibako.local'
 `
 
-func head(run Remote) (string, error) {
-	return headFor(run, GuestLinux)
-}
-
 func headFor(run Remote, guestOS string) (string, error) {
 	h, err := query(run, "git", "--no-replace-objects", "-C", workspaceDir(guestOS), "rev-parse", "--verify", "HEAD^{commit}")
 	if err == nil && !gitformat.ValidOID(h) {

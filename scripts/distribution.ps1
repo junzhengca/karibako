@@ -1,3 +1,6 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', 'ReleaseFiles', Justification = 'Read by the scripts that dot-source this file.')]
+param()
+
 # Shared by the source build and the per-user release installer.
 $ReleaseFiles = @('apks.sha256', 'distribution.ps1', 'guestbridge', 'guestbridge.exe', 'install-qemu.ps1', 'install.ps1', 'karibako.exe', 'setup.md', 'THIRD-PARTY.txt')
 
