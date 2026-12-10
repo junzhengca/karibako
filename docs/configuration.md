@@ -30,6 +30,21 @@ path = "https://junzhengca.github.io/karibako/schemas/karibako.schema.json"
 
 The schemas check key names, types, allowed values, and ranges. Some rules depend on several keys or on the host, such as the Windows guest settings and the grant that matches a service. Run `karibako plan --repo .` to check the resolved configuration without starting a VM.
 
+## Validate from the command line
+
+`karibako config validate [FILE]` checks `karibako.toml` in the current directory, or `FILE`, without a Git repository, network, or VM. It reports every problem in one run, each with its key path and line, and exits nonzero if it finds any:
+
+```console
+$ karibako config validate
+karibako.toml:8:9: resources.vcpus: cannot decode TOML string into struct field project.manifestResources.CPUs of type *int
+karibako.toml:15:26: tasks.lint.needs: task "lint" depends on unknown task "missing"
+karibako: karibako.toml: 2 problem(s) found
+```
+
+It checks syntax, unknown keys, value types, guest and resource settings, setup hooks, task definitions, task dependencies and cycles, and the tasks and resources of every profile. A syntax error stops the check, because the rest of the file cannot be read. Checks that need this host's `KARIBAKO_HOME` are left to `plan` and `create`: service grants, installed packs, and Windows image aliases. Windows guest settings are checked on every host.
+
+With `--json`, it prints `{"file": ..., "valid": ..., "diagnostics": [...]}`. Each diagnostic has a `message` and, when known, a `key`, `line`, and `column`.
+
 ## Stability
 
 A key marked **stable in 1.x** keeps its name, type, and meaning in every 1.x release. A key marked **experimental** may change or be removed in a minor release. The schemas mark experimental keys with `"x-karibako-stability": "experimental"` and start their description with "Experimental."

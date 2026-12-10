@@ -95,6 +95,12 @@ func DefaultConfig(guestOS string) Config {
 }
 
 func (c *Config) Validate() error {
+	return c.validate(false)
+}
+
+// validate with portable set skips the checks that depend on the host OS or
+// on a Windows image alias registry in KARIBAKO_HOME.
+func (c *Config) validate(portable bool) error {
 	if c.Guest.OS == "" {
 		c.Guest.OS = GuestLinux
 	}
@@ -122,19 +128,28 @@ func (c *Config) Validate() error {
 		if c.Guest.Distro != "" || c.Guest.URL != "" || c.Guest.Init != "" || c.Guest.Bootstrap != "" || c.Guest.ServiceSetup != "" {
 			return errors.New("Linux image provisioning settings are only for Linux guests")
 		}
-		if hostOS != "windows" {
+		if hostOS != "windows" && !portable {
 			return errors.New("Windows guest VMs are only supported on Windows hosts")
 		}
-		if c.Guest.Image == "" || c.Guest.SHA256 == "" {
-			return errors.New("Windows guests require guest.image and guest.sha256")
+		if portable && c.Guest.ImageAlias != "" {
+			if c.Guest.Image != "" || c.Guest.SHA256 != "" {
+				return errors.New("guest.image_alias cannot be combined with guest.image or guest.sha256")
+			}
+			if !windowsImageAlias.MatchString(c.Guest.ImageAlias) {
+				return fmt.Errorf("invalid Windows image alias %q (use lowercase letters, numbers, and hyphens)", c.Guest.ImageAlias)
+			}
+		} else {
+			if c.Guest.Image == "" || c.Guest.SHA256 == "" {
+				return errors.New("Windows guests require guest.image and guest.sha256")
+			}
+			if strings.Contains(c.Guest.Image, "/") || !portablePath(c.Guest.Image) || !strings.HasSuffix(strings.ToLower(c.Guest.Image), ".qcow2") {
+				return fmt.Errorf("invalid Windows base image filename %q (expected a .qcow2 filename in KARIBAKO_HOME/images)", c.Guest.Image)
+			}
+			if !sha256Hex.MatchString(c.Guest.SHA256) {
+				return errors.New("Windows guest sha256 must be a 64-character hex digest")
+			}
+			c.Guest.SHA256 = strings.ToLower(c.Guest.SHA256)
 		}
-		if strings.Contains(c.Guest.Image, "/") || !portablePath(c.Guest.Image) || !strings.HasSuffix(strings.ToLower(c.Guest.Image), ".qcow2") {
-			return fmt.Errorf("invalid Windows base image filename %q (expected a .qcow2 filename in KARIBAKO_HOME/images)", c.Guest.Image)
-		}
-		if !sha256Hex.MatchString(c.Guest.SHA256) {
-			return errors.New("Windows guest sha256 must be a 64-character hex digest")
-		}
-		c.Guest.SHA256 = strings.ToLower(c.Guest.SHA256)
 		if c.Guest.Firmware == "" {
 			c.Guest.Firmware = FirmwareUEFI
 		}
