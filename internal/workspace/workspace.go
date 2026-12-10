@@ -56,6 +56,8 @@ func guestBridgePath(guestOS string) string {
 	return "/usr/local/bin/karibako-guestbridge"
 }
 
+var errTransferLimit = errors.New("workspace transfer exceeds size limit")
+
 type quota struct {
 	w    io.Writer
 	left int64
@@ -63,7 +65,7 @@ type quota struct {
 
 func (q *quota) Write(p []byte) (int, error) {
 	if int64(len(p)) > q.left {
-		return 0, errors.New("workspace transfer exceeds size limit")
+		return 0, errTransferLimit
 	}
 	n, err := q.w.Write(p)
 	q.left -= int64(n)
@@ -97,6 +99,10 @@ func (d *drain) Write(p []byte) (int, error) {
 	d.n += int64(len(p))
 	if d.err == nil {
 		_, d.err = d.out.Write(p)
+	}
+	if errors.Is(d.err, errTransferLimit) {
+		// Past the limit the size is already known; stop the guest promptly.
+		return 0, d.err
 	}
 	return len(p), nil
 }
