@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"syscall"
 	"time"
 
@@ -40,6 +41,8 @@ type taskStatus struct {
 	CancelError     string `json:"cancel_error,omitempty"`
 	StdoutTruncated bool   `json:"stdout_truncated"`
 	StderrTruncated bool   `json:"stderr_truncated"`
+	// Older CLIs did not record a start time; their runs omit it.
+	StartedAt *time.Time `json:"started_at,omitempty"`
 }
 
 func (s taskStatus) inProgress() bool { return s.State == "starting" || s.State == "running" }
@@ -55,6 +58,10 @@ type BackgroundTaskResult struct {
 	taskStatus
 	Stdout string `json:"stdout"`
 	Stderr string `json:"stderr"`
+}
+
+type BackgroundTaskRun struct {
+	taskStatus
 }
 
 func (s Store) taskRunDir(sp Spec, id string) (string, error) {
@@ -183,8 +190,9 @@ func (s Store) StartBackgroundTask(ctx context.Context, sp Spec, name string, ar
 			_ = os.RemoveAll(dir)
 		}
 	}()
+	now := time.Now().UTC()
 	record := taskRecord{
-		taskStatus: taskStatus{Version: taskFormatVersion, ID: id, Task: name, State: "starting"},
+		taskStatus: taskStatus{Version: taskFormatVersion, ID: id, Task: name, State: "starting", StartedAt: &now},
 		InstanceID: sp.ID, Args: args,
 	}
 	if err := writeTaskRecord(dir, record); err != nil {
@@ -399,18 +407,67 @@ func taskStatusWithWorker(dir string, sp Spec, id string) (status taskStatus, fi
 	return record.taskStatus, active && !record.inProgress(), nil
 }
 
+func backgroundTaskStatus(dir string, sp Spec, id string) (taskStatus, error) {
+	status, finishing, err := taskStatusWithWorker(dir, sp, id)
+	if finishing {
+		status.State, status.ExitCode, status.Error = "running", nil, ""
+	}
+	return status, err
+}
+
+// BackgroundTasks reads the saved runs newest first. Runs without a recorded
+// start time came from an older CLI and follow the others, newest change first.
+func (s Store) BackgroundTasks(sp Spec) ([]BackgroundTaskRun, error) {
+	runs := []BackgroundTaskRun{}
+	dir, err := s.Dir(sp.Name)
+	if err != nil {
+		return runs, err
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "runs"))
+	if errors.Is(err, os.ErrNotExist) {
+		return runs, nil
+	}
+	if err != nil {
+		return runs, err
+	}
+	changed := map[string]time.Time{}
+	for _, entry := range entries {
+		if !entry.IsDir() || !taskRunID.MatchString(entry.Name()) {
+			continue
+		}
+		id := entry.Name()
+		status, err := backgroundTaskStatus(filepath.Join(dir, "runs", id), sp, id)
+		if err != nil {
+			// One unreadable run must not hide the others.
+			status = taskStatus{ID: id, State: "unknown", Error: err.Error()}
+		}
+		if info, err := entry.Info(); err == nil {
+			changed[id] = info.ModTime()
+		}
+		runs = append(runs, BackgroundTaskRun{status})
+	}
+	sort.SliceStable(runs, func(i, j int) bool {
+		a, b := runs[i].StartedAt, runs[j].StartedAt
+		if (a == nil) != (b == nil) {
+			return a != nil
+		}
+		if a != nil {
+			return a.After(*b)
+		}
+		return changed[runs[i].ID].After(changed[runs[j].ID])
+	})
+	return runs, nil
+}
+
 func (s Store) BackgroundTaskResult(sp Spec, id string) (BackgroundTaskResult, error) {
 	var result BackgroundTaskResult
 	dir, err := s.taskRunDir(sp, id)
 	if err != nil {
 		return result, err
 	}
-	status, finishing, err := taskStatusWithWorker(dir, sp, id)
+	status, err := backgroundTaskStatus(dir, sp, id)
 	if err != nil {
 		return result, err
-	}
-	if finishing {
-		status.State, status.ExitCode, status.Error = "running", nil, ""
 	}
 	result.taskStatus = status
 	for _, stream := range []struct {
