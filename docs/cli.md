@@ -1414,6 +1414,8 @@ Destroy the sandboxes in a cleanup selection that still match it.
 
 ## version
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako version [--json]
 ```

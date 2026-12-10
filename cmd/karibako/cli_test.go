@@ -268,7 +268,7 @@ func TestVersionJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{
-		"version": version, "commit": "unknown", "build_date": "unknown", "go_version": runtime.Version(),
+		"schema_version": float64(jsonSchemaVersion), "version": version, "commit": "unknown", "build_date": "unknown", "go_version": runtime.Version(),
 		"os": runtime.GOOS, "arch": runtime.GOARCH, "state_version": float64(vm.StateVersion), "protocol_version": float64(vm.ProtocolVersion),
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
