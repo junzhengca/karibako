@@ -640,10 +640,11 @@ karibako task NAME --receipt FILE TASK [ARG...]
 karibako task NAME --background TASK [ARG...]
 karibako task NAME --list [--json]
 karibako task NAME --result RUN_ID
+karibako task NAME --follow RUN_ID
 karibako task NAME --cancel RUN_ID
 ```
 
-Run a task configured in the project manifest. A background task prints a run ID; use --result or --cancel with that ID later, or --list to find it.
+Run a task configured in the project manifest. A background task prints a run ID; use --follow, --result, or --cancel with that ID later, or --list to find it.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -654,6 +655,7 @@ Run a task configured in the project manifest. A background task prints a run ID
 | `--list` |  | print saved background runs, newest first |
 | `--json` |  | with --list, write JSON |
 | `--result RUN_ID` |  | print a background task result |
+| `--follow RUN_ID` |  | stream a background task's output and exit with its exit code |
 | `--cancel RUN_ID` |  | cancel a background task and print its result |
 
 **Exit status:** The task's status, 124 when its timeout expires, or 125 when Karibako fails before the task returns.
