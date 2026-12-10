@@ -62,11 +62,11 @@ executable = true
 '''
         if go_archive:
             archive = Path(go_archive).resolve(strict=True)
-            # Official Go 1.27.4 Linux amd64 distribution from go.dev/dl.
-            checksum = "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+            # Official Go 1.27.5 Linux amd64 distribution from go.dev/dl.
+            checksum = "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
             with archive.open("rb") as toolchain:
                 if hashlib.file_digest(toolchain, "sha256").hexdigest() != checksum:
-                    raise ValueError("expected the official go1.27.4.linux-amd64.tar.gz")
+                    raise ValueError("expected the official go1.27.5.linux-amd64.tar.gz")
             shutil.copyfile(archive, pack / "go.tar.gz")
             recipe_text += f'\n[[files]]\npath = "go.tar.gz"\nsha256 = "{checksum}"\n'
             (repo / "hello.go").write_text('package main\nimport "fmt"\nfunc main(){fmt.Println("guest-go-ok")}\n', encoding="utf-8")
@@ -150,6 +150,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
     parser.add_argument("image")
-    parser.add_argument("--go-archive", help="also verify a full offline Go 1.27.4 toolchain")
+    parser.add_argument("--go-archive", help="also verify a full offline Go 1.27.5 toolchain")
     parser.add_argument("--distro", choices=("alpine", "ubuntu", "debian"), default="alpine")
     smoke(**vars(parser.parse_args()))
