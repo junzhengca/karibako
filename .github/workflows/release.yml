@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release.yml'
+      - 'scripts/check-qualification.py'
   # Rehearse a release: builds the selected commit and creates a draft for a tag that does not exist yet.
   workflow_dispatch:
     inputs:
@@ -13,6 +14,10 @@ on:
         description: Release tag that does not exist yet (for example v0.3-rc.1). Publishing the draft creates it at this commit.
         required: true
         type: string
+      publish:
+        description: Publish the existing draft for this version after checking its attached Windows WHPX qualification record.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,14 +30,17 @@ jobs:
   # Each platform workflow runs its full qualification on this commit and uploads its checked bundle.
   # Code signing (#307) belongs in those builds, before each archive and its checksum are written.
   linux:
+    if: ${{ !inputs.publish }}
     uses: ./.github/workflows/linux.yml
     with:
       version: ${{ inputs.version || (github.event_name == 'push' && github.ref_name) || format('v0.0.0-pr.{0}', github.event.number) }}
   windows:
+    if: ${{ !inputs.publish }}
     uses: ./.github/workflows/windows.yml
     with:
       version: ${{ inputs.version || (github.event_name == 'push' && github.ref_name) || format('v0.0.0-pr.{0}', github.event.number) }}
   macos:
+    if: ${{ !inputs.publish }}
     uses: ./.github/workflows/macos.yml
     with:
       version: ${{ inputs.version || (github.event_name == 'push' && github.ref_name) || format('v0.0.0-pr.{0}', github.event.number) }}
@@ -86,3 +94,50 @@ jobs:
           uploaded=$(gh api "repos/$GH_REPO/releases" --paginate \
             --jq ".[] | select(.draft and .tag_name == \"$VERSION\") | .assets[].name" | LC_ALL=C sort)
           diff -u <(printf '%s\n' $ASSETS | LC_ALL=C sort) <(printf '%s\n' "$uploaded")
+
+  # Hosted runners cannot boot WHPX guests. A maintainer attaches the record from scripts/qualify-host.py to the draft.
+  qualification-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the qualification record check
+        run: python3 scripts/check-qualification.py --self-test
+
+  publish:
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      RECORD: windows-whpx-qualification.json
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the attached Windows WHPX qualification record
+        run: |
+          draft=$(gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.draft and .tag_name == \"$VERSION\") | .id")
+          if [ -z "$draft" ]; then
+            echo "::error::No draft release exists for $VERSION."
+            exit 1
+          fi
+          gh release download "$VERSION" --pattern "$RECORD" --dir "$RUNNER_TEMP"
+          # The upgrade must start from the newest published release, which the public installer currently selects.
+          previous=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          python3 scripts/check-qualification.py "$RUNNER_TEMP/$RECORD" "$VERSION" "$previous"
+      - name: Link the record from the release notes and publish
+        run: |
+          gh release view "$VERSION" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          if ! grep -Fq "$RECORD" "$RUNNER_TEMP/notes.md"; then
+            printf '\n\n## Windows WHPX qualification\n\nInstall, lifecycle, upgrade from the previous release and Windows guest results: [%s](https://github.com/%s/releases/download/%s/%s)\n' \
+              "$RECORD" "$GH_REPO" "$VERSION" "$RECORD" >> "$RUNNER_TEMP/notes.md"
+          fi
+          gh release edit "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --draft=false

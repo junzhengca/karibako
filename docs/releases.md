@@ -40,7 +40,7 @@ Pull requests select platform workflows by changed paths. The macOS workflow sel
 
 3. Run `python scripts/test-upgrade.py OLD_CLI NEW_CLI VERIFIED_BASE` on the host. It creates real work with the older CLI, reconnects to its live supervisor with the candidate, restarts the disk, exports a commit and artifact, and checks guarded destruction. It also checks that a stopped sandbox, a checkpoint, an export and an installed pack made by the older CLI remain usable. To test activation at the same time, append the installer command and its arguments after the base path. The test passes a private `KARIBAKO_HOME` to that command. The Linux KVM and macOS HVF workflows run it with the last published release, which `sh scripts/fetch-release.sh TAG DIRECTORY` downloads and verifies against its published checksum.
 4. Run the full CLI lifecycle on each host being qualified. Record hardware results separately from hosted build and installer checks. A host policy that rejects the candidate is a release limitation to document.
-5. On a Windows x64 WHPX host, run `python scripts/test-windows-base.py NEW_CLI --previous OLD_WINDOWS_GUEST_CLI`. Use a development build from before Windows base pins were recorded, such as `41b2a20`. The test replaces a qcow2 base at the same filename and checks that the refused restart leaves the overlay untouched. After restoring the original bytes, it reads a serial message from the boot sector to confirm the same instance booted its original disk. The published `v0.1.0-preview.1` predates Windows guest support and remains the baseline for the Alpine upgrade test.
+5. On a Windows x64 WHPX host, run `python scripts/test-windows-base.py NEW_CLI --previous OLD_WINDOWS_GUEST_CLI`. Use a development build from before Windows base pins were recorded, such as `41b2a20`. The test replaces a qcow2 base at the same filename and checks that the refused restart leaves the overlay untouched. After restoring the original bytes, it reads a serial message from the boot sector to confirm the same instance booted its original disk. The published `v0.1.0-preview.1` predates Windows guest support and remains the baseline for the Alpine upgrade test. The [Windows WHPX record](#record-windows-whpx-release-qualification) runs this test together with the lifecycle and upgrade checks.
 
 An upgrade can leave running Windows guests in place. For a stopped Windows sandbox created by a development build that recorded no digest, recover the original SHA-256 from the configuration used at creation or a trusted backup. Use it on the first restart as described in the [Windows guest guide](windows-guests.md). Include this step in the first release notes that cover Windows base verification.
 
@@ -64,6 +64,29 @@ It uses the existing sandbox lifecycle fixture for the host and records the gues
 
 For a native package that only needs its CLI version checked, use `--build-only` in place of `--image`. That report records that a guest boot was not run. A lifecycle report can show both `hvf` and `tcg` if an Intel guest needs software recovery.
 
+Each report has a `checks` object that maps each requested check to `passed` or `failed`. A check the run did not reach is absent. `--release TAG` adds the `install` check, which passes when the CLI reports `TAG`. On Windows, the CLI must also be in a per-version directory created by the public installer. `--previous OLD_CLI` runs `scripts/test-upgrade.py` from that CLI to the candidate as the `upgrade` check and records `previous_version`. On Windows, `--windows-guest` runs `scripts/test-windows-base.py` as the `windows_guest` check. Add `--legacy-windows-cli OLD_WINDOWS_GUEST_CLI` to include the step 5 unpinned overlay.
+
+### Record Windows WHPX release qualification
+
+Hosted Windows runners cannot boot WHPX guests, so a maintainer records every release on a Windows x64 host with WHPX enabled, Python 3, Git for Windows, and the GitHub CLI. The release cannot be published without this record. In PowerShell, from a checkout of `main`:
+
+```powershell
+$tag = 'v0.3-rc.1'                     # the draft being released
+# 1. Install the latest published release. The installer pins on main still select it.
+.\install.ps1
+$previous = (Get-Command karibako).Source
+# 2. Install the draft. The installer keeps the previous version in its own directory.
+gh release download $tag --dir "$env:TEMP\karibako-$tag"
+.\install.ps1 -AssetDirectory "$env:TEMP\karibako-$tag"
+$candidate = (Get-Command karibako).Source
+$base = & $candidate image pull
+# 3. Run install, lifecycle, upgrade and Windows guest checks and attach the record.
+python scripts\qualify-host.py $candidate --image $base --release $tag --previous $previous --windows-guest --output windows-whpx-qualification.json
+gh release upload $tag windows-whpx-qualification.json
+```
+
+Each install updates PATH in the current session. The record must name the draft's tag as `release` and `version`, and the newest published release as `previous_version`. Its host must be Windows `amd64`, with `whpx` among the boot accelerators, `boot` set to `verified`, an `outcome` of `passed`, and the `install`, `lifecycle`, `upgrade` and `windows_guest` checks each set to `passed`. If a check fails, fix the problem and tag a new version. If the host caused the failure, delete any attached record with `gh release delete-asset TAG windows-whpx-qualification.json` and rerun with a new output file.
+
 ### Inspect installer attempts
 
 The public installers record activation attempts under `install-history` in their installation root. On Linux, use administrator access to read `/usr/local/lib/karibako/install-history`. On macOS, look under `~/Library/Application Support/Karibako/releases` or the configured installation root. On Windows, look under `%LOCALAPPDATA%\Programs\Karibako`.
@@ -72,8 +95,8 @@ Each attempt directory records the candidate, previous version, selected data ho
 
 ## Publish
 
-The release workflow uploads the draft's archives and checksums, so no manual uploads are needed. Before publishing, qualify the hosts that hosted CI cannot run. These include Windows WHPX, Apple Silicon HVF, and any hardware listed in the release notes. Use the draft's own files: `gh release download TAG --dir DIR` downloads them, and `sh install.sh --asset-directory DIR` or `install.ps1 -AssetDirectory DIR` installs them. Run steps 2 to 5 above with these files and record the results in the release notes. Release notes list exact supported hosts, verification results and any migration steps or limitations.
+The release workflow uploads the draft's archives and checksums, so no manual uploads are needed. Before publishing, qualify the hosts that hosted CI cannot run. These include Windows WHPX, Apple Silicon HVF, and any hardware listed in the release notes. Use the draft's own files: `gh release download TAG --dir DIR` downloads them, and `sh install.sh --asset-directory DIR` or `install.ps1 -AssetDirectory DIR` installs them. Run steps 2 to 5 above with these files and record the results in the release notes. Attach the [Windows WHPX record](#record-windows-whpx-release-qualification) to the draft. Release notes list exact supported hosts, verification results and any migration steps or limitations.
 
-Publish the draft only after these checks pass. Verify that the published archives and checksums are downloadable before merging changes to the installer pins or README release links on `main`.
+Publish the draft only after these checks pass. Publish it by running the [release workflow](../.github/workflows/release.yml) from `main` with the draft's version and **publish** selected. That run creates no new builds. It checks the attached `windows-whpx-qualification.json` against the draft's tag and the newest published release. Then it adds a link to the record in the release notes and publishes the draft. Do not publish the draft from the GitHub release page. Verify that the published archives and checksums are downloadable before merging changes to the installer pins or README release links on `main`.
 
 Keep published tags and assets immutable. Correct a broken release by publishing a new version. Leave older release assets available for recovery and keep previous per-version installations while running supervisors may need them.
