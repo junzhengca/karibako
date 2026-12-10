@@ -55,6 +55,7 @@ validation:
 nav:
   - Get started:
       - index.md
+      - cli.md
   - Hosts:
       - setup.md
       - linux.md
