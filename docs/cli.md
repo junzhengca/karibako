@@ -28,6 +28,7 @@ With `--error-format json`, a failed command appends a JSON record with `code`, 
 | `missing_base` | The command needs a base image that is not available locally. |
 | `dirty_destroy` | The destroy guard detected unexported work or could not verify that it was safe to discard. |
 | `incompatible_state` | The CLI cannot safely read or use the recorded state. |
+| `disk_full` | A host filesystem ran out of space. The record adds `path`, the location that filled up, and `bytes_needed` when the size was known in advance. Existing sandboxes, checkpoints, exports, and packs are left as they were; free space and retry. |
 | `command_failed` | The command failed for another reason, including a nonzero guest command exit. |
 
 ## completion

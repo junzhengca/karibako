@@ -11,6 +11,7 @@ const (
 	MissingBase       Code = "missing_base"
 	DirtyDestroy      Code = "dirty_destroy"
 	IncompatibleState Code = "incompatible_state"
+	DiskFull          Code = "disk_full"
 	CommandFailed     Code = "command_failed"
 )
 
@@ -33,6 +34,9 @@ func Of(err error) Code {
 	var e *classified
 	if errors.As(err, &e) {
 		return e.code
+	}
+	if FullDisk(err) != nil {
+		return DiskFull
 	}
 	return CommandFailed
 }

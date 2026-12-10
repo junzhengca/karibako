@@ -18,11 +18,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/yamux"
 	"github.com/junzhengca/karibako/internal/bridgeproto"
 	"github.com/junzhengca/karibako/internal/broker"
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/project"
 	"golang.org/x/crypto/ssh"
 )
@@ -327,6 +329,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 	}
 	go func() {
 		dec := json.NewDecoder(output)
+		var paused atomic.Bool
 		for {
 			var msg map[string]json.RawMessage
 			if dec.Decode(&msg) != nil {
@@ -334,6 +337,20 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 			}
 			if msg["QMP"] != nil {
 				send("qmp_capabilities")
+			}
+			// QEMU pauses the guest when a write needs host space (werror=enospc,
+			// its default), so no write the guest saw complete is lost. Resume once
+			// space returns; a write that still does not fit pauses it again.
+			if diskFullEvent(msg) && paused.CompareAndSwap(false, true) {
+				fmt.Fprintln(os.Stderr, "karibako:", &clierr.DiskFullError{Path: dir, Err: errGuestPaused})
+				go func() {
+					for clierr.RequireSpace(dir, resumeFreeBytes) != nil {
+						time.Sleep(5 * time.Second)
+					}
+					fmt.Fprintln(os.Stderr, "karibako: free space is available again; resuming the guest")
+					paused.Store(false)
+					send("cont")
+				}()
 			}
 		}
 	}()
@@ -442,6 +459,18 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 		<-dead
 		return err
 	}
+}
+
+// resumeFreeBytes is the free space a paused guest waits for before it resumes.
+const resumeFreeBytes = 64 << 20
+
+var errGuestPaused = errors.New("the sandbox disk could not grow, so Karibako paused the guest until free space is available")
+
+func diskFullEvent(msg map[string]json.RawMessage) bool {
+	var data struct {
+		NoSpace bool `json:"nospace"`
+	}
+	return string(msg["event"]) == `"BLOCK_IO_ERROR"` && json.Unmarshal(msg["data"], &data) == nil && data.NoSpace
 }
 
 var localHTTP = &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

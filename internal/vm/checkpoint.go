@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
@@ -84,15 +85,24 @@ func (s Store) Checkpoint(ctx context.Context, sp Spec, name string) (string, er
 		return "", err
 	}
 	files := []string{"disk.qcow2"}
+	var code string
 	if sp.EffectiveFirmware() == project.FirmwareUEFI {
-		code, err := sandboxUEFICode(dir)
-		if err != nil {
+		if code, err = sandboxUEFICode(dir); err != nil {
 			return "", err
 		}
+		files = append(files, "efivars.fd")
+	}
+	sources := []string{code}
+	for _, name := range files {
+		sources = append(sources, filepath.Join(dir, name))
+	}
+	if err := requireCopySpace(root, sources...); err != nil {
+		return "", err
+	}
+	if code != "" {
 		if err := copyFile(code, filepath.Join(staging, "uefi-code.fd"), 0600); err != nil {
 			return "", fmt.Errorf("copy checkpoint UEFI firmware: %w", err)
 		}
-		files = append(files, "efivars.fd")
 	}
 	for _, name := range files {
 		if err := ctx.Err(); err != nil {
@@ -116,6 +126,23 @@ func (s Store) Checkpoint(ctx context.Context, sp Spec, name string) (string, er
 		return "", err
 	}
 	return destination, nil
+}
+
+// requireCopySpace checks that dst's filesystem can hold full copies of the
+// non-empty source paths.
+func requireCopySpace(dst string, sources ...string) error {
+	var needed int64
+	for _, source := range sources {
+		if source == "" {
+			continue
+		}
+		info, err := os.Stat(source)
+		if err != nil {
+			return err
+		}
+		needed += info.Size()
+	}
+	return clierr.RequireSpace(dst, needed)
 }
 
 func (s Store) recordCheckpointBacking(sp Spec, dir string) (checkpointBacking, error) {
