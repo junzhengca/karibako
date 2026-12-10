@@ -1,0 +1,71 @@
+name: Upstream pins
+# Weekly check of the pinned base images, Windows QEMU and Go toolchain. It opens or updates one
+# tracking issue with the new URLs and checksums; a maintainer refreshes pins in a reviewed pull request.
+on:
+  schedule:
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/pins.yml'
+      - 'scripts/check-pins.py'
+      - 'scripts/test-check-pins.py'
+      - 'internal/assets/base_*.go'
+      - 'internal/assets/linux.go'
+      - 'scripts/install-qemu.ps1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the pin checker offline
+        run: python3 scripts/test-check-pins.py
+
+  check:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check upstream releases
+        id: check
+        run: |
+          set +e
+          python3 scripts/check-pins.py > "$RUNNER_TEMP/pins.md"
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/pins.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" != 0 ] && [ "$status" != 3 ]; then exit "$status"; fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATUS: ${{ steps.check.outputs.status }}
+        run: |
+          title='Upstream pin updates available'
+          issue=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [ "$STATUS" = 3 ] && [ -n "$issue" ]; then
+            gh issue edit "$issue" --body-file "$RUNNER_TEMP/pins.md"
+          elif [ "$STATUS" = 3 ]; then
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/pins.md"
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" --comment 'Every pin matches its latest upstream release.'
+          fi
