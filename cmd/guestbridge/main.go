@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/yamux"
+	"github.com/junzhengca/karibako/internal/bridgeproto"
 )
 
 const portName = "org.karibako.control"
@@ -188,15 +190,43 @@ func serveWithStop(stop <-chan struct{}, port io.ReadWriteCloser, target string,
 		}()
 	}
 	for {
-		stream, err := session.Accept()
+		stream, err := session.AcceptStream()
 		if err != nil {
 			return err
 		}
-		go forward(stream, target)
+		if stream.StreamID() == 1 {
+			go firstStream(stream, target)
+		} else {
+			go forward(stream, stream, target)
+		}
 	}
 }
 
-func forward(stream net.Conn, target string) {
+// firstStream answers the supervisor's hello. A v0.2-beta supervisor opens
+// SSH as its first stream instead, so anything else is forwarded unchanged.
+func firstStream(stream *yamux.Stream, target string) {
+	r := bufio.NewReader(stream)
+	_ = stream.SetReadDeadline(time.Now().Add(3 * time.Second))
+	first, err := r.Peek(1)
+	_ = stream.SetReadDeadline(time.Time{})
+	if err != nil || first[0] != bridgeproto.Magic[0] {
+		forward(stream, r, target)
+		return
+	}
+	defer stream.Close()
+	_ = stream.SetDeadline(time.Now().Add(10 * time.Second))
+	hello, err := bridgeproto.Answer(struct {
+		io.Reader
+		io.Writer
+	}{r, stream}, []string{bridgeproto.CapSSH, bridgeproto.CapServices})
+	if err != nil {
+		log.Print("bridge hello: ", err)
+		return
+	}
+	log.Printf("bridge protocol %d, capabilities %v", hello.Version, hello.Capabilities)
+}
+
+func forward(stream net.Conn, src io.Reader, target string) {
 	defer stream.Close()
 	conn, err := net.DialTimeout("tcp", target, 3*time.Second)
 	if err != nil {
@@ -205,7 +235,7 @@ func forward(stream net.Conn, target string) {
 	defer conn.Close()
 	done := make(chan struct{})
 	go func() {
-		_, err := io.Copy(conn, stream)
+		_, err := io.Copy(conn, src)
 		if err != nil && !errors.Is(err, net.ErrClosed) {
 			conn.Close()
 		} else {

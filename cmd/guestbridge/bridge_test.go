@@ -2,11 +2,14 @@ package main
 
 import (
 	"bufio"
-	"github.com/hashicorp/yamux"
 	"io"
 	"net"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/hashicorp/yamux"
+	"github.com/junzhengca/karibako/internal/bridgeproto"
 )
 
 func TestIOSBindingsKeepIdleBridgeAliveDuringSimulatorBoot(t *testing.T) {
@@ -52,12 +55,11 @@ func TestServiceStreamCarriesGuestTokenAndNamedRequest(t *testing.T) {
 	}
 }
 
-func TestBridgeCarriesIndependentSSHStreams(t *testing.T) {
+func echoServer(t *testing.T) net.Listener {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
 	go func() {
 		for {
 			c, err := listener.Accept()
@@ -67,6 +69,44 @@ func TestBridgeCarriesIndependentSSHStreams(t *testing.T) {
 			go func() { defer c.Close(); io.Copy(c, c) }()
 		}
 	}()
+	return listener
+}
+
+func TestBridgeAnswersHelloOnFirstStreamThenForwardsSSH(t *testing.T) {
+	listener := echoServer(t)
+	defer listener.Close()
+	host, guest := net.Pipe()
+	defer host.Close()
+	go serve(guest, listener.Addr().String())
+	session, err := yamux.Client(host, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	hello, err := session.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hello.SetDeadline(time.Now().Add(2 * time.Second))
+	got, err := bridgeproto.Offer(hello, bridgeproto.Hello{Version: 1, Capabilities: []string{bridgeproto.CapSSH, "host-only"}})
+	if err != nil || got.Version != 1 || !slices.Equal(got.Capabilities, []string{bridgeproto.CapSSH}) {
+		t.Fatalf("hello = %+v, %v", got, err)
+	}
+	stream, err := session.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream.SetDeadline(time.Now().Add(2 * time.Second))
+	io.WriteString(stream, "SSH-2.0-Go\r\n")
+	if line, err := bufio.NewReader(stream).ReadString('\n'); err != nil || line != "SSH-2.0-Go\r\n" {
+		t.Fatalf("SSH stream after hello read %q, %v", line, err)
+	}
+}
+
+// A v0.2-beta supervisor sends no hello: its first stream is SSH.
+func TestBridgeCarriesIndependentSSHStreams(t *testing.T) {
+	listener := echoServer(t)
+	defer listener.Close()
 	host, guest := net.Pipe()
 	defer host.Close()
 	go serve(guest, listener.Addr().String())
