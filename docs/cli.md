@@ -85,6 +85,7 @@ Verify that the base image, offline provisioning packages, and pinned pack recip
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--allow-secret PATH` |  | import PATH from a snapshot or --include even if it looks like a secret; repeat for each path |
 | `--bundle STRING` |  | local Git bundle |
 | `--config STRING` |  | project TOML file |
 | `--cpus INT` | `2` | guest cores |
@@ -173,6 +174,7 @@ Download and verify the base image a project uses, or check a pinned local Windo
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--allow-secret PATH` |  | import PATH from a snapshot or --include even if it looks like a secret; repeat for each path |
 | `--bundle STRING` |  | local Git bundle |
 | `--config STRING` |  | project TOML file |
 | `--cpus INT` | `2` | guest cores |
@@ -209,6 +211,7 @@ Build the cached systemd base image a project needs and print its path.
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--allow-secret PATH` |  | import PATH from a snapshot or --include even if it looks like a secret; repeat for each path |
 | `--bundle STRING` |  | local Git bundle |
 | `--config STRING` |  | project TOML file |
 | `--cpus INT` | `2` | guest cores |
@@ -362,6 +365,7 @@ Write an offline kit with the project's base image, offline packages, and pinned
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--allow-secret PATH` |  | import PATH from a snapshot or --include even if it looks like a secret; repeat for each path |
 | `--bundle STRING` |  | local Git bundle |
 | `--config STRING` |  | project TOML file |
 | `--cpus INT` | `2` | guest cores |
@@ -414,6 +418,7 @@ Print as JSON what create would do: guest, resources, image, imported workspace,
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--allow-secret PATH` |  | import PATH from a snapshot or --include even if it looks like a secret; repeat for each path |
 | `--bundle STRING` |  | local Git bundle |
 | `--config STRING` |  | project TOML file |
 | `--cpus INT` | `2` | guest cores |
@@ -455,6 +460,7 @@ Create and boot a sandbox named NAME. It imports a committed Git ref from --repo
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--allow-secret PATH` |  | import PATH from a snapshot or --include even if it looks like a secret; repeat for each path |
 | `--bundle STRING` |  | local Git bundle |
 | `--config STRING` |  | project TOML file |
 | `--cpus INT` | `2` | guest cores |
@@ -493,6 +499,7 @@ Create a fresh sandbox, run COMMAND in its workspace, and exit with the command'
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--allow-secret PATH` |  | import PATH from a snapshot or --include even if it looks like a secret; repeat for each path |
 | `--bundle STRING` |  | local Git bundle |
 | `--config STRING` |  | project TOML file |
 | `--cpus INT` | `2` | guest cores |
@@ -536,6 +543,7 @@ Run the command from a saved run receipt again in a fresh sandbox, using the rec
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--allow-secret PATH` |  | import PATH from a snapshot or --include even if it looks like a secret; repeat for each path |
 | `--bundle STRING` |  | local Git bundle |
 | `--config STRING` |  | project TOML file |
 | `--cpus INT` | `2` | guest cores |
@@ -579,6 +587,7 @@ Replay a saved run twice and compare the digests of the selected artifacts. Both
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--allow-secret PATH` |  | import PATH from a snapshot or --include even if it looks like a secret; repeat for each path |
 | `--artifact VALUE` |  | relative output path, repeat to compare multiple files |
 | `--bundle STRING` |  | local Git bundle |
 | `--config STRING` |  | project TOML file |
@@ -677,6 +686,7 @@ Run every selected task against every selected ref, each in a fresh sandbox, and
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--allow-secret PATH` |  | import PATH from a snapshot or --include even if it looks like a secret; repeat for each path |
 | `--bundle STRING` |  | local Git bundle |
 | `--cases STRING` |  | file with one test case identifier per line |
 | `--config STRING` |  | project TOML file |
