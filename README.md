@@ -527,6 +527,7 @@ Use `karibako support-bundle NAME report.tar.gz --check` to preview a local diag
 - **Recovery scope:** The export and destroy guards cover Git state under `/workspace` and files under `/artifacts` on Linux, or `C:\workspace` and `C:\artifacts` on Windows. Quiesce background writers before running `export` or `destroy`.
 - **Guest tooling.** The default Alpine guest includes BusyBox, Git, OpenSSH, and the guest bridge. A Windows guest uses your prepared base with VirtIO drivers, Git for Windows, and OpenSSH Server.
 - **Intended use:** These configurations are built for local development. See the [QEMU security model](https://www.qemu.org/docs/master/system/security.html).
+- **Reporting vulnerabilities:** Report suspected security issues privately as described in [SECURITY.md](SECURITY.md). Do not open a public issue.
 
 ## Disclaimer
 
