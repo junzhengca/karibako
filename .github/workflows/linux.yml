@@ -28,6 +28,7 @@ on:
       - 'scripts/test-registry-cache.py'
       - 'scripts/test-upgrade.py'
       - 'scripts/fetch-release.sh'
+      - 'examples/agent-harness/**'
   pull_request:
     paths: *linux-paths
   workflow_dispatch:
@@ -125,6 +126,10 @@ jobs:
           sudo mount -t tmpfs -o "size=1g,mode=0700,uid=$(id -u),gid=$(id -g)" karibako-full "$full"
           sg kvm -c "python3 scripts/test-disk-full.py /usr/local/bin/karibako '$base' '$full'"
           sudo umount "$full"
+      - name: Run the agent harness examples on Ubuntu 24.04
+        run: |
+          sg kvm -c "sh examples/agent-harness/loop.sh /usr/local/bin/karibako"
+          sg kvm -c "python3 examples/agent-harness/loop.py /usr/local/bin/karibako"
       - name: Upgrade live and stopped sandboxes created by the published release
         run: |
           # The published supervisor keeps its own QEMU control channel while the candidate CLI drives it.

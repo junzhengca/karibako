@@ -69,6 +69,8 @@ nav:
       - ios.md
   - Extensions:
       - extensions.md
+  - Automation:
+      - agent-harness.md
   - Reference:
       - configuration.md
       - data-home.md
