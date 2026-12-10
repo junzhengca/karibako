@@ -17,7 +17,7 @@ python3 examples/agent-harness/loop.py /usr/local/bin/karibako
 
 The optional argument is the path to the CLI. If a step fails, the script stops and keeps the sandbox for inspection. Remove it with `karibako destroy NAME --discard` when you are done.
 
-Run `karibako help --json` to see every command and flag in machine-readable form.
+Run `karibako help --json` to see every command and flag in machine-readable form, or read the [CLI reference](cli.md).
 
 ## Handle errors by code
 
