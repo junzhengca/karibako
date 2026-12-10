@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ esac
 		t.Errorf("expected kvm=false in %s", data)
 	}
 	problems := strings.ToLower(strings.Join(d.Problems, "\n"))
-	for _, want := range []string{"kvm accelerator", "qemu-img", "git"} {
+	for _, want := range []string{"kvm accelerator", "qemu-img", "git", "seccomp"} {
 		if !strings.Contains(problems, want) {
 			t.Errorf("missing %q diagnostic in %s", want, problems)
 		}
@@ -104,5 +105,29 @@ func TestDoctorFindsKVMDevicePermissions(t *testing.T) {
 	check, detail, remedy := describeHypervisorProblem(&os.PathError{Op: "open", Path: "/dev/kvm", Err: os.ErrPermission})
 	if check != "kvm-device-permission" || !strings.Contains(detail, "/dev/kvm") || !strings.Contains(remedy, "kvm group") {
 		t.Fatalf("unexpected permission finding: %q, %q, %q", check, detail, remedy)
+	}
+}
+
+func TestDoctorAcceptsQEMUSandboxAndVMMUsesIt(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KARIBAKO_QEMU_DIR", dir)
+	script := "#!/bin/sh\ncase \"$*\" in\n  --version) echo QEMU ;;\n  '-accel help') echo kvm ;;\n  '-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny -version') echo QEMU ;;\n  *) exit 1 ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(dir, "qemu-system-x86_64"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, finding := range Doctor().Findings {
+		if finding.Check == "qemu-sandbox" {
+			t.Fatalf("rejected a QEMU with seccomp support: %+v", finding)
+		}
+	}
+	cmd := exec.Command("true", "-name", "test")
+	release, err := startVMM(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	_ = cmd.Wait()
+	if got := strings.Join(cmd.Args[1:], " "); got != "-name test -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny" {
+		t.Fatalf("QEMU launched without the seccomp sandbox: %s", got)
 	}
 }

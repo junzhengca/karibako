@@ -48,6 +48,7 @@ func startVMM(cmd *exec.Cmd) (func(), error) {
 	// Linux sends Pdeathsig when the spawning thread exits. Keep that thread
 	// alive for the supervisor's lifetime so QEMU dies with its supervisor.
 	runtime.LockOSThread()
+	cmd.Args = append(cmd.Args, qemuSandboxArgs...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	if err := cmd.Start(); err != nil {
 		runtime.UnlockOSThread()
