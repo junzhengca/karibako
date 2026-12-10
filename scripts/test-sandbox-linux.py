@@ -461,6 +461,22 @@ exit 1""", "echo", echo)
 
         check_forward(binary, env, fixture, verify_cancel_task)
 
+        # Ctrl+C escalates to SIGTERM and then kills the guest process group.
+        with subprocess.Popen([binary, "exec", "one", "--", "sh", "-c",
+                               "trap '' INT; sleep 300 & echo $$ $!; while true; do sleep 1; done"],
+                              cwd=fixture, env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            pids = proc.stdout.readline().split()
+            assert len(pids) == 2, pids
+            started = time.monotonic()
+            proc.send_signal(signal.SIGINT)
+            _, stderr = proc.communicate(timeout=20)
+            elapsed = time.monotonic() - started
+        assert proc.returncode != 0 and elapsed < 10, (proc.returncode, elapsed, stderr)
+        assert b"karibako-leader-" not in stderr, stderr
+        alive = guest("one", "sh", "-c", 'for p; do kill -0 "$p" 2>/dev/null && echo "$p"; done; :', "alive", *pids)
+        assert not alive, alive
+
         export = Path(os.fsdecode(cli("export", "one", "--commits", "--artifacts")))
         assert export == home / "exports/one"
         verify_disk_usage(["one"] if sequential else ["one", "two"], export)

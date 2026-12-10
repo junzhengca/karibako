@@ -164,6 +164,7 @@ karibako shell fix-parser
 ```
 
 - 客户机内命令均以非特权用户 `agent` 在 `/workspace` 目录下执行。
+- 在 `exec`、`run` 或前台 `task` 中按 Ctrl+C 会向客户机命令发送 SIGINT；2 秒后仍在运行则发送 SIGTERM，再过 2 秒发送 SIGKILL。在 Linux 客户机上，Karibako 随后会终止该命令进程组中剩余的进程，因此即使命令忽略 SIGINT，也会在按下 Ctrl+C 约 5 秒后结束。
 - **工作区导入模式：**
   - `--repo . --ref HEAD`（默认）：导入指定 Git 提交及其完整历史。
   - `--repo PATH --snapshot`：直接复制整个目录（包含未提交、未跟踪和 `.gitignore` 忽略的文件，但跳过 `.git`），请谨慎选择导入目录。
