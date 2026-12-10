@@ -34,6 +34,10 @@ Security fixes go into a new release. Upgrade by rerunning the [public installer
 
 Karibako has not reached 1.0. Each prerelease replaces the previous one, so only the latest receives fixes. From 1.0 onward, fixes go into the latest minor release of each major line that the compatibility policy supports.
 
+## Upstream components
+
+Karibako pins the base images, Windows QEMU build, and Go toolchain it ships with by checksum. A scheduled workflow reports newer upstream releases every week, and Dependabot proposes Go module and GitHub Actions updates. When an upstream fix affects Karibako's security, we ship it as a new release without waiting for the regular refresh. The [release guide](docs/releases.md#refresh-upstream-pins) describes both processes. Existing sandboxes keep the base image they were created with. Recreate a sandbox to boot a refreshed image.
+
 ## Scope
 
 The [threat model](docs/threat-model.md) describes what Karibako protects, against whom, and the known residual risks with their tracking issues. The architecture guides for [Linux](docs/architecture-linux.md), [macOS](docs/architecture-macos.md) and [Windows](docs/architecture-windows.md) describe how each host enforces the VM boundary.

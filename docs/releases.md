@@ -104,3 +104,30 @@ The release workflow uploads the draft's archives and checksums, so no manual up
 Publish the draft only after these checks pass. Publish it by running the [release workflow](../.github/workflows/release.yml) from `main` with the draft's version and **publish** selected. That run creates no new builds. It checks the attached `windows-whpx-qualification.json` against the draft's tag and the newest published release. Then it adds a link to the record in the release notes and publishes the draft. Do not publish the draft from the GitHub release page. Verify that the published archives and checksums are downloadable before merging changes to the installer pins or README release links on `main`.
 
 Keep published tags and assets immutable. Correct a broken release by publishing a new version. Leave older release assets available for recovery and keep previous per-version installations while running supervisors may need them.
+
+## Refresh upstream pins
+
+Karibako downloads pinned upstream builds and checks each one against a recorded checksum:
+
+- Alpine base images: `internal/assets/base_amd64.go` and `base_arm64.go`.
+- Ubuntu and Debian base images: `internal/assets/linux.go`.
+- Windows QEMU: `scripts/install-qemu.ps1`.
+- The Go toolchain that builds release bundles: `go-version` in `.github/workflows`.
+
+The [Upstream pins workflow](../.github/workflows/pins.yml) runs `scripts/check-pins.py` every Monday. It opens or updates a single issue, **Upstream pin updates available**, with the new URL and checksum of each newer release. It closes that issue once every pin is current. It never changes a pin. To check at any time, run the workflow from the Actions tab or run `python3 scripts/check-pins.py` locally. Dependabot opens weekly pull requests for Go modules and GitHub Actions, and groups security updates separately.
+
+Review the tracking issue at least once a month, and before each release. Refresh to the newest patch release on the pinned line in a reviewed pull request. Moving to a new Alpine branch, distribution release, or Go minor version needs the same review as any other platform change.
+
+1. Change the URL, the filename, and the checksum together. Confirm the checksum against the upstream's signed checksum list (Alpine `.asc`, Ubuntu `SHA256SUMS.gpg`, Debian `SHA512SUMS.sign`, and the publisher's `.sha512` for QEMU). For QEMU, also update the archive URL and the versioned installation directory.
+2. Give every new base pin a new cache filename. Each overlay records the absolute path of its backing image, so existing sandboxes keep booting the image they were created from, and only new sandboxes use the new pin. The previous image stays in the `images` directory. `karibako image reclaim` removes it only after no sandbox or checkpoint references it. `TestPresetFilenamesNameTheirRelease` fails if a Linux preset's filename does not name its release.
+3. Run the affected platform workflows and the upgrade test described in [Build and test](#build-and-test). The previous release's sandboxes must still start on their original images.
+
+The Windows installer keeps an existing usable QEMU installation. Updating the QEMU pin installs a new directory for new hosts only. Release notes for a QEMU refresh must tell existing Windows users to run the bundled `install-qemu.ps1` and set `KARIBAKO_QEMU_DIR` to the directory it prints.
+
+### Ship an out-of-band security update
+
+When an upstream fixes a vulnerability that affects Karibako, do not wait for the weekly check. Examples include a QEMU fix, a guest kernel or package fix, or a Go standard library fix that affects the CLI.
+
+1. Run the check manually to get the fixed release's URL and checksum, then open a pull request that changes only the affected pins.
+2. Merge after the selected workflows pass, then tag and publish a patch release using the steps above. Do not skip the hardware qualification for a QEMU change.
+3. In the release notes, link the upstream advisory and state who must act. Running sandboxes keep their current QEMU process until they are stopped and started. Existing sandboxes keep their original base image, so a guest fix reaches them only when they are recreated or updated inside the guest.
