@@ -31,7 +31,7 @@ def smoke(binary, tools, image, platform, build_tools):
     repo, home = fixture / "checkout", fixture / "state"
     repo.mkdir()
     home.mkdir(mode=0o700)
-    env = dict(os.environ, ANDROID_HOME=str(sdk), KARIBAKO_HOME=str(home))
+    env = dict(os.environ, ANDROID_HOME=str(sdk), KARIBAKO_HOME=str(home), KARIBAKO_TEST_HOST_SECRET="sentinel")
     names = ("android-one", "android-two")
 
     def run(*args, timeout=420):
@@ -58,6 +58,20 @@ def smoke(binary, tools, image, platform, build_tools):
             time.sleep(0.2)
         raise RuntimeError(f"ADB port {port} survived sandbox shutdown")
 
+    def assert_minimal_env(name):
+        android = home / "instances" / name / "android"
+        environs = []
+        for proc in Path("/proc").iterdir():
+            try:
+                if proc.name.isdigit() and Path(os.readlink(proc / "cwd")) == android:
+                    environs.append((proc / "environ").read_bytes().split(b"\0"))
+            except OSError:
+                continue
+        assert environs, f"{name}: no emulator process found"
+        for environ in environs:
+            assert f"ANDROID_AVD_HOME={android}".encode() in environ, environ
+            assert not any(v.startswith(b"KARIBAKO_TEST_HOST_SECRET=") for v in environ), f"{name}: emulator inherited a host secret"
+
     def adb(name, command):
         return cli("exec", name, "--", "sh", "-ec",
                    'r="$HOME/karibako-android-tools"; export LD_LIBRARY_PATH="$r/lib"; '
@@ -66,6 +80,7 @@ def smoke(binary, tools, image, platform, build_tools):
     def verify_instance(name):
         cli("create", name, "--offline", "--repo", repo)
         print(f"{name}: Linux workspace and emulator process started", flush=True)
+        assert_minimal_env(name)
         cli("exec", name, "--", "sh", "/workspace/device-test.sh", name)
         assert adb(name, "cat /data/local/tmp/karibako-marker") == name.encode()
         print(f"{name}: Android booted and instrumentation passed", flush=True)
