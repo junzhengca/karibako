@@ -237,6 +237,9 @@ func guestTreeFor(run Remote, dest, guestOS string) (tree, error) {
 		args = []string{"sh", "-c", artifactScript}
 	}
 	if err := execute(run, args, nil, &quota{f, maxTransfer}); err != nil {
+		if errors.Is(err, errTransferLimit) {
+			return nil, artifactLimitError(run, guestOS)
+		}
 		return nil, err
 	}
 	size, err := f.Seek(0, io.SeekEnd)
@@ -248,6 +251,20 @@ func guestTreeFor(run Remote, dest, guestOS string) (tree, error) {
 	}
 	return unpackArtifacts(&io.LimitedReader{R: f, N: size}, dest)
 }
+func artifactLimitError(run Remote, guestOS string) error {
+	size := "more than that"
+	// shortcut: Windows guests report no size; add a bridge query if users need it.
+	if guestOS != GuestWindows {
+		var kib int64
+		if out, err := query(run, "du", "-sk", "/artifacts"); err == nil {
+			if _, err := fmt.Sscan(out, &kib); err == nil {
+				size = fmt.Sprintf("about %d MiB", kib>>10)
+			}
+		}
+	}
+	return fmt.Errorf("artifacts exceed the %d MiB transfer limit: /artifacts holds %s; remove files from /artifacts and retry", maxTransfer>>20, size)
+}
+
 func unpackArtifacts(r *io.LimitedReader, dest string) (tree, error) {
 	tr := tar.NewReader(r)
 	t := tree{}

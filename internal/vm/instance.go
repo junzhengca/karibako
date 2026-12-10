@@ -524,18 +524,49 @@ func (s Store) runSession(sp Spec, argv []string, prefix string, stdin io.Reader
 		return err
 	}
 	defer session.Close()
+	// A failed local writer stops draining the channel, so the guest command
+	// would block forever. Close the session instead and report that error.
+	writeErr := make(chan error, 1)
 	session.Stdin = stdin
-	session.Stdout = stdout
-	session.Stderr = stderr
+	if stdout != nil {
+		session.Stdout = abortWriter{stdout, session, writeErr}
+	}
+	if stderr != nil {
+		session.Stderr = abortWriter{stderr, session, writeErr}
+	}
 	if err = session.Start(text); err != nil {
 		return err
 	}
 	err = wait(session, result != nil)
+	select {
+	case werr := <-writeErr:
+		return werr
+	default:
+	}
 	if result == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	return result.finish(err)
 }
+
+type abortWriter struct {
+	w       io.Writer
+	session io.Closer
+	err     chan error
+}
+
+func (a abortWriter) Write(p []byte) (int, error) {
+	n, err := a.w.Write(p)
+	if err != nil {
+		select {
+		case a.err <- err:
+			a.session.Close()
+		default:
+		}
+	}
+	return n, err
+}
+
 func (s Store) Shell(sp Spec) error {
 	info, err := s.runtime(sp)
 	if err != nil {
