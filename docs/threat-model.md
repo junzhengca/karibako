@@ -100,11 +100,11 @@ To report a vulnerability, follow [SECURITY.md](../SECURITY.md). Do not open a p
 - The guest gets only a raw stream to the emulator's ADB device port, through the broker, after the grant, expiry, and budget checks.
 - The emulator gets an allowlisted environment: path, home, user, temporary directory, locale, display, and Windows system variables, plus the `ANDROID_*` and `ADB_*` values Karibako sets. Host secrets such as `GITHUB_TOKEN` or `AWS_*` are not passed on.
 - Each emulator has its own ADB key, delivered only to its sandbox. `ADB_VENDOR_KEYS` is empty, and the emulator's ADB server notifications go to a Karibako listener, so the device never registers with your own ADB server.
+- Karibako reserves the console and device ports, closes them, and then starts the emulator. After launch, it checks that every listener on the device port belongs to the emulator's process group (Linux) or job (Windows). If another process took the port in that window, start fails with `port_conflict` and the guest is never connected ([#387](https://github.com/junzhengca/karibako/issues/387)).
 - The emulator's ports bind to `127.0.0.1`. Android networking uses restricted user-mode networking without IPv6. Wi-Fi, Bluetooth, UWB, NFC, modem, and GNSS emulation are disabled.
 
 **Residual risk**
 
-- Karibako reserves the console and device ports, closes them, and then starts the emulator. Another local process can take the device port in that window and receive the guest's ADB traffic ([#387](https://github.com/junzhengca/karibako/issues/387)).
 - Emulators left by a host or supervisor crash are not cleaned up ([#453](https://github.com/junzhengca/karibako/issues/453)).
 - Accepted: the emulator runs as the host user without extra confinement. The guest has full ADB control of the device, so an emulator escape would run with the host user's access. The emulator is trusted host software, like QEMU.
 

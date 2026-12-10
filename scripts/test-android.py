@@ -20,6 +20,27 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+TAKEN_EMULATOR = """#!/usr/bin/env python3
+import os, socket, sys, time
+args = sys.argv
+device = int(args[args.index("-ports") + 1].split(",")[1])
+report = args[args.index("-report-console") + 1]
+taken = socket.socket()
+taken.bind(("127.0.0.1", device))
+taken.listen()
+parent = os.getpid()
+if os.fork() == 0:
+    os.setsid()
+    while os.getppid() == parent:
+        time.sleep(0.2)
+    os._exit(0)
+taken.close()
+with socket.create_connection(("127.0.0.1", int(report.split(":")[1].split(",")[0]))) as ready:
+    ready.sendall(args[args.index("-ports") + 1].split(",")[0].encode())
+time.sleep(600)
+"""
+
+
 def smoke(binary, tools, image, platform, build_tools):
     binary, tools = binary.resolve(strict=True), tools.resolve(strict=True)
     sdk = Path(os.environ["ANDROID_HOME"]).resolve(strict=True)
@@ -84,6 +105,24 @@ def smoke(binary, tools, image, platform, build_tools):
         cli("exec", name, "--", "sh", "/workspace/device-test.sh", name)
         assert adb(name, "cat /data/local/tmp/karibako-marker") == name.encode()
         print(f"{name}: Android booted and instrumentation passed", flush=True)
+
+    def verify_port_conflict():
+        # The fake emulator lets another process group take the device port, then reports ready.
+        fake = fixture / "taken-sdk"
+        system = fake.joinpath(*image.split(";"))
+        system.mkdir(parents=True)
+        (system / "system.img").touch()
+        (fake / "platform-tools").symlink_to(sdk / "platform-tools")
+        (fake / "emulator").mkdir()
+        emulator = fake / "emulator" / "emulator"
+        emulator.write_text(TAKEN_EMULATOR, encoding="utf-8")
+        emulator.chmod(0o755)
+        result = subprocess.run([binary, "--error-format=json", "create", "android-taken", "--offline", "--repo", repo],
+                                cwd=repo, env=dict(env, ANDROID_HOME=str(fake)), capture_output=True, timeout=420)
+        error = json.loads(result.stderr.strip().splitlines()[-1])
+        assert result.returncode == 125 and error["code"] == "port_conflict", (result.returncode, result.stderr[-4000:])
+        subprocess.run([binary, "destroy", "android-taken", "--discard"], env=env, capture_output=True, timeout=120)
+        print("android-taken: start failed with port_conflict while another process held the ADB device port", flush=True)
 
     try:
         base = cli("image", "pull")
@@ -155,6 +194,8 @@ image = {json.dumps(image)}
         cli("destroy", names[1])
         wait_closed(ports[1])
         cli("destroy", names[0])
+        if os.name != "nt":
+            verify_port_conflict()
         assert json.loads(cli("list", "--json")) == []
     except BaseException:
         for name in names:

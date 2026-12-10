@@ -43,25 +43,10 @@ func openChannel(id string, _ int) (*controlChannel, error) {
 // tcpPeerPID returns the process that owns the remote end of a loopback IPv4 connection.
 func tcpPeerPID(conn *net.TCPConn) (int, error) {
 	local, remote := conn.LocalAddr().(*net.TCPAddr), conn.RemoteAddr().(*net.TCPAddr)
-	var table []byte
-	size := uint32(0)
-	for {
-		var p unsafe.Pointer
-		if len(table) != 0 {
-			p = unsafe.Pointer(&table[0])
-		}
-		const tcpTableOwnerPIDConnections = 4
-		r, _, _ := getExtendedTCPTable.Call(uintptr(p), uintptr(unsafe.Pointer(&size)), 0, syscall.AF_INET, tcpTableOwnerPIDConnections, 0)
-		if r == 0 {
-			break
-		}
-		if syscall.Errno(r) != syscall.ERROR_INSUFFICIENT_BUFFER {
-			return 0, syscall.Errno(r)
-		}
-		table = make([]byte, size)
-	}
-	if len(table) < 4 {
-		return 0, errors.New("empty TCP table")
+	const tcpTableOwnerPIDConnections = 4
+	table, err := tcpOwnerTable(syscall.AF_INET, tcpTableOwnerPIDConnections)
+	if err != nil {
+		return 0, err
 	}
 	// MIB_TCPROW_OWNER_PID: state, local addr, local port, remote addr, remote port, PID.
 	// Addresses and ports are in network byte order.
@@ -76,4 +61,28 @@ func tcpPeerPID(conn *net.TCPConn) (int, error) {
 		}
 	}
 	return 0, errors.New("connection owner not found")
+}
+
+// tcpOwnerTable returns a GetExtendedTcpTable owner-PID table with at least its row count.
+func tcpOwnerTable(family, class uintptr) ([]byte, error) {
+	var table []byte
+	size := uint32(0)
+	for {
+		var p unsafe.Pointer
+		if len(table) != 0 {
+			p = unsafe.Pointer(&table[0])
+		}
+		r, _, _ := getExtendedTCPTable.Call(uintptr(p), uintptr(unsafe.Pointer(&size)), 0, family, class, 0)
+		if r == 0 {
+			break
+		}
+		if syscall.Errno(r) != syscall.ERROR_INSUFFICIENT_BUFFER {
+			return nil, syscall.Errno(r)
+		}
+		table = make([]byte, size)
+	}
+	if len(table) < 4 {
+		return nil, errors.New("empty TCP table")
+	}
+	return table, nil
 }

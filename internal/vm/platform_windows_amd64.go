@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -116,23 +117,23 @@ func GuardVMM(parent int, argv []string) error {
 	return child.Run()
 }
 
-func startAndroidProcess(cmd *exec.Cmd) (func(), error) {
+func startAndroidProcess(cmd *exec.Cmd) (func(), func(int) bool, error) {
 	if err := wrapAndroidProcess(cmd); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	gate, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer gate.Close()
 	job, err := killOnCloseJob()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := cmd.Start(); err != nil {
 		windows.CloseHandle(job)
-		return nil, err
+		return nil, nil, err
 	}
 	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid))
 	if err == nil {
@@ -146,9 +147,20 @@ func startAndroidProcess(cmd *exec.Cmd) (func(), error) {
 		windows.CloseHandle(job)
 		killVMM(cmd)
 		_ = cmd.Wait()
-		return nil, err
+		return nil, nil, err
 	}
-	return func() {
+	// The emulator and its helpers inherit the guard's job.
+	owned := func(pid int) bool {
+		process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+		if err != nil {
+			return false
+		}
+		defer windows.CloseHandle(process)
+		var member int32
+		ok, _, _ := isProcessInJob.Call(uintptr(process), uintptr(job), uintptr(unsafe.Pointer(&member)))
+		return ok != 0 && member != 0
+	}
+	kill := func() {
 		defer windows.CloseHandle(job)
 		_ = windows.TerminateJobObject(job, 1)
 		// Windows releases the AVD's file handles asynchronously on job termination.
@@ -168,5 +180,34 @@ func startAndroidProcess(cmd *exec.Cmd) (func(), error) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-	}, nil
+	}
+	return kill, owned, nil
+}
+
+var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+
+// androidPortOwners returns the PIDs of the IPv4 and IPv6 TCP listeners on port.
+func androidPortOwners(port int) ([]int, error) {
+	var pids []int
+	// MIB_TCPROW_OWNER_PID and MIB_TCP6ROW_OWNER_PID: row size, local port offset, PID offset.
+	for _, family := range []struct {
+		af                  uintptr
+		size, portAt, pidAt int
+	}{{windows.AF_INET, 24, 8, 20}, {windows.AF_INET6, 56, 20, 52}} {
+		const tcpTableOwnerPIDListener = 3
+		table, err := tcpOwnerTable(family.af, tcpTableOwnerPIDListener)
+		if err != nil {
+			return nil, fmt.Errorf("list TCP listeners: %w", err)
+		}
+		rows := table[4:]
+		for n := binary.LittleEndian.Uint32(table); n > 0 && len(rows) >= family.size; n-- {
+			row := rows[:family.size]
+			rows = rows[family.size:]
+			// The port is in network byte order.
+			if int(binary.BigEndian.Uint16(row[family.portAt:])) == port {
+				pids = append(pids, int(binary.LittleEndian.Uint32(row[family.pidAt:])))
+			}
+		}
+	}
+	return pids, nil
 }
