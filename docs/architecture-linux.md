@@ -281,6 +281,8 @@ On Linux, `privateDir()` (`internal/vm/platform_linux_amd64.go`) checks `KARIBAK
 - Creates missing directories with mode `0700`.
 - Calls `os.Lstat` and refuses to proceed unless the path is an ordinary directory (never a symlink), owned by `os.Geteuid()`, with `Mode().Perm() & 0077 == 0` (no group or other permissions).
 
+After these checks, `restrictHome()` (`internal/vm/private_unix.go`) sets the process umask to `0077`, so every file and directory that Karibako, Git, `qemu-img`, QEMU, and the supervisor create under the home is owner-only (`0600` files, `0700` directories). The first time a CLI with this check opens an existing home, it also removes group and other permissions from entries that older releases left, then writes `.private-modes` so later commands skip the walk. Changing modes does not affect descriptors a running supervisor already holds. `karibako doctor` reports any remaining group- or world-accessible entry under the home with a `chmod -R go-rwx` remedy.
+
 ### Non-blocking `flock` concurrency control
 
 Linux file locking (`internal/vm/platform_linux_amd64.go` and `internal/assets/lock_unix.go`) uses non-blocking `unix.Flock`:
