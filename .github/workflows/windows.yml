@@ -58,6 +58,10 @@ jobs:
           go-version: '1.27.4'
       - name: Test Windows packages
         run: go test -mod=readonly -count=1 ./...
+      - name: Vet Windows packages
+        run: go vet ./...
+      - name: Verify Go modules
+        run: go mod verify
       - name: Build host, guest and ZIP
         run: .\scripts\build.ps1 -Version $env:BUILD_VERSION
       - name: Test per-user installation, upgrade and bundled CLI

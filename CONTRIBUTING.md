@@ -22,6 +22,8 @@ go vet ./...
 
 The Linux and macOS CI jobs run the tests with the race detector (`go test -race`), which needs cgo and a C compiler. Add `-race` locally when you change concurrent code.
 
+CI also vets Windows-only files from Linux. Run `GOOS=windows go vet ./...` on Linux or macOS when you change a `*_windows.go` file.
+
 Build both the host CLI and guest bridge with the script for your host. Invoke the freshly built CLI by path so you exercise your change. The following commands print the resolved sandbox plan without booting a guest.
 
 **Windows x64 · PowerShell**
