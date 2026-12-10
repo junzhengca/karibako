@@ -59,6 +59,7 @@ func TestReportingCommandsPrintOneJSONDocument(t *testing.T) {
 	gen := strings.Repeat("a", 64)
 	contract := map[string][][]string{
 		"completion":           nil,
+		"version":              {{"version"}},
 		"doctor":               {{"doctor"}},
 		"support-bundle":       nil,
 		"check offline":        {{"check", "offline"}},
@@ -132,7 +133,7 @@ func TestReportingCommandsPrintOneJSONDocument(t *testing.T) {
 		"verify-archive":       {{"verify-archive", "missing.tar"}},
 		"import-archive":       {{"import-archive", "missing.tar", "new"}},
 	}
-	samples := [][]string{{"version"}}
+	var samples [][]string
 	for _, c := range commands {
 		args, classified := contract[c.Name]
 		if !classified {
