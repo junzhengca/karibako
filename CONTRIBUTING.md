@@ -20,6 +20,8 @@ go test -mod=readonly -count=1 ./...
 go vet ./...
 ```
 
+The Linux and macOS CI jobs run the tests with the race detector (`go test -race`), which needs cgo and a C compiler. Add `-race` locally when you change concurrent code.
+
 Build both the host CLI and guest bridge with the script for your host. Invoke the freshly built CLI by path so you exercise your change. The following commands print the resolved sandbox plan without booting a guest.
 
 **Windows x64 · PowerShell**
