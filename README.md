@@ -182,6 +182,8 @@ For automation, `karibako run --receipt result.json -- COMMAND` writes the sandb
 - For a committed monorepo import, repeat `--path PATH` to check out only the given files and directories. For example, use `--path packages/api --path packages/web --path package.json`. The original commit and full reachable history stay in the guest, including files omitted from the working tree. Treat this as a worktree selection, and use the same flags with `karibako plan` to see the selected paths.
 - Commit code changes inside `/workspace` and write build outputs, logs, or test reports you want back to `/artifacts`.
 
+The CLI cancels the current command on Ctrl+C, SIGTERM, or SIGHUP, removes its temporary files, and releases its locks. A `create` interrupted after the VM is prepared removes that new sandbox, so you can rerun the same command. On Windows, Ctrl+C and Ctrl+Break cancel the command the same way. Closing the console window, logging off, or shutting down also starts this cleanup, but Windows ends the process after a few seconds and may interrupt it. If a partly created sandbox remains, remove it with `karibako destroy NAME --discard` before rerunning `create`.
+
 Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.
 
 
