@@ -762,6 +762,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				}
 			}
 		}
+		d.CheckHomePermissions(s.Home)
 		if *asJSON {
 			if err = jsonOut(out, d); err != nil {
 				return err

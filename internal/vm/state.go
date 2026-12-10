@@ -143,6 +143,7 @@ func Open() (Store, error) {
 			return Store{}, err
 		}
 	}
+	restrictHome(h)
 	return Store{h}, nil
 }
 
