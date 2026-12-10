@@ -57,7 +57,7 @@ func TestLogTailAndFollow(t *testing.T) {
 			}
 			read("appended\n")
 			// The supervisor rotates a full log by truncating it in place.
-			if err = log.Truncate(0); err != nil {
+			if err = os.Truncate(file, 0); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = io.WriteString(log, "rotated\n"); err != nil {

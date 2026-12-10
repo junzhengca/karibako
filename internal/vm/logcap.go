@@ -48,7 +48,8 @@ func (l *cappedLog) rotate(size int64) error {
 		old.Close()
 	}
 	// Truncate even when the copy failed: the cap matters more than older lines.
-	return l.file.Truncate(0)
+	// Use the path because an append-only handle cannot truncate on Windows.
+	return os.Truncate(l.file.Name(), 0)
 }
 
 func (l *cappedLog) Close() error {
