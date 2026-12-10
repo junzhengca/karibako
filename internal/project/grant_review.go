@@ -15,6 +15,7 @@ type GrantOptions struct {
 	Repo, Config, Name, Endpoint, SSHHost, SimulatorTemplate, ExpiresAt string
 	RequestLimit                                                        int
 	RequestWindow                                                       string
+	AllowLinkLocal                                                      bool
 }
 
 type GrantReview struct {
@@ -33,6 +34,7 @@ type GrantReview struct {
 	Action            string         `json:"action"`
 	Approval          string         `json:"approval,omitempty"`
 	RequestBudget     *RequestBudget `json:"request_budget,omitempty"`
+	AllowLinkLocal    bool           `json:"allow_link_local,omitempty"`
 }
 
 type GrantEdit struct {
@@ -69,7 +71,7 @@ func ReviewGrant(home string, o GrantOptions) (GrantEdit, error) {
 	if err != nil {
 		return edit, err
 	}
-	desired := grant{Service: request, Repo: repo, HostEndpoint: o.Endpoint, SSHHost: o.SSHHost, TemplateID: o.SimulatorTemplate, Expiry: o.ExpiresAt, RequestLimit: o.RequestLimit, RequestWindow: o.RequestWindow}
+	desired := grant{Service: request, Repo: repo, HostEndpoint: o.Endpoint, SSHHost: o.SSHHost, TemplateID: o.SimulatorTemplate, Expiry: o.ExpiresAt, RequestLimit: o.RequestLimit, RequestWindow: o.RequestWindow, LinkLocal: o.AllowLinkLocal}
 	if err := bindService(&request, desired); err != nil {
 		return edit, err
 	}
@@ -119,6 +121,7 @@ func ReviewGrant(home string, o GrantOptions) (GrantEdit, error) {
 		Repo: repo, Operation: request.Kind, Service: o.Name, Endpoint: endpoint,
 		Methods: methods, GuestPort: request.Port, Image: request.Image, Runtime: request.Runtime,
 		Device: request.Device, SimulatorTemplate: request.Template, ExpiresAt: desired.Expiry, HostConfig: path, Action: action, RequestBudget: request.RequestBudget,
+		AllowLinkLocal: request.AllowLinkLocal,
 	}
 	signature, err := json.Marshal(struct {
 		Review   GrantReview
@@ -207,7 +210,7 @@ func findExistingGrant(grants []grant, repo, name string) (int, error) {
 
 func equalGrant(a, b grant) bool {
 	return a.Repo == b.Repo && a.HostEndpoint == b.HostEndpoint && a.SSHHost == b.SSHHost && a.TemplateID == b.TemplateID && a.Expiry == b.Expiry &&
-		a.RequestLimit == b.RequestLimit && a.RequestWindow == b.RequestWindow &&
+		a.RequestLimit == b.RequestLimit && a.RequestWindow == b.RequestWindow && a.LinkLocal == b.LinkLocal &&
 		a.Name == b.Name && a.Kind == b.Kind && a.Port == b.Port && a.Image == b.Image && a.Runtime == b.Runtime && a.Device == b.Device &&
 		slices.Equal(a.Methods, b.Methods)
 }

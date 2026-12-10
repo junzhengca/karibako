@@ -10,22 +10,26 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
 type Grant struct {
-	Name       string                        `json:"name"`
-	Kind       string                        `json:"kind"`
-	Endpoint   string                        `json:"endpoint"`
-	Methods    []string                      `json:"methods,omitempty"`
-	ExpiresAt  time.Time                     `json:"expires_at,omitzero"`
-	OpenDevice func() (net.Conn, error)      `json:"-"`
-	Admit      func() (time.Duration, error) `json:"-"`
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind"`
+	Endpoint string   `json:"endpoint"`
+	Methods  []string `json:"methods,omitempty"`
+	// AllowLinkLocal is the host's opt-in to link-local, metadata and unspecified addresses.
+	AllowLinkLocal bool                          `json:"allow_link_local,omitempty"`
+	ExpiresAt      time.Time                     `json:"expires_at,omitzero"`
+	OpenDevice     func() (net.Conn, error)      `json:"-"`
+	Admit          func() (time.Duration, error) `json:"-"`
 }
 
 const (
@@ -38,13 +42,38 @@ const (
 var serviceID = regexp.MustCompile("^[a-z][a-z0-9-]{0,31}$")
 var cachePath = regexp.MustCompile("^/(ac|cas)/[0-9a-f]{64}$")
 var slots = make(chan struct{}, 8)
-var transport = &http.Transport{
+var linkLocalTransport = &http.Transport{
 	DialContext:            (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
 	TLSHandshakeTimeout:    5 * time.Second,
 	ResponseHeaderTimeout:  10 * time.Second,
 	MaxResponseHeaderBytes: headerLimit,
 	DisableKeepAlives:      true,
 	DisableCompression:     true,
+}
+var dialer = &net.Dialer{Timeout: 5 * time.Second, Control: refuseBlocked}
+var transport = func() *http.Transport {
+	t := linkLocalTransport.Clone()
+	t.DialContext = dialer.DialContext
+	return t
+}()
+
+var errBlockedAddress = errors.New("service endpoint is a link-local, metadata or unspecified address; set allow_link_local in the host grant to permit it")
+var awsMetadataV6 = netip.MustParseAddr("fd00:ec2::254")
+
+// Link-local includes the 169.254.0.0/16 cloud metadata range and fe80::/10.
+func blockedAddress(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsUnspecified() || a == awsMetadataV6
+}
+
+// The transport resolves the host again for every connection, so check the
+// address actually dialed; a rebinding DNS answer cannot bypass Validate.
+func refuseBlocked(_, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil || blockedAddress(ap.Addr()) {
+		return errBlockedAddress
+	}
+	return nil
 }
 
 func (g Grant) Validate() error {
@@ -62,6 +91,9 @@ func (g Grant) Validate() error {
 	u, err := url.Parse(g.Endpoint)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || strings.ContainsAny(g.Endpoint, "?#\\") || u.RawPath != "" {
 		return errors.New("service requires a fixed HTTP(S) endpoint without credentials, query or fragment")
+	}
+	if a, err := netip.ParseAddr(u.Hostname()); err == nil && blockedAddress(a) && !g.AllowLinkLocal {
+		return errBlockedAddress
 	}
 	p := strings.TrimSuffix(u.Path, "/")
 	if p != "" && path.Clean(p) != p {
@@ -306,7 +338,11 @@ func ServeObserved(conn io.ReadWriteCloser, lookup func(string) (Grant, bool), o
 		observed.Denied = true
 		return err
 	}
-	resp, err := transport.RoundTrip(up)
+	rt := transport
+	if g.AllowLinkLocal {
+		rt = linkLocalTransport
+	}
+	resp, err := rt.RoundTrip(up)
 	if err != nil {
 		return reject(conn, 502, err)
 	}

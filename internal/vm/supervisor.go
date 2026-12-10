@@ -263,7 +263,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 	bindings := serviceBindings{grants: make(map[string]broker.Grant)}
 	budgets := serviceRequestBudgets{path: filepath.Join(dir, "service-budgets.json")}
 	for _, service := range s.grantedServices(sp) {
-		grant := broker.Grant{Name: service.Name, Kind: service.Kind, Endpoint: service.Endpoint, Methods: service.Methods, ExpiresAt: service.ExpiresAt}
+		grant := broker.Grant{Name: service.Name, Kind: service.Kind, Endpoint: service.Endpoint, Methods: service.Methods, ExpiresAt: service.ExpiresAt, AllowLinkLocal: service.AllowLinkLocal}
 		if budget := service.RequestBudget; budget != nil {
 			window, err := time.ParseDuration(budget.Window)
 			if err != nil {

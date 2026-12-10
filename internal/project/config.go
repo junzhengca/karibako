@@ -225,17 +225,18 @@ func (g *Guest) LinuxImage() (assets.LinuxImage, error) {
 }
 
 type Service struct {
-	Name          string         `toml:"name" json:"name"`
-	Kind          string         `toml:"kind" json:"kind"`
-	Port          int            `toml:"port" json:"port"`
-	Methods       []string       `toml:"methods" json:"methods"`
-	Endpoint      string         `toml:"-" json:"endpoint"`
-	Image         string         `toml:"image" json:"image,omitempty"`
-	Runtime       string         `toml:"runtime" json:"runtime,omitempty"`
-	Device        string         `toml:"device_type" json:"device_type,omitempty"`
-	Template      string         `toml:"-" json:"simulator_template,omitempty"`
-	ExpiresAt     time.Time      `toml:"-" json:"expires_at,omitzero"`
-	RequestBudget *RequestBudget `toml:"-" json:"request_budget,omitempty"`
+	Name           string         `toml:"name" json:"name"`
+	Kind           string         `toml:"kind" json:"kind"`
+	Port           int            `toml:"port" json:"port"`
+	Methods        []string       `toml:"methods" json:"methods"`
+	Endpoint       string         `toml:"-" json:"endpoint"`
+	Image          string         `toml:"image" json:"image,omitempty"`
+	Runtime        string         `toml:"runtime" json:"runtime,omitempty"`
+	Device         string         `toml:"device_type" json:"device_type,omitempty"`
+	Template       string         `toml:"-" json:"simulator_template,omitempty"`
+	ExpiresAt      time.Time      `toml:"-" json:"expires_at,omitzero"`
+	RequestBudget  *RequestBudget `toml:"-" json:"request_budget,omitempty"`
+	AllowLinkLocal bool           `toml:"-" json:"allow_link_local,omitempty"`
 }
 
 const AndroidEmulator = "android-emulator"
@@ -256,6 +257,8 @@ type grant struct {
 	Expiry        string `toml:"expires_at,omitempty"`
 	RequestLimit  int    `toml:"request_limit,omitempty"`
 	RequestWindow string `toml:"request_window,omitempty"`
+	// LinkLocal is host-only so a project manifest cannot opt itself in.
+	LinkLocal bool `toml:"allow_link_local,omitempty"`
 }
 
 type hostGrants struct {
@@ -614,11 +617,11 @@ func bindService(s *Service, g grant) error {
 	if len(s.Methods) == 0 {
 		return fmt.Errorf("service %q needs explicit methods", s.Name)
 	}
-	effective := broker.Grant{Name: s.Name, Kind: s.Kind, Endpoint: g.HostEndpoint, Methods: s.Methods}
+	effective := broker.Grant{Name: s.Name, Kind: s.Kind, Endpoint: g.HostEndpoint, Methods: s.Methods, AllowLinkLocal: g.LinkLocal}
 	if err := effective.Validate(); err != nil {
 		return fmt.Errorf("service %q: %w", s.Name, err)
 	}
-	s.Endpoint = g.HostEndpoint
+	s.Endpoint, s.AllowLinkLocal = g.HostEndpoint, g.LinkLocal
 	return nil
 }
 
