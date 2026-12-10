@@ -28,7 +28,10 @@ type taskTable struct {
 }
 
 type hostLimits struct {
-	MemoryMiB int64 `toml:"memory_budget_mib"`
+	MemoryMiB      int64 `toml:"memory_budget_mib"`
+	MaxTransferMiB int   `toml:"max_transfer_mib"`
+	MaxExpandedMiB int   `toml:"max_expanded_mib"`
+	MaxEntries     int   `toml:"max_entries"`
 }
 
 // SchemaFiles lists the TOML files with a published JSON Schema.
@@ -322,6 +325,14 @@ var keyDocs = map[string]map[string]keyDoc{
 			example: `runtime = "com.apple.CoreSimulator.SimRuntime.iOS-18-5"`, pattern: iosRuntime.String(), experimental: true},
 		"services.device_type": {text: "Simulator device type identifier. iOS simulators only.",
 			example: `device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"`, pattern: iosDevice.String(), experimental: true},
+		"limits": {text: "Workspace import limits. `karibako plan` measures the import against them. Values above the default need a matching maximum in the host's `limits.toml`.",
+			example: "[limits]\ntransfer_mib = 1024"},
+		"limits.transfer_mib": {text: "Largest Git pack, snapshot archive, LFS archive, or bundle sent to the guest, in MiB. Up to `max_transfer_mib` in `limits.toml`.",
+			def: "`256`", example: "transfer_mib = 1024", bounds: []int{1}},
+		"limits.expanded_mib": {text: "Largest total file size of a snapshot or of approved untracked files, in MiB. Up to `max_expanded_mib` in `limits.toml`.",
+			def: "`512`", example: "expanded_mib = 2048", bounds: []int{1}},
+		"limits.entries": {text: "Most files and directories in a snapshot import. Up to `max_entries` in `limits.toml`.",
+			def: "`10000`", example: "entries = 50000", bounds: []int{1}},
 		"tasks": {text: "Named commands for `karibako task NAME TASK`, run from the workspace root.",
 			example: "[tasks]\ntest = [\"go\", \"test\", \"./...\"]", pattern: validName.String()},
 		"tasks.<name>":      {text: "An argv array, or a table with `argv` and optional settings.", example: "test = " + argvExample},
@@ -368,5 +379,11 @@ var keyDocs = map[string]map[string]keyDoc{
 	"limits.toml": {
 		"memory_budget_mib": {text: "Cap on the total configured memory of starting and running sandboxes in this `KARIBAKO_HOME`. `0` means unlimited.",
 			def: "`0`", example: "memory_budget_mib = 8192", bounds: []int{0}},
+		"max_transfer_mib": {text: "Highest `limits.transfer_mib` a project may request. Values below the default have no effect.",
+			def: "`256`", example: "max_transfer_mib = 2048", bounds: []int{0}},
+		"max_expanded_mib": {text: "Highest `limits.expanded_mib` a project may request. Values below the default have no effect.",
+			def: "`512`", example: "max_expanded_mib = 4096", bounds: []int{0}},
+		"max_entries": {text: "Highest `limits.entries` a project may request. Values below the default have no effect.",
+			def: "`10000`", example: "max_entries = 100000", bounds: []int{0}},
 	},
 }

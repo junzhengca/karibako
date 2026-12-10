@@ -14,6 +14,7 @@ import (
 
 	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/gitformat"
+	"github.com/junzhengca/karibako/internal/project"
 )
 
 // Remote executes argv as the agent inside the guest, preserving binary streams.
@@ -25,10 +26,21 @@ const (
 
 	windowsBridge = `C:\ProgramData\Karibako\karibako-guestbridge.exe`
 
-	maxTransfer = 256 << 20
-	maxExpanded = 512 << 20
-	maxEntries  = 10000
+	maxTransfer = project.DefaultTransferMiB << 20
+	maxExpanded = project.DefaultExpandedMiB << 20
+	maxEntries  = project.DefaultEntries
 )
+
+// importLimits bounds host-to-guest imports. Exports keep the fixed limits.
+var importLimits = project.DefaultLimits
+
+// SetImportLimits applies a project's resolved limits to later imports in this process.
+func SetImportLimits(l project.WorkspaceLimits) {
+	if l == (project.WorkspaceLimits{}) {
+		l = project.DefaultLimits
+	}
+	importLimits = l
+}
 
 func workspaceDir(guestOS string) string {
 	if guestOS == GuestWindows {
@@ -209,30 +221,12 @@ func importFor(run Remote, repo, ref, guestOS string, mode importMode, approved 
 		}
 		return headFor(run, guestOS)
 	}
-	var h string
-	var err error
-	if mode == importIndex {
-		h, err = resolveIndexParent(repo)
-	} else {
-		h, err = resolveImportCommit(repo, ref)
-	}
-	if err != nil {
-		return "", err
-	}
 	tmp, err := os.MkdirTemp("", "karibako-import-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	if err := prepareImportObjects(repo, tmp); err != nil {
-		return "", err
-	}
-	switch mode {
-	case importWorktree:
-		h, err = trackedImportCommit(repo, tmp, h, approved)
-	case importIndex:
-		h, err = indexImportCommit(repo, tmp, h)
-	}
+	h, err := importCommit(repo, ref, mode, approved, tmp)
 	if err != nil {
 		return "", err
 	}
@@ -241,7 +235,7 @@ func importFor(run Remote, repo, ref, guestOS string, mode importMode, approved 
 		return "", err
 	}
 	defer pack.Close()
-	if err := hostGit(tmp, []string{"pack-objects", "--revs", "--stdout"}, strings.NewReader(h+"\n"), &quota{pack, maxTransfer}); err != nil {
+	if err := hostGit(tmp, []string{"pack-objects", "--revs", "--stdout"}, strings.NewReader(h+"\n"), &quota{pack, importLimits.TransferBytes()}); err != nil {
 		return "", err
 	}
 	if _, err := pack.Seek(0, 0); err != nil {
@@ -268,6 +262,31 @@ git -c core.hooksPath=/dev/null reset -q --hard "$1"`, "import", h, string(gitfo
 		err = errors.New("guest imported a different commit")
 	}
 	return got, err
+}
+
+// importCommit resolves or builds the commit to import in a scratch
+// repository at tmp that borrows the objects of repo.
+func importCommit(repo, ref string, mode importMode, approved ApprovedFiles, tmp string) (string, error) {
+	var h string
+	var err error
+	if mode == importIndex {
+		h, err = resolveIndexParent(repo)
+	} else {
+		h, err = resolveImportCommit(repo, ref)
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := prepareImportObjects(repo, tmp); err != nil {
+		return "", err
+	}
+	switch mode {
+	case importWorktree:
+		h, err = trackedImportCommit(repo, tmp, h, approved)
+	case importIndex:
+		h, err = indexImportCommit(repo, tmp, h)
+	}
+	return h, err
 }
 
 func resolveImportCommit(repo, ref string) (string, error) {
@@ -341,7 +360,7 @@ func SnapshotFor(run Remote, stateDir, dir, guestOS string, exclusions ...Snapsh
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if _, err := snapshotTree(dir, &quota{f, maxTransfer}, exclusions...); err != nil {
+	if _, err := snapshotTree(dir, &quota{f, importLimits.TransferBytes()}, importLimits, exclusions...); err != nil {
 		return "", err
 	}
 	if _, err := f.Seek(0, 0); err != nil {

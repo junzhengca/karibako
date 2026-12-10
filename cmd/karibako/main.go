@@ -394,6 +394,7 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 			err = fmt.Errorf("sandbox %s failed after %s (last completed stage: %s): %w", name, elapsed(), stage, err)
 		}
 	}()
+	workspace.SetImportLimits(o.config.Limits)
 	var submodules *workspace.SubmoduleSource
 	if len(o.submodulePaths) > 0 {
 		submodules, err = workspace.PrepareSubmodules(o.repo, o.ref, o.submodulePaths)
@@ -931,6 +932,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		if op == "plan" {
+			workspace.SetImportLimits(o.config.Limits)
 			plan := map[string]any{
 				"provider": "qemu-" + vm.Accelerator, "host": vm.Host, "guest": o.config.Guest.OS + "/" + vm.GuestArch,
 				"firmware": o.config.Guest.Firmware, "network": "none",
@@ -938,6 +940,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				"config_source": o.config.Source,
 				"cpus":          o.config.CPUs, "memory_mib": o.config.MemoryMiB, "disk_gib": o.config.DiskGiB,
 				"tasks": o.config.Tasks, "setup": o.config.Hooks, "services": o.config.Services, "pack_files": o.config.Files,
+				"limits": o.config.Limits,
 			}
 			if o.config.Profile != "" {
 				plan["profile"] = o.config.Profile
@@ -958,12 +961,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if o.index {
 				plan["index"] = true
 			}
+			approved, err := workspace.OpenApprovedFiles(o.repo, o.approvedPaths)
+			if err != nil {
+				return err
+			}
+			defer approved.Close()
 			if len(o.approvedPaths) > 0 {
-				approved, err := workspace.OpenApprovedFiles(o.repo, o.approvedPaths)
-				if err != nil {
-					return err
-				}
-				approved.Close()
 				plan["included_untracked_paths"] = o.approvedPaths
 			}
 			if o.lfs {
@@ -1015,14 +1018,28 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if len(o.labels) > 0 {
 				plan["labels"] = o.labels
 			}
+			var size workspace.ImportSize
+			var measureErr error
 			if o.snapshot {
-				files, err := workspace.SnapshotFiles(o.repo, o.snapshotExclusions...)
+				var files []workspace.SnapshotFile
+				files, size, err = workspace.SnapshotFiles(o.repo, o.snapshotExclusions...)
 				if err != nil {
 					return fmt.Errorf("preview snapshot: %w", err)
 				}
 				plan["snapshot_files"] = files
 				if len(o.snapshotExclusions) > 0 {
 					plan["snapshot_excludes"] = o.snapshotExclusions
+				}
+			} else if o.repo != "" {
+				// shortcut: measures the main repository only, not submodule or LFS payloads.
+				size, measureErr = workspace.MeasureImport(o.repo, o.ref, o.trackedWorktree, o.index, approved)
+			}
+			if measureErr != nil {
+				plan["import_estimate"] = map[string]string{"unavailable": measureErr.Error()}
+			} else if o.repo != "" {
+				plan["import_estimate"] = size
+				if err := size.Check(o.config.Limits); err != nil {
+					return err
 				}
 			}
 			if len(o.config.Forwards) > 0 {

@@ -115,6 +115,9 @@ func ValidateManifest(data []byte) []Diagnostic {
 		}
 		v.add(key, baseErr)
 	}
+	if err := m.Limits.validate(); err != nil {
+		v.add("limits", err)
+	}
 	for i, argv := range m.Hooks.Setup {
 		if !validArgv(argv) {
 			v.add("hooks.setup", fmt.Errorf("invalid argv for guest setup hook %d", i+1))

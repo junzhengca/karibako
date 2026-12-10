@@ -59,7 +59,7 @@ func PrepareSubmodules(repo, ref string, names []string) (_ *SubmoduleSource, er
 		}
 	}()
 	seen := map[string]bool{}
-	remaining := quota{left: maxTransfer}
+	remaining := quota{left: importLimits.TransferBytes()}
 	for _, name := range names {
 		if err := ValidateSubmodulePath(name); err != nil {
 			return nil, err

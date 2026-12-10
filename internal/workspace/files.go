@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/junzhengca/karibako/internal/project"
 )
 
 var windowsDevice = regexp.MustCompile(`^(CON|PRN|AUX|NUL|CLOCK\$|CONIN\$|CONOUT\$|(COM|LPT)[0-9¹²³])$`)
@@ -37,7 +40,9 @@ type entry struct {
 }
 type tree map[string]*entry
 
-func (t tree) add(name string, dir bool) (*entry, error) {
+func (t tree) add(name string, dir bool) (*entry, error) { return t.addWithin(name, dir, maxEntries) }
+
+func (t tree) addWithin(name string, dir bool, limit int) (*entry, error) {
 	if len(name) > 1024 {
 		return nil, errors.New("path too long")
 	}
@@ -53,7 +58,7 @@ func (t tree) add(name string, dir bool) (*entry, error) {
 		isDir := !last || dir
 		e = t[k]
 		if e == nil {
-			if len(t) >= maxEntries {
+			if len(t) >= limit {
 				return nil, errors.New("too many files")
 			}
 			e = &entry{name: n, directory: isDir}
@@ -107,27 +112,31 @@ type SnapshotFile struct {
 	SizeBytes int64  `json:"size_bytes"`
 }
 
-// SnapshotFiles validates the same archive as snapshot import without saving it.
-func SnapshotFiles(dir string, exclusions ...SnapshotExclusion) ([]SnapshotFile, error) {
-	entries, err := snapshotTree(dir, &quota{io.Discard, maxTransfer}, exclusions...)
+// SnapshotFiles measures the same archive as snapshot import without saving
+// it or applying the import limits.
+func SnapshotFiles(dir string, exclusions ...SnapshotExclusion) ([]SnapshotFile, ImportSize, error) {
+	var c counter
+	entries, err := snapshotTree(dir, &c, project.WorkspaceLimits{TransferMiB: 1 << 30, ExpandedMiB: 1 << 30, Entries: math.MaxInt}, exclusions...)
 	if err != nil {
-		return nil, err
+		return nil, ImportSize{}, err
 	}
+	size := ImportSize{TransferBytes: c.n, Entries: len(entries), snapshot: true}
 	files := make([]SnapshotFile, 0, len(entries))
 	for _, item := range entries {
 		if !item.directory {
 			files = append(files, SnapshotFile{Path: item.name, SizeBytes: item.size})
+			size.ExpandedBytes += item.size
 		}
 	}
 	slices.SortFunc(files, func(a, b SnapshotFile) int {
 		return strings.Compare(a.Path, b.Path)
 	})
-	return files, nil
+	return files, size, nil
 }
 
 // snapshotTree reads ordinary files only and never follows a directory link.
 // os.Root also bounds a file open if a host entry is renamed during the walk.
-func snapshotTree(dir string, out io.Writer, exclusions ...SnapshotExclusion) (tree, error) {
+func snapshotTree(dir string, out io.Writer, limits project.WorkspaceLimits, exclusions ...SnapshotExclusion) (tree, error) {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return nil, err
@@ -163,7 +172,7 @@ func snapshotTree(dir string, out io.Writer, exclusions ...SnapshotExclusion) (t
 		if !info.Mode().IsRegular() && info.Mode().Type() != fs.ModeDir {
 			return fmt.Errorf("unsupported file %q (%s)", name, info.Mode().Type())
 		}
-		e, err := t.add(name, info.IsDir())
+		e, err := t.addWithin(name, info.IsDir(), limits.Entries)
 		if err != nil {
 			return err
 		}
@@ -179,7 +188,7 @@ func snapshotTree(dir string, out io.Writer, exclusions ...SnapshotExclusion) (t
 		if info.Mode()&0111 != 0 {
 			h.Mode = 0755
 		}
-		if h.Size > maxExpanded-size {
+		if h.Size > limits.ExpandedBytes()-size {
 			return errors.New("snapshot exceeds size limit")
 		}
 		size += h.Size

@@ -75,6 +75,7 @@ type Config struct {
 	PackDisk         map[int]PackDiskBudget `json:"-"`
 	PackSelections   []PackSelection        `json:"-"`
 	Services         []Service              `json:"services,omitempty"`
+	Limits           WorkspaceLimits        `json:"-"`
 }
 
 func DefaultConfig(guestOS string) Config {
@@ -84,6 +85,7 @@ func DefaultConfig(guestOS string) Config {
 			CPUs:      4,
 			MemoryMiB: 4096,
 			DiskGiB:   64,
+			Limits:    DefaultLimits,
 		}
 	}
 	return Config{
@@ -91,6 +93,7 @@ func DefaultConfig(guestOS string) Config {
 		CPUs:      2,
 		MemoryMiB: 1024,
 		DiskGiB:   12,
+		Limits:    DefaultLimits,
 	}
 }
 
@@ -304,8 +307,9 @@ type manifest struct {
 	Hooks     struct {
 		Setup [][]string `toml:"setup"`
 	} `toml:"hooks"`
-	Services []Service `toml:"services"`
-	Packs    []PackPin `toml:"packs"`
+	Services []Service       `toml:"services"`
+	Packs    []PackPin       `toml:"packs"`
+	Limits   WorkspaceLimits `toml:"limits"`
 }
 
 // RequestedServices returns the project declarations before applying host grants.
@@ -390,6 +394,9 @@ func LoadForProfilePlan(repo, home, source, guestOS, profile string, report func
 	cfg.Guest = project.Guest
 	if cfg.Guest.OS == "" {
 		cfg.Guest.OS = GuestLinux
+	}
+	if cfg.Limits, err = resolveLimits(home, project.Limits); err != nil {
+		return Config{}, err
 	}
 	tasks, err := cfg.applyProfile(project, profile)
 	if err != nil {
