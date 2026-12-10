@@ -72,7 +72,7 @@ func (s Store) Grow(ctx context.Context, sp Spec, target int) (GrowResult, error
 	if info.VirtualSize == requested {
 		if sp.DiskGiB != target {
 			sp.DiskGiB = target
-			if err := writeJSON(filepath.Join(dir, "instance.json"), sp); err != nil {
+			if err := writeSpec(filepath.Join(dir, "instance.json"), sp); err != nil {
 				return result, err
 			}
 		}
@@ -112,7 +112,7 @@ func (s Store) Grow(ctx context.Context, sp Spec, target int) (GrowResult, error
 		return result, err
 	}
 	sp.DiskGiB = target
-	if err := writeJSON(filepath.Join(dir, "instance.json"), sp); err != nil {
+	if err := writeSpec(filepath.Join(dir, "instance.json"), sp); err != nil {
 		return result, err
 	}
 	result.Changed = true

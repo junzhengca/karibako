@@ -45,7 +45,11 @@ func (s Store) Restore(ctx context.Context, checkpoint, name string) (Spec, erro
 	if saved.Version != checkpointVersion {
 		return sp, fmt.Errorf("unsupported checkpoint version %d", saved.Version)
 	}
-	if saved.Name != checkpoint || len(saved.Source.ID) != 32 || saved.Source.StateVersion < 0 || saved.Source.StateVersion > 1 {
+	// shortcut: embedded checkpoint and archive Specs are only version-checked; decode them with decodeSpec once a migration step changes fields.
+	if err := checkStateVersion(saved.Source.StateVersion); err != nil {
+		return sp, err
+	}
+	if saved.Name != checkpoint || len(saved.Source.ID) != 32 {
 		return sp, errors.New("invalid checkpoint source identity or format")
 	}
 	switch saved.Source.EffectiveGuestOS() {
@@ -129,7 +133,7 @@ func (s Store) publishRestore(ctx context.Context, stage, destination string, sp
 	if err := writeRecordedPacks(stage, packs); err != nil {
 		return Spec{}, err
 	}
-	if err := writeJSON(filepath.Join(stage, "instance.json"), sp); err != nil {
+	if err := writeSpec(filepath.Join(stage, "instance.json"), sp); err != nil {
 		return Spec{}, err
 	}
 	if err := ctx.Err(); err != nil {
