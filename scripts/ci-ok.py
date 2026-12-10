@@ -1,10 +1,8 @@
-"""Pass only when every workflow that a pull request's changed paths require has run and succeeded."""
+"""Set the ci-ok commit status: success only when every workflow a pull request's changed paths require has run and succeeded."""
 import json
 import os
 import re
 import subprocess
-import sys
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,30 +56,35 @@ def gh(*args):
     return subprocess.run(["gh", "api", *args], check=True, capture_output=True, text=True).stdout
 
 
+def evaluate(names, runs):
+    """Return (state, description, failed run URL or None) for the required workflow names, given runs newest first."""
+    latest = {}
+    for run in runs:
+        latest.setdefault(run["path"].split("@")[0], run)
+    failed = [n for n in names if latest.get(n, {}).get("status") == "completed" and latest[n]["conclusion"] != "success"]
+    pending = [n for n in names if latest.get(n, {}).get("status") != "completed"]
+    if failed:
+        return "failure", "Failed: " + ", ".join(Path(n).stem for n in failed), latest[failed[0]]["html_url"]
+    if pending:
+        # A required run that does not exist yet keeps the status pending; its creation and completion re-evaluate.
+        return "pending", "Waiting for: " + ", ".join(Path(n).stem for n in pending), None
+    return "success", f"{len(names)} required workflows passed", None
+
+
 def main():
+    """Evaluate once and set the ci-ok commit status; never wait. DRY_RUN=1 prints the status instead."""
     repo, number, sha = os.environ["GITHUB_REPOSITORY"], os.environ["PR_NUMBER"], os.environ["HEAD_SHA"]
     changed = gh("--paginate", "--jq", ".[].filename", f"repos/{repo}/pulls/{number}/files?per_page=100").splitlines()
     names = sorted(required(changed))
     print("Required workflows:", ", ".join(names) or "none")
-    start = time.monotonic()
-    while True:
-        latest = {}
-        for run in json.loads(gh(f"repos/{repo}/actions/runs?head_sha={sha}&event=pull_request&per_page=100"))["workflow_runs"]:
-            latest.setdefault(run["path"].split("@")[0], run)  # newest first
-        failed = [n for n in names if latest.get(n, {}).get("status") == "completed" and latest[n]["conclusion"] != "success"]
-        pending = [n for n in names if latest.get(n, {}).get("status") != "completed"]
-        missing = [n for n in pending if n not in latest]
-        elapsed = time.monotonic() - start
-        if failed:
-            sys.exit("Failed: " + ", ".join(f"{n} ({latest[n]['conclusion']}: {latest[n]['html_url']})" for n in failed))
-        if not pending:
-            print("Every required workflow passed.")
-            return
-        # GitHub creates path-filtered runs with the push event, so a run still missing after minutes never started.
-        if missing and elapsed > 600:
-            sys.exit("Did not run: " + ", ".join(missing))
-        print(f"Waiting for: {', '.join(pending)}", flush=True)
-        time.sleep(60)
+    runs = json.loads(gh(f"repos/{repo}/actions/runs?head_sha={sha}&event=pull_request&per_page=100"))["workflow_runs"]
+    state, description, url = evaluate(names, runs)
+    url = url or f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
+    print(f"ci-ok: {state}: {description}")
+    if os.environ.get("DRY_RUN"):
+        return
+    gh("-X", "POST", f"repos/{repo}/statuses/{sha}", "-f", f"state={state}", "-f", "context=ci-ok",
+       "-f", f"description={description[:140]}", "-f", f"target_url={url}")
 
 
 if __name__ == "__main__":
