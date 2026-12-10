@@ -116,12 +116,30 @@ jobs:
           GOARCH: arm64
           CGO_ENABLED: '0'
         run: go build -mod=readonly ./...
-      - name: Install QEMU via Homebrew
+      - name: Install QEMU
         if: needs.changes.outputs.vm == 'true'
+        timeout-minutes: 15
+        env:
+          MACPORTS_PKG: https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg
+          MACPORTS_SHA256: 87b2e87ed7adc4aca947b42eb7ff991614cc0edfccb486237f2bbc75f28aae63
         run: |
-          brew install qemu
-          "$QEMU_BIN" --version
-          qemu-img --version
+          if [ "${{ matrix.arch }}" = arm64 ]; then
+            brew install qemu
+            qemu_dir=$(brew --prefix)/bin
+          else
+            # Homebrew no longer publishes Intel bottles, so brew compiles QEMU and ~30
+            # dependencies until the job times out. MacPorts still ships Intel binaries.
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/macports.pkg" "$MACPORTS_PKG"
+            echo "$MACPORTS_SHA256  $RUNNER_TEMP/macports.pkg" | shasum -a 256 -c
+            sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
+            sudo /opt/local/bin/port -q sync
+            # Binary archives only: fail here instead of compiling for the rest of the job.
+            sudo /opt/local/bin/port -N -b install qemu
+            qemu_dir=/opt/local/bin
+            echo "KARIBAKO_QEMU_DIR=$qemu_dir" >> "$GITHUB_ENV"
+          fi
+          "$qemu_dir/$QEMU_BIN" --version
+          "$qemu_dir/qemu-img" --version
       - name: Build and check macOS release bundle
         if: needs.changes.outputs.bundle == 'true'
         run: |
