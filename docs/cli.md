@@ -279,6 +279,22 @@ Write a starter karibako.toml with one task that runs COMMAND in the guest.
 
 **Exit status:** 0 on success, 125 on failure.
 
+## config validate
+
+```sh
+karibako config validate [--json] [FILE]
+```
+
+Check a project manifest (karibako.toml in the current directory by default) and report every problem with its key and line: syntax, unknown keys, types, guest and resource settings, hooks, tasks, task dependency cycles, and profiles. Uses no Git repository, network, or VM, and does not check host grants, installed packs, or Windows image aliases. Exits nonzero when a problem is found.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--json` |  | write JSON diagnostics |
+
+**Exit status:** 125 after the report when the manifest has a problem.
+
+**Output:** One line per problem, or with `--json` a JSON object with `file`, `valid`, and `diagnostics`.
+
 ## pack init
 
 ```sh
@@ -622,11 +638,12 @@ Run COMMAND in a sandbox's workspace and exit with its status.
 karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
 karibako task NAME --receipt FILE TASK [ARG...]
 karibako task NAME --background TASK [ARG...]
+karibako task NAME --list [--json]
 karibako task NAME --result RUN_ID
 karibako task NAME --cancel RUN_ID
 ```
 
-Run a task configured in the project manifest. A background task prints a run ID; use --result or --cancel with that ID later.
+Run a task configured in the project manifest. A background task prints a run ID; use --result or --cancel with that ID later, or --list to find it.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -634,12 +651,14 @@ Run a task configured in the project manifest. A background task prints a run ID
 | `--wait-timeout DURATION` |  | maximum loopback wait duration |
 | `--receipt FILE` |  | write a new JSON task timing receipt |
 | `--background` |  | start the task and print its run ID |
+| `--list` |  | print saved background runs, newest first |
+| `--json` |  | with --list, write JSON |
 | `--result RUN_ID` |  | print a background task result |
 | `--cancel RUN_ID` |  | cancel a background task and print its result |
 
 **Exit status:** The task's status, 124 when its timeout expires, or 125 when Karibako fails before the task returns.
 
-**Output:** Task output. `--result` and `--cancel` print a JSON result; `--receipt FILE` writes a JSON timing receipt.
+**Output:** Task output. `--result` and `--cancel` print a JSON result; `--list --json` prints JSON runs; `--receipt FILE` writes a JSON timing receipt.
 
 ## matrix
 
