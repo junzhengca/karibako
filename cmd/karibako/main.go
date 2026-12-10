@@ -552,6 +552,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if op == "init" {
 		return initProject(a, out, errout)
 	}
+	if op == "config" {
+		return configCLI(a, out)
+	}
 	if op == "kit" {
 		return kitCLI(a, out, errout)
 	}

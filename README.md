@@ -315,7 +315,7 @@ test = ["sh", "scripts/test.sh"]
 - **Reusable packs** deliver checksum-pinned Linux binaries and scripts outside your checkout.
 - **Host service grants** let you expose a specific host HTTP endpoint (such as a read-only Bazel cache or local sidecar) to one checkout without giving the VM general network access. To withdraw a binding from a running sandbox, get its instance ID from `karibako inspect NAME` and run `karibako service revoke INSTANCE_ID BINDING`. This denies new calls immediately and stays in effect when the sandbox restarts. Calls already admitted can finish. If the sandbox is still running under a previous supervisor version, restart it with the current CLI before revoking.
 
-See [Extensions and examples](docs/extensions.md) for working offline Go pack, Bazel cache, HTTP sidecar, and port-forwarding setups. The [configuration reference](docs/configuration.md) lists every key in `karibako.toml` and the host `config.toml` and `limits.toml`, with JSON Schemas for editor completion and validation.
+See [Extensions and examples](docs/extensions.md) for working offline Go pack, Bazel cache, HTTP sidecar, and port-forwarding setups. The [configuration reference](docs/configuration.md) lists every key in `karibako.toml` and the host `config.toml` and `limits.toml`, with JSON Schemas for editor completion and validation. Run `karibako config validate` to check a manifest in CI or an editor without a checkout or VM.
 
 ### Select a project profile
 
