@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/junzhengca/karibako/internal/vm"
 )
@@ -14,6 +15,9 @@ import (
 func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.Reader, out, errout io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("usage: task NAME TASK [ARG...]")
+	}
+	if args[0] == "--list" {
+		return listTaskRuns(s, sp, args[1:], out)
 	}
 	if args[0] == "--result" || args[0] == "--cancel" {
 		if len(args) != 2 {
@@ -71,4 +75,30 @@ func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.R
 	}
 	_, err = fmt.Fprintln(out, id)
 	return err
+}
+
+func listTaskRuns(s vm.Store, sp vm.Spec, args []string, out io.Writer) error {
+	if len(args) > 1 || (len(args) == 1 && args[0] != "--json") {
+		return errors.New("usage: task NAME --list [--json]")
+	}
+	runs, err := s.BackgroundTasks(sp)
+	if err != nil {
+		return err
+	}
+	if len(args) == 1 {
+		return jsonOut(out, runs)
+	}
+	for _, run := range runs {
+		fmt.Fprintf(out, "%s\t%s\t%s", run.ID, run.Task, run.State)
+		if run.StartedAt != nil {
+			fmt.Fprintf(out, "\tstarted=%s", run.StartedAt.Format(time.RFC3339))
+		}
+		if run.ExitCode != nil {
+			fmt.Fprintf(out, "\texit_code=%d", *run.ExitCode)
+		}
+		if _, err := fmt.Fprintln(out); err != nil {
+			return err
+		}
+	}
+	return nil
 }
