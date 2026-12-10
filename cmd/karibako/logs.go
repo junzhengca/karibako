@@ -89,6 +89,22 @@ func readLogs(ctx context.Context, dir string, args []string, out, errout io.Wri
 	return followLog(ctx, file, offset, out)
 }
 
+// readLogTail returns up to the last limit bytes of path without reading the rest.
+func readLogTail(path string, limit int64) []byte {
+	log, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer log.Close()
+	info, err := log.Stat()
+	if err != nil {
+		return nil
+	}
+	start := max(0, info.Size()-limit)
+	data, _ := io.ReadAll(io.NewSectionReader(log, start, limit))
+	return data
+}
+
 func logTail(data []byte, lines int) []byte {
 	end := len(data)
 	if end > 0 && data[end-1] == '\n' {

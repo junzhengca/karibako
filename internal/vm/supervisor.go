@@ -37,14 +37,23 @@ type controlChannel struct {
 	close   func()
 }
 
-// startQEMU passes the control channel to cmd, starts it, and returns its connection.
-func (c *controlChannel) startQEMU(cmd *exec.Cmd) (release func(), conn func() (net.Conn, error), err error) {
-	if c.child != nil {
-		cmd.ExtraFiles = []*os.File{c.child}
+// openControlChannel opens the guest bridge chardev, passed to QEMU as descriptor 3.
+func openControlChannel() (*controlChannel, error) { return openChannel("control", 3) }
+
+// startQEMU passes the control channel and then extra to cmd as descriptors 3, 4, ...,
+// starts it, and returns the control connection.
+func (c *controlChannel) startQEMU(cmd *exec.Cmd, extra ...*controlChannel) (release func(), conn func() (net.Conn, error), err error) {
+	channels := append([]*controlChannel{c}, extra...)
+	for _, ch := range channels {
+		if ch.child != nil {
+			cmd.ExtraFiles = append(cmd.ExtraFiles, ch.child)
+		}
 	}
 	release, err = startVMM(cmd)
-	if c.child != nil {
-		c.child.Close()
+	for _, ch := range channels {
+		if ch.child != nil {
+			ch.child.Close()
+		}
 	}
 	if err != nil {
 		return nil, nil, err
@@ -53,7 +62,8 @@ func (c *controlChannel) startQEMU(cmd *exec.Cmd) (release func(), conn func() (
 	return release, func() (net.Conn, error) { return c.accept(pid) }, nil
 }
 
-func machineArgs(sp Spec, chardev, uefiCode, windowsBase string, mode bootMode) []string {
+// machineArgs connects the guest serial port to console, a -chardev value with id=console.
+func machineArgs(sp Spec, chardev, console, uefiCode, windowsBase string, mode bootMode) []string {
 	machine, accel := "q35", Accelerator
 	cpu := ""
 	var clockArgs []string
@@ -77,7 +87,7 @@ func machineArgs(sp Spec, chardev, uefiCode, windowsBase string, mode bootMode) 
 	}
 	args := []string{"-name", "karibako-" + sp.Name, "-no-user-config", "-nodefaults", "-machine", machine, "-accel", accel,
 		"-smp", strconv.Itoa(sp.CPUs), "-m", strconv.Itoa(sp.MemoryMiB), "-display", "none", "-nic", "none", "-no-reboot",
-		"-serial", "file:console.log", "-qmp", "stdio"}
+		"-chardev", console, "-serial", "chardev:console", "-qmp", "stdio"}
 	if sp.EffectiveFirmware() == project.FirmwareUEFI {
 		args = append(args,
 			"-drive", "if=pflash,format=raw,readonly=on,file="+escapeQEMUValue(uefiCode),
@@ -219,6 +229,11 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 		return err
 	}
 	dir, _ := s.Dir(name)
+	restoreStderr, err := redirectStderr(filepath.Join(dir, "supervisor.log"))
+	if err != nil {
+		return err
+	}
+	defer restoreStderr()
 	lock, err := s.admit(sp, memoryTicket)
 	if err != nil {
 		return err
@@ -238,6 +253,11 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 		return err
 	}
 	defer transport.close()
+	serial, err := openChannel("console", 4)
+	if err != nil {
+		return err
+	}
+	defer serial.close()
 	proxy, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -267,7 +287,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 	if instructionTimed {
 		fmt.Fprintln(os.Stderr, "Intel HVF boot recovery: using QEMU software acceleration (TCG) with instruction-timed interrupts")
 	}
-	cmd := exec.Command(q, machineArgs(sp, transport.chardev, uefiCode, windowsBase, mode)...)
+	cmd := exec.Command(q, machineArgs(sp, transport.chardev, serial.chardev, uefiCode, windowsBase, mode)...)
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
 	if Accelerator == "hvf" && GuestArch == "amd64" {
@@ -276,6 +296,11 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 			return err
 		}
 	}
+	console, err := openCappedLog(filepath.Join(dir, "console.log"))
+	if err != nil {
+		return err
+	}
+	defer console.Close()
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -284,12 +309,17 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 	if err != nil {
 		return err
 	}
-	release, acceptGuest, err := transport.startQEMU(cmd)
+	release, acceptGuest, err := transport.startQEMU(cmd, serial)
 	if err != nil {
 		return err
 	}
 	defer release()
 	defer killVMM(cmd)
+	go func() {
+		if conn, err := serial.accept(cmd.Process.Pid); err == nil {
+			_, _ = io.Copy(console, conn)
+		}
+	}()
 	bindings := serviceBindings{grants: make(map[string]broker.Grant)}
 	budgets := serviceRequestBudgets{path: filepath.Join(dir, "service-budgets.json")}
 	for _, service := range s.grantedServices(sp) {

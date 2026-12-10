@@ -217,7 +217,7 @@ ${KARIBAKO_HOME:-~/Library/Caches/Karibako}/      # Mode 0700, owned by euid
 │       ├── runtime.json                          # Active supervisor endpoints & Bearer token
 │       ├── running.lock                          # Exclusive supervisor flock while QEMU runs
 │       ├── supervisor.log                        # Supervisor stdout/stderr
-│       └── console.log                           # Guest serial console output
+│       └── console.log                           # Guest serial console output (16 MiB cap, previous in console.log.1)
 ├── packs/<name>/<version>/                       # SHA-256-pinned reusable guest packs
 ├── staging.git/                                  # Bare host Git repo receiving exported commits
 ├── tmp/                                          # Transfer spools; leftovers removed on the next transfer

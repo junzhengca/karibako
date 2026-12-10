@@ -106,19 +106,7 @@ func checkWindowsImage(ctx context.Context, s vm.Store, args []string, out io.Wr
 }
 
 func windowsCheckConsole(path string) string {
-	log, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer log.Close()
-	info, err := log.Stat()
-	if err != nil {
-		return ""
-	}
-	const limit = 32 << 10
-	start := max(0, info.Size()-limit)
-	data, _ := io.ReadAll(io.NewSectionReader(log, start, limit))
-	return string(data)
+	return string(readLogTail(path, 32<<10))
 }
 
 func windowsImageChecks(console string, bridge bool, bootErr, workspaceErr error) []windowsCapabilityCheck {

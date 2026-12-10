@@ -13,16 +13,16 @@ const controlTransport = "tcp-pid"
 
 var getExtendedTCPTable = syscall.NewLazyDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 
-// openControlChannel listens on loopback TCP and accepts only connections
-// owned by the QEMU child, so a local process that connects first cannot take
-// the guest bridge.
-func openControlChannel() (*controlChannel, error) {
+// openChannel listens on loopback TCP and accepts only connections owned by
+// the QEMU child, so a local process that connects first cannot take the
+// chardev. QEMU on Windows cannot inherit descriptors, so fd is unused.
+func openChannel(id string, _ int) (*controlChannel, error) {
 	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return nil, err
 	}
 	return &controlChannel{
-		chardev: "socket,id=control,host=127.0.0.1,port=" + strconv.Itoa(l.Addr().(*net.TCPAddr).Port),
+		chardev: "socket,id=" + id + ",host=127.0.0.1,port=" + strconv.Itoa(l.Addr().(*net.TCPAddr).Port),
 		accept: func(pid int) (net.Conn, error) {
 			for {
 				conn, err := l.AcceptTCP()

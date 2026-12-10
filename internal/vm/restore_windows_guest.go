@@ -52,7 +52,7 @@ func (s Store) rekeyWindowsRestore(ctx context.Context, stage string, sp Spec, b
 	stopAccept := context.AfterFunc(bootCtx, transport.close)
 	defer stopAccept()
 
-	args := machineArgs(sp, transport.chardev, filepath.Join(stage, "uefi-code.fd"), pin.Name(), bootDefault)
+	args := machineArgs(sp, transport.chardev, "file,id=console,path=console.log", filepath.Join(stage, "uefi-code.fd"), pin.Name(), bootDefault)
 	cmd := exec.CommandContext(bootCtx, qemu, args...)
 	cmd.Dir = stage
 	log, err := os.OpenFile(filepath.Join(stage, "rekey-qemu.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

@@ -109,7 +109,7 @@ Each VM is launched with (`internal/vm/supervisor.go`):
 - **Machine & accelerator:** `-no-user-config -nodefaults -machine q35 -accel kvm -cpu host` (`-cpu host` is appended specifically when `Accelerator == "kvm"`).
 - **Compute & lifecycle:** `-smp <1..32> -m <512..65536> -display none -nic none -no-reboot`.
 - **Storage & seed:** `-boot order=c -drive file=disk.qcow2,format=qcow2,if=virtio -cdrom seed.iso`.
-- **Control & logging:** `-serial file:console.log -qmp stdio -device virtio-serial-pci -chardev socket,id=control,fd=3 -device virtserialport,chardev=control,name=org.karibako.control`.
+- **Control & logging:** `-chardev socket,id=console,fd=4 -serial chardev:console -qmp stdio -device virtio-serial-pci -chardev socket,id=control,fd=3 -device virtserialport,chardev=control,name=org.karibako.control`.
 - **Seccomp sandbox:** `-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny`, appended by `startVMM()` (`internal/vm/platform_linux_amd64.go`) to every Linux QEMU launch: sandboxes, the restore/compact/grow disk helper, and the prepared-image helper.
 
 ### QEMU seccomp filter
@@ -266,7 +266,7 @@ ${KARIBAKO_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/Karibako}/   # Mode 0700, owned
 │       ├── runtime.json                        # Active supervisor endpoints & Bearer token
 │       ├── running.lock                        # Exclusive supervisor flock while QEMU runs
 │       ├── supervisor.log                      # Supervisor stdout/stderr
-│       └── console.log                         # Guest serial console output
+│       └── console.log                         # Guest serial console output (16 MiB cap, previous in console.log.1)
 ├── packs/<name>/<version>/                     # SHA-256-pinned reusable guest packs
 ├── staging.git/                                # Bare host Git repo receiving exported commits
 ├── tmp/                                        # Transfer spools; leftovers removed on the next transfer
