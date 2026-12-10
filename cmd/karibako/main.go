@@ -28,106 +28,6 @@ import (
 
 var version = "dev"
 
-const usage = `Karibako · local coding sandboxes
-
-  karibako [--error-format json] COMMAND
-
-  karibako completion bash|powershell
-  karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
-  karibako support-bundle NAME OUTPUT.tar.gz [--check]
-  karibako check offline [--repo CHECKOUT] [--config FILE]
-  karibako check windows-image --image FILE --image-sha256 HEX [--firmware uefi|bios] [--json]
-  karibako upgrade-check [--active-version VERSION]
-  karibako install versions
-  karibako image pull [--repo CHECKOUT] [--config FILE] [--offline]
-  karibako image prepare [--repo CHECKOUT] [--config FILE]
-  karibako image refs SHA256
-  karibako image reclaim preview | image reclaim apply SELECTION.json
-  karibako init [--dir DIRECTORY] [--guest linux|windows] --task TASK -- COMMAND [ARG...]
-  karibako pack init [--dir DIRECTORY] FILE [FILE...]
-  karibako pack receipt NAME
-  karibako pack install --sha256 ARCHIVE_SHA256 NAME VERSION ARCHIVE
-  karibako pack list
-  karibako kit create FILE --repo CHECKOUT
-  karibako kit import --sha256 DIGEST FILE
-  karibako plan [--policy FILE] [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
-  karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
-  karibako run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]
-  karibako replay ORIGINAL.json --repo CHECKOUT --lock FILE --receipt FILE [--offline]
-  karibako reproduce ORIGINAL.json --repo CHECKOUT --lock FILE --artifact PATH [--artifact PATH ...]
-  Use plan --write-lock FILE to save inputs and create or run --lock FILE to verify them.
-  karibako recreate NAME INSTANCE_ID [--offline]
-  karibako exec NAME -- COMMAND [ARG...]
-  karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
-  karibako task NAME --receipt FILE TASK [ARG...]
-  karibako task NAME --background TASK [ARG...]
-  karibako task NAME --result RUN_ID
-  karibako task NAME --cancel RUN_ID
-  karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N] [--fail-fast] [--cases FILE --shards N]
-  karibako matrix retry MATRIX.json
-  karibako forward NAME HOST_PORT GUEST_PORT
-  karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
-  karibako service revoke INSTANCE_ID BINDING
-  karibako service usage [NAME]
-  karibako shell NAME
-  karibako forward NAME --project LABEL
-  karibako forward NAME --list
-  karibako forward NAME --stop HANDLE
-  karibako forward NAME --background LABEL HOST_PORT GUEST_PORT
-  karibako ssh-config NAME
-  karibako export NAME [--commits] [--artifacts] [--json]
-  karibako verify-export NAME GENERATION
-  karibako provenance record TASK RUN.json GENERATION ARTIFACT_PATH
-  karibako provenance find FILE
-  karibako fetch-artifact NAME GENERATION PATH DEST [--overwrite]
-  karibako export NAME --patch
-  karibako export-files NAME GENERATION
-  karibako junit NAME GENERATION PATH [NAME GENERATION PATH ...]
-  karibako compare-junit TASK NAME GENERATION PATH [TASK NAME GENERATION PATH ...]
-  karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
-  karibako compare-timings --before FILE --after FILE [--before FILE] [--after FILE]
-  karibako review NAME
-  karibako exports NAME [--instance-id ID]
-  karibako compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION
-  karibako inspect-checkpoint CHECKPOINT
-  karibako compare-checkpoints LEFT RIGHT
-  karibako review-packet create NAME GENERATION FILE [--artifact PATH ...]
-  karibako review-packet verify FILE
-  karibako stop NAME [--force]
-  karibako start NAME [--image-sha256 ORIGINAL_SHA256]
-  karibako start NAME --wait [--image-sha256 ORIGINAL_SHA256]
-  karibako destroy NAME [--discard | --check]
-  karibako checkpoint NAME CHECKPOINT
-  karibako restore CHECKPOINT NAME
-  karibako compact NAME
-  karibako grow NAME SIZE_GIB
-  karibako resume-setup NAME [--retry-uncertain|--skip-uncertain]
-  karibako idle NAME [DURATION|off]
-  karibako list [--json] [--repo PATH] [--label KEY=VALUE] [--state running|stopped]
-  karibako inspect NAME [--json]
-  karibako logs NAME [--source console|supervisor|android] [--tail LINES] [--follow]
-  karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
-  karibako disk-usage
-  karibako browse
-  karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
-  karibako cleanup apply SELECTION.json
-  karibako archive NAME FILE
-  karibako verify-archive FILE
-  karibako import-archive FILE NAME
-
-Create copies a committed Git ref, or initializes an empty guest repository.
-Snapshot explicitly imports a directory including uncommitted files.
-Repeat --exclude PATH with --snapshot to omit literal paths from preview and import.
-Repeat --submodule PATH with --repo to materialize locally available pinned submodules.
-Repeat --include PATH with --tracked-worktree to approve particular untracked files.
-Repeat --path PATH with a committed --repo import for a sparse workspace.
-Use --lfs with a committed --repo import to materialize verified local LFS objects.
-Use --bundle PATH --ref REF with plan, create, or run to import a named ref from a local bundle.
-Export copies both commits and artifacts by default. Each flag selects its own output.
-Run retains the VM for export and recovery. Use destroy to remove it. Use --receipt FILE to save a JSON receipt.
-Review a saved commit with karibako review-worktree NAME GENERATION DEST. Remove it with karibako review-worktree remove DEST.
-`
-
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	code := runCLI(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
@@ -607,12 +507,18 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	return result, nil
 }
 func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer) error {
-	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 		_, err := io.WriteString(out, usage)
 		return err
 	}
 	op := args[0]
 	a := args[1:]
+	if op == "help" {
+		return helpCLI(a, out)
+	}
+	if help := findHelp(op, a); len(help) > 0 && wantsHelp(op, a) {
+		return writeHelp(out, help)
+	}
 	if op == "completion" {
 		return completionScript(a, out)
 	}
