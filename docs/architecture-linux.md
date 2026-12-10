@@ -25,7 +25,7 @@ flowchart TB
             ThreadPin["Locked OS Thread + Pdeathsig: SIGKILL"]
             Mgmt["HTTP Control API (127.0.0.1:0, Bearer token)"]
             SSHProxy["SSH TCP Proxy (127.0.0.1:0)"]
-            MuxClient["yamux Client (transport 127.0.0.1:0)"]
+            MuxClient["yamux Client (socket pair, descriptor 3)"]
             Broker["Host HTTP Service Broker"]
             QMP["QMP Controller (stdin / stdout pipes)"]
         end
@@ -60,7 +60,7 @@ flowchart TB
     QMP -->|"qmp_capabilities / system_powerdown"| QEMU
     SSHProxy -->|"host → guest yamux stream"| MuxClient
     MuxClient -->|"guest → host yamux stream"| Broker
-    MuxClient <-->|"loopback TCP socket"| QEMU
+    MuxClient <-->|"inherited socket pair"| QEMU
     QEMU -->|"virtio-blk + ISO9660"| Storage
     Storage -.->|"read-only backing file"| Base
     QEMU <-->|"KVM ioctl"| DevKVM
@@ -109,7 +109,7 @@ Each VM is launched with (`internal/vm/supervisor.go`):
 - **Machine & accelerator:** `-no-user-config -nodefaults -machine q35 -accel kvm -cpu host` (`-cpu host` is appended specifically when `Accelerator == "kvm"`).
 - **Compute & lifecycle:** `-smp <1..32> -m <512..65536> -display none -nic none -no-reboot`.
 - **Storage & seed:** `-boot order=c -drive file=disk.qcow2,format=qcow2,if=virtio -cdrom seed.iso`.
-- **Control & logging:** `-serial file:console.log -qmp stdio -device virtio-serial-pci -chardev socket,id=control,host=127.0.0.1,port=<ephemeral> -device virtserialport,chardev=control,name=org.karibako.control`.
+- **Control & logging:** `-serial file:console.log -qmp stdio -device virtio-serial-pci -chardev socket,id=control,fd=3 -device virtserialport,chardev=control,name=org.karibako.control`.
 
 ## Process supervision and `Pdeathsig` containment
 
@@ -132,14 +132,14 @@ sequenceDiagram
 
     CLI->>Sup: Spawn detached (Setsid: true)
     Sup->>Kernel: flock(running.lock, LOCK_EX | LOCK_NB)
-    Sup->>Sup: Bind 127.0.0.1:0 (transport, proxy, management)
+    Sup->>Sup: Create control socket pair, bind 127.0.0.1:0 (proxy, management)
     Sup->>Kernel: runtime.LockOSThread()
     Sup->>QEMU: Start child (Pdeathsig: SIGKILL, QMP on stdio)
     QEMU-->>Sup: QMP greeting
     Sup->>QEMU: {"execute":"qmp_capabilities"}
     Sup->>Sup: Atomically write runtime.json
-    QEMU->>Sup: Connect virtio-serial chardev to transport socket
-    Sup->>Sup: Close transport listener, start yamux Client
+    QEMU->>Sup: Open virtio-serial chardev on inherited descriptor 3
+    Sup->>Sup: Start yamux Client on its end of the pair
     Guest->>Guest: First boot: user-data.sh installs git, keys, sshd, guestbridge
     Guest->>QEMU: Open /dev/vport* (org.karibako.control), start yamux Server
 
@@ -162,11 +162,10 @@ sequenceDiagram
 
 ### Supervisor local endpoints
 
-Each supervisor binds three ephemeral loopback sockets (`127.0.0.1:0`) and publishes them atomically in `instances/<name>/runtime.json`:
+Each supervisor binds two ephemeral loopback sockets (`127.0.0.1:0`) and publishes them atomically in `instances/<name>/runtime.json`. The guest channel is a Unix socket pair: QEMU inherits one end as descriptor 3, so no other process can open it, and `runtime.json` records `"Channel": "socketpair"`. Supervisors started by releases before this field keep their loopback TCP channel until they stop.
 
 | Listener | Purpose | Protection |
 | --- | --- | --- |
-| `transport` | Accepts the single QEMU `virtio-serial` chardev socket, then closes the listener immediately | Single-accept window; SSH and service channels authenticate inside the mux |
 | `proxy` | Accepts local SSH TCP connections from CLI commands and opens one host-to-guest `yamux` stream per connection | Per-VM Ed25519 client auth and pinned Ed25519 host key |
 | `management` | Local HTTP API (`GET /status`, `POST /stop`, `POST /force`) | Constant-time `Authorization: Bearer <64-hex-token>` check; `/status` verifies 32-hex instance ID |
 

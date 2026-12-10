@@ -42,17 +42,17 @@ func (s Store) rekeyWindowsRestore(ctx context.Context, stage string, sp Spec, b
 		return err
 	}
 	defer releaseMemory()
-	transport, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	transport, err := openControlChannel()
 	if err != nil {
 		return err
 	}
-	defer transport.Close()
+	defer transport.close()
 	bootCtx, cancel := context.WithTimeout(ctx, 7*time.Minute)
 	defer cancel()
-	stopAccept := context.AfterFunc(bootCtx, func() { transport.Close() })
+	stopAccept := context.AfterFunc(bootCtx, transport.close)
 	defer stopAccept()
 
-	args := machineArgs(sp, transport.Addr().String(), filepath.Join(stage, "uefi-code.fd"), pin.Name(), bootDefault)
+	args := machineArgs(sp, transport.chardev, filepath.Join(stage, "uefi-code.fd"), pin.Name(), bootDefault)
 	cmd := exec.CommandContext(bootCtx, qemu, args...)
 	cmd.Dir = stage
 	log, err := os.OpenFile(filepath.Join(stage, "rekey-qemu.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -69,7 +69,7 @@ func (s Store) rekeyWindowsRestore(ctx context.Context, stage string, sp Spec, b
 	if err != nil {
 		return err
 	}
-	releaseVMM, err := startVMM(cmd)
+	releaseVMM, acceptGuest, err := transport.startQEMU(cmd)
 	if err != nil {
 		return err
 	}
@@ -77,12 +77,15 @@ func (s Store) rekeyWindowsRestore(ctx context.Context, stage string, sp Spec, b
 	done := make(chan error, 1)
 	go func() {
 		done <- cmd.Wait()
-		transport.Close()
+		transport.close()
 	}()
 	// No runtime record, user-accessible SSH proxy, or service broker exists during rekeying.
 	monitor, err := openRestoreMonitor(qmpIn, qmpOut)
 	if err == nil {
-		err = waitForRestoredWindowsKeys(bootCtx, transport, config)
+		var connection net.Conn
+		if connection, err = acceptGuest(); err == nil {
+			err = waitForRestoredWindowsKeys(bootCtx, connection, config)
+		}
 	}
 	if err == nil {
 		err = monitor.execute("system_powerdown", nil)
@@ -110,11 +113,7 @@ func (s Store) rekeyWindowsRestore(ctx context.Context, stage string, sp Spec, b
 	}
 }
 
-func waitForRestoredWindowsKeys(ctx context.Context, transport *net.TCPListener, config *ssh.ClientConfig) error {
-	connection, err := transport.AcceptTCP()
-	if err != nil {
-		return err
-	}
+func waitForRestoredWindowsKeys(ctx context.Context, connection net.Conn, config *ssh.ClientConfig) error {
 	defer connection.Close()
 	stop := context.AfterFunc(ctx, func() { connection.Close() })
 	defer stop()

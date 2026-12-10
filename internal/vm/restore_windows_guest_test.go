@@ -41,6 +41,10 @@ func TestPrivateRestoreWaitsForFreshHostAndClientKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer guest.Close()
+	connection, err := address.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
 	result := make(chan error, 1)
 	go func() {
 		result <- func() error {
@@ -87,7 +91,7 @@ func TestPrivateRestoreWaitsForFreshHostAndClientKeys(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	config := &ssh.ClientConfig{User: "agent", Auth: []ssh.AuthMethod{ssh.PublicKeys(client)}, HostKeyCallback: ssh.FixedHostKey(newHost.PublicKey())}
-	if err := waitForRestoredWindowsKeys(ctx, address, config); err != nil {
+	if err := waitForRestoredWindowsKeys(ctx, connection, config); err != nil {
 		t.Fatal(err)
 	}
 	select {

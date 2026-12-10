@@ -113,6 +113,23 @@ jobs:
           sg kvm -c "python3 scripts/test-services.py /usr/local/bin/karibako '$base'"
           sg kvm -c "python3 scripts/test-registry-cache.py /usr/local/bin/karibako '$base' '$(command -v go)'"
           sg kvm -c "python3 scripts/test-upgrade.py /usr/local/bin/karibako '$PWD/build/linux-amd64/karibako' '$base'"
+      - name: Upgrade a live sandbox started by the published release
+        run: |
+          # The published supervisor keeps its own QEMU control channel while the candidate CLI drives it.
+          release=$(sed -n 's/^release=//p' install.sh)
+          installed=$(dirname "$(readlink -f /usr/local/bin/karibako)")
+          previous=$(mktemp -d)
+          for file in karibako-linux-amd64.tar.gz karibako-linux-amd64.tar.gz.sha256; do
+            curl -fsSL --retry 3 -o "$previous/$file" "https://github.com/junzhengca/karibako/releases/download/$release/$file"
+          done
+          (cd "$previous" && sha256sum -c karibako-linux-amd64.tar.gz.sha256 && tar -xzf karibako-linux-amd64.tar.gz && mkdir apks)
+          while read -r hash name; do
+            cp "$installed/apks/$name" "$previous/apks/" 2>/dev/null ||
+              curl -fsSL --retry 3 -o "$previous/apks/$name" "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/$name"
+          done < "$previous/apks.sha256"
+          (cd "$previous/apks" && sha256sum -c ../apks.sha256)
+          base=$(sg kvm -c '/usr/local/bin/karibako image pull --offline')
+          sg kvm -c "python3 scripts/test-upgrade.py '$previous/karibako' '$PWD/build/linux-amd64/karibako' '$base'"
 
   fedora-kvm:
     runs-on: ubuntu-24.04

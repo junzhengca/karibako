@@ -84,7 +84,7 @@ func TestIntelHVFAlpineRootMountStall(t *testing.T) {
 
 func TestIntelHVFTimerRecoveryOnlyChangesTimingAndAcceleration(t *testing.T) {
 	sp := Spec{Name: "box", CPUs: 2, MemoryMiB: 1024}
-	normal := machineArgs(sp, "127.0.0.1:32123", "", "", bootDefault)
+	normal := machineArgs(sp, "socket,id=control,fd=3", "", "", bootDefault)
 	withoutHPET := slices.Clone(normal)
 	software := slices.Clone(normal)
 	if Accelerator == "hvf" && GuestArch == "amd64" {
@@ -104,7 +104,7 @@ func TestIntelHVFTimerRecoveryOnlyChangesTimingAndAcceleration(t *testing.T) {
 		{bootWithoutHPET, withoutHPET},
 		{bootSoftware, software},
 	} {
-		got := machineArgs(sp, "127.0.0.1:32123", "", "", tc.mode)
+		got := machineArgs(sp, "socket,id=control,fd=3", "", "", tc.mode)
 		if !slices.Equal(got, tc.args) {
 			t.Errorf("unexpected %s recovery command %v, want %v", tc.mode, got, tc.args)
 		}
@@ -131,7 +131,7 @@ func TestBootTimeoutForSoftwareRecovery(t *testing.T) {
 }
 
 func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
-	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "127.0.0.1:32123", "/fw/code.fd", "", bootDefault)
+	args := machineArgs(Spec{CPUs: 2, MemoryMiB: 1024}, "socket,id=control,fd=3", "/fw/code.fd", "", bootDefault)
 	if Accelerator == "whpx" && slices.Contains(args, "-cpu") {
 		t.Fatalf("Linux guests on WHPX must keep the default CPU profile: %v", args)
 	}
@@ -164,7 +164,7 @@ func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
 
 func TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC(t *testing.T) {
 	sp := Spec{Name: "win-dev", CPUs: 4, MemoryMiB: 4096, GuestOS: project.GuestWindows, Firmware: project.FirmwareUEFI}
-	args := machineArgs(sp, "127.0.0.1:41234", `C:\QEMU,v11\share\edk2-x86_64-code.fd`, `C:\base,images\windows.qcow2`, bootDefault)
+	args := machineArgs(sp, "socket,id=control,fd=3", `C:\QEMU,v11\share\edk2-x86_64-code.fd`, `C:\base,images\windows.qcow2`, bootDefault)
 	if slices.Contains(args, "-boot") {
 		t.Fatalf("unexpected legacy -boot flag in UEFI args: %v", args)
 	}
@@ -191,7 +191,7 @@ func TestWindowsGuestMachineArgsUseUEFIAndLocaltimeWithoutNIC(t *testing.T) {
 		}
 	}
 
-	bios := machineArgs(Spec{Name: "win-bios", CPUs: 4, MemoryMiB: 4096, GuestOS: project.GuestWindows, Firmware: project.FirmwareBIOS}, "127.0.0.1:41234", "", `C:\images\windows.qcow2`, bootDefault)
+	bios := machineArgs(Spec{Name: "win-bios", CPUs: 4, MemoryMiB: 4096, GuestOS: project.GuestWindows, Firmware: project.FirmwareBIOS}, "socket,id=control,fd=3", "", `C:\images\windows.qcow2`, bootDefault)
 	if !slices.Contains(bios, "-boot") || !slices.Contains(bios, "base=localtime,driftfix=slew") {
 		t.Fatalf("unexpected Windows BIOS args: %v", bios)
 	}

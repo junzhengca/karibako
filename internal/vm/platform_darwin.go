@@ -77,11 +77,17 @@ func killVMM(cmd *exec.Cmd) {
 	}
 }
 
-// GuardVMM starts argv inheriting stdio FDs and terminates it with SIGKILL
+// GuardVMM starts argv inheriting stdio FDs (and a control socket on descriptor 3) and terminates it with SIGKILL
 // if parentPID exits before argv finishes.
 func GuardVMM(parentPID int, argv []string) error {
 	if parentPID <= 1 || len(argv) == 0 || argv[0] == "" {
 		return errors.New("invalid guard arguments")
+	}
+	// The supervisor passes QEMU's control socket as descriptor 3; check before opening anything.
+	var control []*os.File
+	var st unix.Stat_t
+	if unix.Fstat(3, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFSOCK {
+		control = []*os.File{os.NewFile(3, "control")}
 	}
 	kq, err := unix.Kqueue()
 	if err != nil {
@@ -110,6 +116,7 @@ func GuardVMM(parentPID int, argv []string) error {
 	child.Stdin = os.Stdin
 	child.Stdout = os.Stdout
 	child.Stderr = os.Stderr
+	child.ExtraFiles = control
 	if err := child.Start(); err != nil {
 		return err
 	}

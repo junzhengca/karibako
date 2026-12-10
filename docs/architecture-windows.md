@@ -21,7 +21,7 @@ flowchart TB
             Job["Windows Job Object (KILL_ON_JOB_CLOSE)"]
             Mgmt["HTTP Control API (127.0.0.1:0, Bearer token)"]
             SSHProxy["SSH TCP Proxy (127.0.0.1:0)"]
-            MuxClient["yamux Client (transport 127.0.0.1:0)"]
+            MuxClient["yamux Client (transport 127.0.0.1:0, QEMU PID only)"]
             Broker["Host HTTP Service Broker"]
             QMP["QMP Controller (stdin / stdout pipes)"]
         end
@@ -120,7 +120,7 @@ sequenceDiagram
     Sup->>QEMU: {"execute":"qmp_capabilities"}
     Sup->>Sup: Atomically write runtime.json
     QEMU->>Sup: Connect virtio-serial chardev to transport socket
-    Sup->>Sup: Close transport listener, start yamux Client
+    Sup->>Sup: Reject connections not owned by the QEMU PID, close transport listener, start yamux Client
     Guest->>Guest: First boot: user-data.sh installs git, keys, sshd, guestbridge
     Guest->>QEMU: Open /dev/vport* (org.karibako.control), start yamux Server
 
@@ -146,7 +146,7 @@ Each supervisor binds three ephemeral loopback-only sockets (`127.0.0.1:0`) and 
 
 | Listener | Purpose | Protection |
 | --- | --- | --- |
-| `transport` | Accepts the single QEMU `virtio-serial` chardev socket, then closes the listener immediately | Single-accept window; SSH and service channels enforce cryptographic credentials inside the mux |
+| `transport` | Accepts the QEMU `virtio-serial` chardev socket, then closes the listener immediately | Connections whose owning process (`GetExtendedTcpTable`) is not the QEMU child are closed, so another local process cannot take the guest bridge; `runtime.json` records `"Channel": "tcp-pid"`. Supervisors from earlier releases accept the first connection until they stop |
 | `proxy` | Accepts local SSH TCP connections from CLI commands and opens one host-to-guest `yamux` stream per connection | End-to-end Ed25519 SSH client auth and pinned Ed25519 host key verification |
 | `management` | Local HTTP API (`GET /status`, `POST /stop`, `POST /force`) | Constant-time `Authorization: Bearer <64-hex-token>` check; `/status` verifies 32-hex instance ID |
 
