@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/clierr"
+	"github.com/junzhengca/karibako/internal/durable"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
@@ -122,7 +123,7 @@ func (s Store) Checkpoint(ctx context.Context, sp Spec, name string) (string, er
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if err := os.Rename(staging, destination); err != nil {
+	if err := durable.Rename(staging, destination); err != nil {
 		return "", err
 	}
 	return destination, nil
