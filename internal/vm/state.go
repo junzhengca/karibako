@@ -127,17 +127,57 @@ type runtimeInfo struct {
 	Channel string `json:",omitempty"`
 }
 
+// Reasons StoreHomeSource reports for the selected data directory.
+const (
+	HomeFromEnv     = "KARIBAKO_HOME"
+	HomeDefault     = "default"
+	HomeLegacyCache = "legacy_cache"
+)
+
 // StoreHome resolves the selected data directory without creating it.
 func StoreHome() (string, error) {
-	h := os.Getenv("KARIBAKO_HOME")
-	if h == "" {
+	h, _, err := StoreHomeSource()
+	return h, err
+}
+
+// StoreHomeSource resolves the data directory and why it was selected. A
+// home that an earlier release created in the OS cache directory stays in
+// use, so an upgrade never moves it or hides its sandboxes.
+func StoreHomeSource() (string, string, error) {
+	if h := os.Getenv("KARIBAKO_HOME"); h != "" {
+		h, err := filepath.Abs(h)
+		return h, HomeFromEnv, err
+	}
+	if base, err := os.UserCacheDir(); err == nil && hostOS != "windows" {
+		legacy := filepath.Join(base, "Karibako")
+		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
+			return legacy, HomeLegacyCache, nil
+		}
+	}
+	h, err := defaultDataHome()
+	return h, HomeDefault, err
+}
+
+func defaultDataHome() (string, error) {
+	switch hostOS {
+	case "windows":
+		// %LocalAppData% is already a non-roaming data location.
 		base, err := os.UserCacheDir()
+		return filepath.Join(base, "Karibako"), err
+	case "darwin":
+		// Karibako itself holds the installer's releases directory.
+		base, err := os.UserHomeDir()
+		return filepath.Join(base, "Library", "Application Support", "Karibako", "data"), err
+	}
+	base := os.Getenv("XDG_DATA_HOME")
+	if !filepath.IsAbs(base) {
+		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
-		h = filepath.Join(base, "Karibako")
+		base = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Abs(h)
+	return filepath.Join(base, "karibako"), nil
 }
 
 func Open() (Store, error) {

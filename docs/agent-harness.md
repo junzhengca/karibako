@@ -117,7 +117,7 @@ karibako export agent-1234 --json
 ```json
 {
   "generation": "c94ccab9…",
-  "directory": "/home/me/.cache/Karibako/exports/agent-1234/c94ccab9…",
+  "directory": "/home/me/.local/share/karibako/exports/agent-1234/c94ccab9…",
   "commit_ref": "refs/karibako/exports/agent-1234/c94ccab9…/117f103f…"
 }
 ```
@@ -125,11 +125,11 @@ karibako export agent-1234 --json
 Each export creates a new immutable generation. `commit_ref` is present when commits were exported. Fetch it from the staging repository in the data home into your checkout to review the agent's branch without touching your working tree:
 
 ```sh
-git fetch "${KARIBAKO_HOME:-$HOME/.cache/Karibako}/staging.git" "$commit_ref"
+git fetch "${KARIBAKO_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/karibako}/staging.git" "$commit_ref"
 git diff HEAD FETCH_HEAD
 ```
 
-Use `$HOME/Library/Caches/Karibako` as the default data home on macOS. The examples derive the data home from `directory` instead. `karibako review NAME` shows the latest exported commits and diff, and `karibako fetch-artifact NAME GENERATION report.txt DEST` copies one verified artifact.
+Use `$HOME/Library/Application Support/Karibako/data` as the default data home on macOS. `karibako install versions` reports the data home in use, including one kept in the cache directory from an earlier release. The examples derive the data home from `directory` instead. `karibako review NAME` shows the latest exported commits and diff, and `karibako fetch-artifact NAME GENERATION report.txt DEST` copies one verified artifact.
 
 ## Clean up safely
 

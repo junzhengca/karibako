@@ -6,17 +6,15 @@ Karibako keeps all sandbox data for one host user in a single directory, the dat
 
 | Host | Default data home |
 | --- | --- |
-| Linux and WSL2 | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` |
-| macOS | `~/Library/Caches/Karibako` |
+| Linux and WSL2 | `${XDG_DATA_HOME:-$HOME/.local/share}/karibako` |
+| macOS | `~/Library/Application Support/Karibako/data` |
 | Windows | `%LOCALAPPDATA%\Karibako` |
+
+Releases before this change used the operating system's cache directory: `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` on Linux and `~/Library/Caches/Karibako` on macOS. If that directory exists, Karibako keeps using it, even if a directory later appears at the new location. Upgrading moves nothing, so running sandboxes, exports, and staging refs keep working. `karibako install versions` reports the selected `data_home` and its `data_home_source`: `KARIBAKO_HOME`, `default`, or `legacy_cache`.
 
 Set `KARIBAKO_HOME` to use another directory. Karibako resolves a relative value against the current directory, so use an absolute path. Each command and the public installers work only with the selected data home. Sandboxes in another data home do not appear in `karibako list`. Set the same value in every shell that runs Karibako and when you rerun the installer.
 
-The Linux and macOS defaults are in the operating system's cache directory. Cache cleaners, storage cleanup tools, and scripts that clear `~/.cache` or `~/Library/Caches` treat that directory as safe to delete. The data home can hold the only copy of unexported work. To keep new sandboxes out of the cache directory, choose a data home before you create the first sandbox:
-
-```sh
-export KARIBAKO_HOME="$HOME/.local/share/karibako"
-```
+If `data_home_source` is `legacy_cache`, your data home is still in the operating system's cache directory. Cache cleaners, storage cleanup tools, and scripts that clear `~/.cache` or `~/Library/Caches` treat that directory as safe to delete. The data home can hold the only copy of unexported work. Exclude it from such cleanup, back it up, or move its sandboxes to a data home at the new location as described below. To import them there, set `KARIBAKO_HOME` to the new location. Karibako selects the new location by default only after the old directory is gone, so delete it only after every sandbox, export, and artifact you need has been moved.
 
 Do not move or rename an existing data home. Each sandbox disk refers to its base image by absolute path, and the SSH configuration printed by `karibako ssh-config` contains absolute paths into the data home. To use a new data home, move each sandbox with [`archive` and `import-archive`](#move-a-sandbox-to-another-data-home).
 
@@ -89,7 +87,8 @@ A backup must be restored to the same data home path on the same host, because s
 On Linux, WSL2, or macOS, select the data home and list the running sandboxes:
 
 ```sh
-home="${KARIBAKO_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/Karibako}"   # macOS: $HOME/Library/Caches/Karibako
+karibako install versions   # copy its data_home value
+home="/path/from/data_home"
 karibako list --state running
 ```
 
@@ -105,7 +104,7 @@ To restore, stop all sandboxes in the data home if it still exists and move it a
 
 ```sh
 mv "$home" "$home.old"            # only if it still exists
-mkdir -m 0700 "$home"
+mkdir -p -m 0700 "$home"
 tar -C "$home" -xpf "$HOME/karibako-backup.tar"
 karibako list
 ```

@@ -21,8 +21,9 @@ func TestInstallVersionsDoesNotCreateDataHome(t *testing.T) {
 	}
 	var report struct {
 		DataHome string `json:"data_home"`
+		Source   string `json:"data_home_source"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.DataHome != home {
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.DataHome != home || report.Source != "KARIBAKO_HOME" {
 		t.Fatalf("unexpected inventory: %s (%v)", out.Bytes(), err)
 	}
 	if _, err := os.Stat(home); !errors.Is(err, os.ErrNotExist) {

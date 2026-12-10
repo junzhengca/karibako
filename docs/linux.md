@@ -41,7 +41,7 @@ You should see `x86_64`, group `kvm`, a readable/writable `/dev/kvm` character d
 
 Karibako invokes `qemu-system-x86_64` directly as your regular user rather than through `libvirtd`:
 
-- **Ubuntu (AppArmor):** Default `libvirtd` AppArmor profiles do not confine user-launched QEMU processes, so private `0700` directories under `$KARIBAKO_HOME` (`~/.cache/Karibako`) work without custom profiles.
+- **Ubuntu (AppArmor):** Default `libvirtd` AppArmor profiles do not confine user-launched QEMU processes, so private `0700` directories under `$KARIBAKO_HOME` (`~/.local/share/karibako`) work without custom profiles.
 - **Fedora (SELinux):** Interactive user-launched QEMU runs in the user's normal domain (`unconfined_t`) and accesses `0700` `$KARIBAKO_HOME` files directly without `svirt_image_t` relabeling. If you run Karibako under a custom confined SELinux user role, allow `qemu-system-x86_64` read/write access to `/dev/kvm` and `$KARIBAKO_HOME`.
 
 ## Build and verify from source
