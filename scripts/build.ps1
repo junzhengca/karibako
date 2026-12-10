@@ -40,7 +40,10 @@ try {
         if ($LASTEXITCODE -eq 0 -and $head) { $commit = $head }
         $date = & git log -1 --format=%cI 2>$null
         if ($LASTEXITCODE -eq 0 -and $date) { $buildDate = $date }
-    } catch {}
+    } catch {
+        # A source tree without git still builds; the metadata stays 'unknown'.
+        Write-Verbose "Git metadata unavailable: $_"
+    }
     $modules = @()
     foreach ($spec in @(
         @{ goos = 'windows'; cmd = 'karibako'; binary = 'karibako.exe'; linkFlags = @('-ldflags', "-X main.version=$Version -X main.commit=$commit -X main.buildDate=$buildDate") },

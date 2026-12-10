@@ -71,9 +71,36 @@ func (d *diagnostic) Write(p []byte) (int, error) {
 	}
 	return n, nil
 }
+
+// drain keeps consuming output after out fails, such as on a full disk. An SSH
+// session stops reading at the first write error, which leaves the guest
+// command blocked on a full channel and the transfer hung.
+type drain struct {
+	out io.Writer
+	n   int64
+	err error
+}
+
+func (d *drain) Write(p []byte) (int, error) {
+	d.n += int64(len(p))
+	if d.err == nil {
+		_, d.err = d.out.Write(p)
+	}
+	return len(p), nil
+}
+
 func execute(run Remote, args []string, in io.Reader, out io.Writer) error {
 	var d diagnostic
-	if err := run(args, in, out, &d); err != nil {
+	o := &drain{out: out}
+	err := run(args, in, o, &d)
+	if full := clierr.FullDisk(o.err); full != nil {
+		full.Needed = o.n // the whole output, counted while draining
+		return full
+	}
+	if o.err != nil {
+		err = o.err
+	}
+	if err != nil {
 		return fmt.Errorf("%s: %w (%q)", args[0], err, d.String())
 	}
 	return nil
