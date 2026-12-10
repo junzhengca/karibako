@@ -250,6 +250,7 @@ bystander-check = {bystander_argv}
             else:
                 cli("create", name, *options)
             guest(name, "test", "-f", "/tmp/custom-config-loaded")
+            assert b"guest bridge protocol: version 1, capabilities [ssh services]\n" in (disks / name / "supervisor.log").read_bytes()
             boots[name] = uuid.UUID(guest(name, "cat", boot_id).decode())
             if qualification_boots is not None:
                 accelerator = "kvm"

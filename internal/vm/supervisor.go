@@ -14,11 +14,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/hashicorp/yamux"
+	"github.com/junzhengca/karibako/internal/bridgeproto"
 	"github.com/junzhengca/karibako/internal/broker"
 	"github.com/junzhengca/karibako/internal/project"
 	"golang.org/x/crypto/ssh"
@@ -133,6 +136,31 @@ func waitBridgeReady(mux *yamux.Session, ready chan struct{}) {
 			}
 		}
 	}()
+}
+
+// negotiateBridge offers the protocol hello on the session's first stream and
+// returns the negotiated capabilities. A v0.2-beta guestbridge forwards that
+// stream to sshd, so an SSH banner, a closed stream or silence selects the
+// legacy protocol, which has every capability this supervisor offers.
+func negotiateBridge(mux *yamux.Session, log io.Writer) ([]string, error) {
+	offer := bridgeproto.Hello{Version: bridgeproto.Version, Capabilities: []string{bridgeproto.CapSSH, bridgeproto.CapServices}}
+	stream, err := mux.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer stream.Close()
+	_ = stream.SetDeadline(time.Now().Add(10 * time.Second))
+	reply, err := bridgeproto.Offer(stream, offer)
+	var netErr net.Error
+	if errors.Is(err, bridgeproto.ErrLegacy) || errors.As(err, &netErr) && netErr.Timeout() {
+		fmt.Fprintln(log, "guest bridge protocol: legacy (guestbridge sent no hello)")
+		return offer.Capabilities, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("guest bridge hello: %w", err)
+	}
+	fmt.Fprintf(log, "guest bridge protocol: version %d, capabilities [%s]\n", reply.Version, strings.Join(reply.Capabilities, " "))
+	return reply.Capabilities, nil
 }
 
 func controlHandler(token, id string, shutdown func(bool), ready <-chan struct{}, revoke func(string) error, forwards *managedForwards) http.Handler {
@@ -358,10 +386,24 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 			return
 		}
 		defer mux.Close()
-		waitBridgeReady(mux, ready)
-		if len(sp.Services) != 0 {
-			go serveServices(mux, &bindings, dir, sp)
-		}
+		pinged := make(chan struct{})
+		waitBridgeReady(mux, pinged)
+		go func() {
+			select {
+			case <-pinged:
+			case <-mux.CloseChan():
+				return
+			}
+			capabilities, err := negotiateBridge(mux, os.Stderr)
+			if err != nil {
+				bridgeErr <- err
+				return
+			}
+			if len(sp.Services) != 0 && slices.Contains(capabilities, bridgeproto.CapServices) {
+				go serveServices(mux, &bindings, dir, sp)
+			}
+			close(ready)
+		}()
 		for {
 			local, err := proxy.Accept()
 			if err != nil {

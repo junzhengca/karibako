@@ -25,6 +25,15 @@ def verify(previous, candidate, image, install):
             raise RuntimeError(f"{argv} returned {result.returncode}\n{result.stdout}\n{result.stderr}")
         return result.stdout.strip()
 
+    def start(name):
+        log = state / "instances" / name / "supervisor.log"
+        offset = log.stat().st_size if log.exists() else 0
+        run(candidate, "start", name)
+        with log.open("rb") as written:
+            written.seek(offset)
+            tail = written.read().decode(errors="replace")
+        assert f"guest bridge protocol: {protocol}\n" in tail, (protocol, tail)
+
     try:
         images = state / "images"
         images.mkdir()
@@ -61,6 +70,11 @@ executable = true
             "prepare", nonce)
         head = run(previous, "exec", "upgrade", "--", "git", "rev-parse", "HEAD")
         boot_id = run(previous, "exec", "upgrade", "--", "cat", "/proc/sys/kernel/random/boot_id")
+        # Guests keep the guest bridge of the release that created them. v0.2-beta has no hello
+        # and its supervisor logs no protocol, so the candidate must take the legacy path.
+        log = (state / "instances/upgrade/supervisor.log").read_text(errors="replace")
+        hello = "guest bridge protocol: version 1," in log
+        protocol = "version 1, capabilities [ssh services]" if hello else "legacy (guestbridge sent no hello)"
 
         if install:
             subprocess.run(install, env=env, check=True, timeout=1200)
@@ -93,7 +107,7 @@ executable = true
         assert run(candidate, "exec", "upgrade", "--", "cat", "/proc/sys/kernel/random/boot_id") == boot_id
         run(candidate, "destroy", "upgrade", expected=125)
         run(candidate, "stop", "upgrade")
-        run(candidate, "start", "upgrade")
+        start("upgrade")
         # The exclusive lock taken by stop and start persists the unversioned record's migration.
         migrated = state / "instances/upgrade/instance.json"
         assert json.loads(migrated.read_text()).get("state_version", 0) >= 1, migrated.read_text()
@@ -106,14 +120,14 @@ executable = true
         run(candidate, "destroy", "upgrade")
 
         assert not json.loads(run(candidate, "inspect", "kept"))["running"]
-        run(candidate, "start", "kept")
+        start("kept")
         assert run(candidate, "exec", "kept", "--", "git", "rev-parse", "HEAD") == kept_head
         assert run(candidate, "exec", "kept", "--", "cat", "/home/agent/pack-ready") == "ready"
         run(candidate, "destroy", "kept")
         generation = kept_artifact.parent.parent.name
         assert run(candidate, "verify-export", "kept", generation) == f"Verified export kept/{generation}"
         run(candidate, "restore", "saved", "restored")
-        run(candidate, "start", "restored")
+        start("restored")
         assert run(candidate, "exec", "restored", "--", "git", "rev-parse", "HEAD") == kept_head
         run(candidate, "destroy", "restored", "--discard")
         # The candidate resolves the installed pack for new sandboxes.
@@ -140,7 +154,7 @@ executable = true
             if obj.is_file():
                 obj.chmod(stat.S_IREAD | stat.S_IWRITE)
     shutil.rmtree(fixture)
-    print("Passed upgrade with a live supervisor, stopped sandbox, checkpoint, export, pack, guarded destroy and artifact recovery")
+    print(f"Passed upgrade with a live supervisor, stopped sandbox, checkpoint, export, pack, guarded destroy, artifact recovery and guest bridge protocol {protocol}")
 
 
 if __name__ == "__main__":

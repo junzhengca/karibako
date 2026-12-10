@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/yamux"
+	"github.com/junzhengca/karibako/internal/bridgeproto"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
@@ -257,6 +258,70 @@ func TestSupervisorMuxSurvivesSlowGuestBoot(t *testing.T) {
 	}
 	if cfg.StreamOpenTimeout != 0 {
 		t.Fatalf("supervisor yamux StreamOpenTimeout = %v, want 0", cfg.StreamOpenTimeout)
+	}
+}
+
+func TestNegotiateBridgeWithCurrentAndLegacyGuests(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		guest func(net.Conn)
+		log   string
+		caps  []string
+		fails bool
+	}{
+		{name: "current", guest: func(s net.Conn) { _, _ = bridgeproto.Answer(s, []string{bridgeproto.CapSSH, bridgeproto.CapServices}) },
+			log: "guest bridge protocol: version 1, capabilities [ssh services]\n", caps: []string{"ssh", "services"}},
+		{name: "ssh only", guest: func(s net.Conn) { _, _ = bridgeproto.Answer(s, []string{bridgeproto.CapSSH}) },
+			log: "guest bridge protocol: version 1, capabilities [ssh]\n", caps: []string{"ssh"}},
+		// v0.2-beta guestbridge forwards the hello stream to sshd, or closes it before sshd listens.
+		{name: "legacy sshd", guest: func(s net.Conn) { go io.Copy(io.Discard, s); _, _ = io.WriteString(s, "SSH-2.0-OpenSSH_9.9\r\n") },
+			log: "guest bridge protocol: legacy (guestbridge sent no hello)\n", caps: []string{"ssh", "services"}},
+		{name: "legacy closed", guest: func(net.Conn) {},
+			log: "guest bridge protocol: legacy (guestbridge sent no hello)\n", caps: []string{"ssh", "services"}},
+		{name: "unoffered capability", fails: true, guest: func(s net.Conn) {
+			if _, err := bridgeproto.Read(s); err == nil {
+				_ = bridgeproto.Write(s, bridgeproto.Hello{Version: 1, Capabilities: []string{"ssh", "raw-disk"}})
+			}
+		}},
+		{name: "oversized reply", fails: true, guest: func(s net.Conn) {
+			if _, err := bridgeproto.Read(s); err == nil {
+				_, _ = io.WriteString(s, bridgeproto.Magic+"\xff\xff")
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, guest := net.Pipe()
+			go func() {
+				mux, err := yamux.Server(guest, nil)
+				if err != nil {
+					return
+				}
+				defer mux.Close()
+				stream, err := mux.Accept()
+				if err != nil {
+					return
+				}
+				tc.guest(stream)
+				stream.Close()
+				<-mux.CloseChan()
+			}()
+			mux, err := yamux.Client(host, supervisorMuxConfig())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mux.Close()
+			var log strings.Builder
+			caps, err := negotiateBridge(mux, &log)
+			if tc.fails {
+				if err == nil || log.Len() != 0 {
+					t.Fatalf("accepted a bad hello: %v %q", caps, log.String())
+				}
+				return
+			}
+			if err != nil || !slices.Equal(caps, tc.caps) || log.String() != tc.log {
+				t.Fatalf("negotiateBridge = %v, %v, log %q", caps, err, log.String())
+			}
+		})
 	}
 }
 

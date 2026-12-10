@@ -78,3 +78,4 @@ nav:
       - architecture-windows.md
       - threat-model.md
       - releases.md
+      - guest-bridge-protocol.md
