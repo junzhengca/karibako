@@ -27,6 +27,7 @@ on:
       - 'scripts/test-services.py'
       - 'scripts/test-registry-cache.py'
       - 'scripts/test-upgrade.py'
+      - 'scripts/test-chaos.py'
       - 'scripts/fetch-release.sh'
       - 'examples/agent-harness/**'
   pull_request:
@@ -43,6 +44,9 @@ on:
       version:
         required: true
         type: string
+  # Nightly: the long chaos run below, plus the rest of the Linux suite on main.
+  schedule:
+    - cron: '17 6 * * *'
 
 permissions:
   contents: read
@@ -209,3 +213,33 @@ jobs:
           base=$("$cli" image pull --config "$RUNNER_TEMP/guest.toml")
           sg kvm -c "python3 scripts/test-sandbox-linux.py '$cli' '$base' --distro '$DISTRO'"
           sg kvm -c "python3 scripts/test-services.py '$cli' '$base' --distro '$DISTRO'"
+
+  chaos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - name: Install headless QEMU host tools
+        timeout-minutes: 10
+        run: |
+          test -c /dev/kvm
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils openssh-client
+          sudo usermod -aG kvm "$USER"
+      - name: Build CLI
+        timeout-minutes: 3
+        run: sh scripts/build-linux.sh
+      - name: Kill mutating commands at random points and check recovery
+        env:
+          ROUNDS: ${{ github.event_name == 'schedule' && 6 || 1 }}
+        run: |
+          # The printed seed replays a failure: add --seed SEED --rounds N --only CASE.
+          export KARIBAKO_HOME="$RUNNER_TEMP/images-home"
+          cli="$PWD/build/linux-amd64/karibako"
+          base=$("$cli" image pull)
+          sg kvm -c "python3 scripts/test-chaos.py '$cli' '$base' --rounds $ROUNDS"

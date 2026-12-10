@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/junzhengca/karibako/internal/project"
 )
 
 func TestImportArchiveProtectsConflictingSandbox(t *testing.T) {
@@ -46,5 +48,30 @@ func TestArchiveOverlayRejectsExternalDataBeforeQEMU(t *testing.T) {
 	}
 	if err := validateArchiveOverlayHeader(file); err == nil || !strings.Contains(err.Error(), "external data") {
 		t.Fatalf("external qcow2 payload = %v", err)
+	}
+}
+
+func TestPrepareNamesRecoveryForInterruptedCreate(t *testing.T) {
+	t.Setenv("KARIBAKO_HOME", filepath.Join(t.TempDir(), "state"))
+	s, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := s.Dir("half")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeSpec(filepath.Join(dir, "instance.json"), Spec{Name: "half", ID: newID()}); err != nil {
+		t.Fatal(err)
+	}
+	config := project.DefaultConfig(project.GuestLinux)
+	if _, err := s.Prepare("half", "", "", "", "", config, nil); err == nil || !strings.Contains(err.Error(), "`karibako destroy half --discard`") {
+		t.Fatalf("unimported sandbox = %v", err)
+	}
+	if err := writeSpec(filepath.Join(dir, "instance.json"), Spec{Name: "half", ID: newID(), Imported: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Prepare("half", "", "", "", "", config, nil); err == nil || strings.Contains(err.Error(), "destroy") {
+		t.Fatalf("imported sandbox = %v", err)
 	}
 }

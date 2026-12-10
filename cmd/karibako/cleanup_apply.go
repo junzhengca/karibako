@@ -101,6 +101,10 @@ func applyCleanupCandidate(ctx context.Context, s vm.Store, candidate cleanupCan
 		return errors.New("sandbox name now belongs to a different instance")
 	}
 	_, updated, err := s.StoppedOverlay(sp)
+	if errors.Is(err, vm.ErrSandboxRunning) {
+		// A killed apply leaves its guest check running, so name the way back.
+		return fmt.Errorf("%w; it was kept, so to remove it run `karibako stop %s` and preview again", err, sp.Name)
+	}
 	if err != nil {
 		return err
 	}

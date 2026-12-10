@@ -419,3 +419,25 @@ func TestBridgeStatusRequiresSecretAndReadiness(t *testing.T) {
 	close(ready)
 	check("secret", http.StatusNoContent)
 }
+
+func TestPowerdownRepeatsOnceGuestIsReady(t *testing.T) {
+	calls := make(chan struct{}, 2)
+	powerdown := func() { calls <- struct{}{} }
+	ready, done := make(chan struct{}), make(chan struct{})
+	defer close(done)
+	powerdownOnceReady(powerdown, ready, done)
+	<-calls
+	close(ready)
+	select {
+	case <-calls:
+	case <-time.After(5 * time.Second):
+		t.Fatal("powerdown was not repeated after the guest became ready")
+	}
+	powerdownOnceReady(powerdown, ready, done)
+	<-calls
+	select {
+	case <-calls:
+		t.Fatal("ready guest received a repeated powerdown")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
