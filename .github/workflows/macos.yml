@@ -86,7 +86,9 @@ jobs:
     if: needs.changes.outputs.macos == 'true'
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
-    timeout-minutes: ${{ matrix.arch == 'amd64' && needs.changes.outputs.lifecycle == 'true' && 42 || 35 }}
+    # Intel needs ~20 minutes before the 23-minute lifecycle step. Leave room for that step's own
+    # timeout to fire, so the test prints its console and supervisor logs instead of losing the job's log.
+    timeout-minutes: ${{ matrix.arch == 'amd64' && needs.changes.outputs.lifecycle == 'true' && 50 || 35 }}
     strategy:
       fail-fast: false
       matrix:
