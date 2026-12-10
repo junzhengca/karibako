@@ -44,6 +44,29 @@ func wrapAndroidProcess(cmd *exec.Cmd) error {
 	return nil
 }
 
+// androidHostEnv keeps only the host variables the emulator needs, so host
+// secrets never reach a process that the guest drives over ADB.
+func androidHostEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		upper := strings.ToUpper(name) // Windows names are case-insensitive.
+		switch upper {
+		case "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", "TZ",
+			"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR",
+			"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "USERNAME", "USERPROFILE",
+			"HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",
+			"PROGRAMFILES(X86)", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS":
+			env = append(env, kv)
+		default:
+			if strings.HasPrefix(upper, "LC_") {
+				env = append(env, kv)
+			}
+		}
+	}
+	return env
+}
+
 func prepareAndroidKey(dir string) ([]byte, error) {
 	sdk := os.Getenv("ANDROID_HOME")
 	adb := filepath.Join(sdk, "platform-tools", "adb"+executableSuffix)
@@ -138,7 +161,7 @@ func startAndroid(dir, image string) (*androidEmulator, error) {
 		"-wifi-user-mode-options", "restrict=on,ipv6=off")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = home, log, log
 	notificationPort := strconv.Itoa(notifications.Addr().(*net.TCPAddr).Port)
-	cmd.Env = append(os.Environ(), "ANDROID_HOME="+sdk, "ANDROID_SDK_ROOT="+sdk,
+	cmd.Env = append(androidHostEnv(), "ANDROID_HOME="+sdk, "ANDROID_SDK_ROOT="+sdk,
 		"ANDROID_USER_HOME="+home, "ANDROID_AVD_HOME="+home, "ANDROID_EMULATOR_HOME="+home,
 		"ANDROID_EMULATOR_FEATURES=", "ADB_SERVER_SOCKET=tcp:127.0.0.1:"+notificationPort,
 		"ADB_VENDOR_KEYS=", "ANDROID_ADB_SERVER_ADDRESS=127.0.0.1", "ANDROID_ADB_SERVER_PORT="+notificationPort)
