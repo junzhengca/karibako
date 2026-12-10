@@ -25,9 +25,17 @@ theme:
         icon: material/brightness-4
         name: Switch to light theme
   features:
+    - content.code.copy
     - content.action.edit
     - navigation.sections
     - search.highlight
+extra_css:
+  - assets/extra.css
+extra_javascript:
+  - assets/extra.js
+markdown_extensions:
+  # md_in_html renders the Markdown inside the home page's centered hero.
+  - md_in_html
 hooks:
   - hooks.py
 plugins:

@@ -1,0 +1,21 @@
+/* Follow the site's palette toggle for images marked with GitHub's theme fragments, so docs/ switches on both. */
+[data-md-color-scheme="default"] img[src$="#gh-dark-mode-only"],
+[data-md-color-scheme="slate"] img[src$="#gh-light-mode-only"] {
+  display: none;
+}
+
+/* Underline links in running text so they don't rely on color alone (WCAG 1.4.1). */
+.md-typeset p a:not(.md-button),
+.md-typeset li a {
+  text-decoration: underline;
+}
+
+/* The theme's default copyright gray fails WCAG AA contrast on the footer. */
+.md-copyright {
+  color: var(--md-footer-fg-color--light);
+}
+
+/* Outlined buttons default to the indigo primary color, which is too dark on the slate background. */
+[data-md-color-scheme="slate"] .md-typeset .md-button:not(.md-button--primary) {
+  color: var(--md-typeset-a-color);
+}
