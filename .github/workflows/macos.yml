@@ -134,7 +134,11 @@ jobs:
             sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
             sudo /opt/local/bin/port -q sync
             # Binary archives only: fail here instead of compiling for the rest of the job.
-            sudo /opt/local/bin/port -N -b install qemu
+            # Retry because a lagging mirror can 404 on an archive that was just published.
+            for attempt in 1 2 3; do
+              sudo /opt/local/bin/port -N -b install qemu && break
+              [ "$attempt" -lt 3 ] && sleep 30 || exit 1
+            done
             qemu_dir=/opt/local/bin
             echo "KARIBAKO_QEMU_DIR=$qemu_dir" >> "$GITHUB_ENV"
           fi
