@@ -463,7 +463,7 @@ if [ -z "$history_home" ]; then
     else
         login_dir=$(awk -F: -v user="$user" '$1 == user && $6 ~ /^\// {print $6; exit}' /etc/passwd)
     fi
-    if [ -n "$login_dir" ]; then history_home=$(HOME=$login_dir XDG_DATA_HOME= XDG_CACHE_HOME= sh -c "$linux_data_home"); fi
+    if [ -n "$login_dir" ]; then history_home=$(HOME=$login_dir XDG_DATA_HOME='' XDG_CACHE_HOME='' sh -c "$linux_data_home"); fi
 fi
 install_history=$(start_install_history "$history_home") || echo 'karibako setup: could not start installer history' >&2
 
