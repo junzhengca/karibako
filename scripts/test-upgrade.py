@@ -18,9 +18,6 @@ def verify(previous, candidate, image, install):
     state = fixture / "state"
     state.mkdir(mode=0o700)
     env = dict(os.environ, KARIBAKO_HOME=str(state))
-    # Guests keep the guest bridge of the release that created them; v0.2-beta's has no hello.
-    hello = b"KARIBAKO-BRIDGE\n" in (previous.parent / "guestbridge").read_bytes()
-    protocol = "version 1, capabilities [ssh services]" if hello else "legacy (guestbridge sent no hello)"
 
     def run(*argv, expected=0):
         result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=240)
@@ -35,7 +32,7 @@ def verify(previous, candidate, image, install):
         with log.open("rb") as written:
             written.seek(offset)
             tail = written.read().decode(errors="replace")
-        assert f"guest bridge protocol: {protocol}\n" in tail, tail
+        assert f"guest bridge protocol: {protocol}\n" in tail, (protocol, tail)
 
     try:
         images = state / "images"
@@ -73,6 +70,11 @@ executable = true
             "prepare", nonce)
         head = run(previous, "exec", "upgrade", "--", "git", "rev-parse", "HEAD")
         boot_id = run(previous, "exec", "upgrade", "--", "cat", "/proc/sys/kernel/random/boot_id")
+        # Guests keep the guest bridge of the release that created them. v0.2-beta has no hello
+        # and its supervisor logs no protocol, so the candidate must take the legacy path.
+        log = (state / "instances/upgrade/supervisor.log").read_text(errors="replace")
+        hello = "guest bridge protocol: version 1," in log
+        protocol = "version 1, capabilities [ssh services]" if hello else "legacy (guestbridge sent no hello)"
 
         if install:
             subprocess.run(install, env=env, check=True, timeout=1200)
@@ -152,7 +154,7 @@ executable = true
             if obj.is_file():
                 obj.chmod(stat.S_IREAD | stat.S_IWRITE)
     shutil.rmtree(fixture)
-    print("Passed upgrade with a live supervisor, stopped sandbox, checkpoint, export, pack, guarded destroy and artifact recovery")
+    print(f"Passed upgrade with a live supervisor, stopped sandbox, checkpoint, export, pack, guarded destroy, artifact recovery and guest bridge protocol {protocol}")
 
 
 if __name__ == "__main__":
