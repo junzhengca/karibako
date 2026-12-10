@@ -127,6 +127,7 @@ type options struct {
 	trackedWorktree, index bool
 	submodulePaths         []string
 	approvedPaths          []string
+	allowedSecrets         []string
 	lfs                    bool
 	workspacePaths         []string
 	bundle                 string
@@ -190,6 +191,13 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 		o.approvedPaths = append(o.approvedPaths, path)
 		return nil
 	})
+	fs.Func("allow-secret", "import `PATH` from a snapshot or --include even if it looks like a secret; repeat for each path", func(path string) error {
+		if err := workspace.ValidateApprovedPath(path); err != nil {
+			return err
+		}
+		o.allowedSecrets = append(o.allowedSecrets, path)
+		return nil
+	})
 	fs.Func("path", "keep a root-relative file or directory in a committed import; repeat for each path", func(path string) error {
 		if err := workspace.ValidateWorkspacePath(path); err != nil {
 			return err
@@ -247,6 +255,9 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	}
 	if len(o.approvedPaths) > 0 && !o.trackedWorktree {
 		return o, errors.New("--include requires --tracked-worktree")
+	}
+	if len(o.allowedSecrets) > 0 && !o.snapshot && len(o.approvedPaths) == 0 {
+		return o, errors.New("--allow-secret requires --snapshot or --include")
 	}
 	if o.lfs && (o.repo == "" || o.snapshot || o.trackedWorktree || o.index || len(o.submodulePaths) > 0) {
 		return o, errors.New("--lfs requires a committed --repo import without --snapshot, --tracked-worktree, --index, or --submodule")
@@ -409,6 +420,16 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		return sp, err
 	}
 	defer approved.Close()
+	findings, err := approved.SecretFindings()
+	if err == nil && o.snapshot {
+		_, _, findings, err = workspace.SnapshotFiles(o.repo, o.snapshotExclusions...)
+	}
+	if err == nil {
+		err = workspace.AllowSecrets(findings, o.allowedSecrets)
+	}
+	if err != nil {
+		return sp, err
+	}
 	var lfsSource *workspace.LFSSource
 	if o.lfs {
 		lfsSource, err = workspace.PrepareLFS(o.repo, o.ref)
@@ -969,7 +990,13 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return err
 			}
 			defer approved.Close()
+			secrets := []workspace.SecretFinding{}
 			if len(o.approvedPaths) > 0 {
+				findings, err := approved.SecretFindings()
+				if err != nil {
+					return err
+				}
+				secrets = append(secrets, findings...)
 				plan["included_untracked_paths"] = o.approvedPaths
 			}
 			if o.lfs {
@@ -1025,11 +1052,13 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			var measureErr error
 			if o.snapshot {
 				var files []workspace.SnapshotFile
-				files, size, err = workspace.SnapshotFiles(o.repo, o.snapshotExclusions...)
+				var findings []workspace.SecretFinding
+				files, size, findings, err = workspace.SnapshotFiles(o.repo, o.snapshotExclusions...)
 				if err != nil {
 					return fmt.Errorf("preview snapshot: %w", err)
 				}
 				plan["snapshot_files"] = files
+				secrets = append(secrets, findings...)
 				if len(o.snapshotExclusions) > 0 {
 					plan["snapshot_excludes"] = o.snapshotExclusions
 				}
@@ -1044,6 +1073,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				if err := size.Check(o.config.Limits); err != nil {
 					return err
 				}
+			}
+			if o.snapshot || len(o.approvedPaths) > 0 {
+				// The plan reports what create would stop on; it does not stop itself.
+				_ = workspace.AllowSecrets(secrets, o.allowedSecrets)
+				plan["secret_findings"] = secrets
 			}
 			if len(o.config.Forwards) > 0 {
 				plan["forwards"] = o.config.Forwards

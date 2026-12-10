@@ -156,11 +156,12 @@ To report a vulnerability, follow [SECURITY.md](../SECURITY.md). Do not open a p
 **Controls**
 
 - `--snapshot` reads only regular files and directories, never follows links, and skips `.git`. It reads through `os.OpenRoot` and refuses a file that changes during the read ([`internal/workspace/files.go`](../internal/workspace/files.go)).
-- `--exclude` omits paths, and `karibako plan --snapshot` lists every file and size before anything boots. A commit import packs objects from a fresh repository, so the checkout's config, hooks, and filters stay out.
+- Before boot, `--snapshot` and `--include` imports stop on likely secrets: `.env*`, `*.pem`, `.aws/credentials`, SSH private-key names, private-key headers, and `.npmrc` auth tokens. Content checks read at most 64 KiB per file. Each match needs `--exclude PATH` or an explicit `--allow-secret PATH` ([`internal/workspace/secrets.go`](../internal/workspace/secrets.go)).
+- `--exclude` omits paths, and `karibako plan --snapshot` lists every file, size, and secret finding before anything boots. A commit import packs objects from a fresh repository, so the checkout's config, hooks, and filters stay out.
 
 **Residual risk**
 
-- A snapshot copies ignored and untracked files, such as `.env` files or private keys, into the guest, where an agent can read and export them. Karibako does not warn about likely secrets ([#411](https://github.com/junzhengca/karibako/issues/411)).
+- A snapshot copies ignored and untracked files into the guest, where an agent can read and export them. The secret rules match common names and signatures only, so a token in an ordinary file, or a secret past the first 64 KiB, is imported without a warning. A file created after the pre-boot check is not rechecked.
 
 ## Packs, kits, and base images
 

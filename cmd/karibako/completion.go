@@ -181,7 +181,7 @@ func completionCandidates(prefix string, words []string) []string {
 	if len(words) > 0 && strings.HasPrefix(prefix, "-") {
 		switch words[0] {
 		case "plan", "create", "run", "matrix":
-			for _, flag := range strings.Fields("--cpus --memory --disk --firmware --offline --bundle --label --exclude --include --submodule --path --lfs") {
+			for _, flag := range strings.Fields("--cpus --memory --disk --firmware --offline --bundle --label --exclude --include --allow-secret --submodule --path --lfs") {
 				add(flag)
 			}
 		}

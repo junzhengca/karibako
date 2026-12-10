@@ -352,6 +352,7 @@ Snapshot explicitly imports a directory including uncommitted files.
 Repeat --exclude PATH with --snapshot to omit literal paths from preview and import.
 Repeat --submodule PATH with --repo to materialize locally available pinned submodules.
 Repeat --include PATH with --tracked-worktree to approve particular untracked files.
+Snapshot and --include stop before boot on likely secrets; repeat --allow-secret PATH to import one anyway.
 Repeat --path PATH with a committed --repo import for a sparse workspace.
 Use --lfs with a committed --repo import to materialize verified local LFS objects.
 Use --bundle PATH --ref REF with plan, create, or run to import a named ref from a local bundle.

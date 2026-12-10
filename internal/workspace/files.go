@@ -37,6 +37,7 @@ type entry struct {
 	directory, explicit bool
 	sum                 [32]byte
 	size                int64
+	secret              string
 }
 type tree map[string]*entry
 
@@ -113,25 +114,33 @@ type SnapshotFile struct {
 }
 
 // SnapshotFiles measures the same archive as snapshot import without saving
-// it or applying the import limits.
-func SnapshotFiles(dir string, exclusions ...SnapshotExclusion) ([]SnapshotFile, ImportSize, error) {
+// it or applying the import limits, and reports the files that match a
+// built-in secret rule.
+func SnapshotFiles(dir string, exclusions ...SnapshotExclusion) ([]SnapshotFile, ImportSize, []SecretFinding, error) {
 	var c counter
 	entries, err := snapshotTree(dir, &c, project.WorkspaceLimits{TransferMiB: 1 << 30, ExpandedMiB: 1 << 30, Entries: math.MaxInt}, exclusions...)
 	if err != nil {
-		return nil, ImportSize{}, err
+		return nil, ImportSize{}, nil, err
 	}
 	size := ImportSize{TransferBytes: c.n, Entries: len(entries), snapshot: true}
 	files := make([]SnapshotFile, 0, len(entries))
+	var findings []SecretFinding
 	for _, item := range entries {
 		if !item.directory {
 			files = append(files, SnapshotFile{Path: item.name, SizeBytes: item.size})
 			size.ExpandedBytes += item.size
 		}
+		if item.secret != "" {
+			findings = append(findings, SecretFinding{Path: item.name, Rule: item.secret})
+		}
 	}
 	slices.SortFunc(files, func(a, b SnapshotFile) int {
 		return strings.Compare(a.Path, b.Path)
 	})
-	return files, size, nil
+	slices.SortFunc(findings, func(a, b SecretFinding) int {
+		return strings.Compare(a.Path, b.Path)
+	})
+	return files, size, findings, nil
 }
 
 // snapshotTree reads ordinary files only and never follows a directory link.
@@ -208,10 +217,12 @@ func snapshotTree(dir string, out io.Writer, limits project.WorkspaceLimits, exc
 			return fmt.Errorf("file changed while reading %q", name)
 		}
 		digest := sha256.New()
-		if _, err := io.CopyN(io.MultiWriter(tw, digest), f, h.Size); err != nil {
+		var head headBuffer
+		if _, err := io.CopyN(io.MultiWriter(tw, digest, &head), f, h.Size); err != nil {
 			return err
 		}
 		copy(e.sum[:], digest.Sum(nil))
+		e.secret = secretRule(name, head.b)
 		return nil
 	})
 	if err != nil {
