@@ -31,11 +31,18 @@ on:
         description: Version to embed in the release bundle (for example v0.1.0-preview.1)
         required: true
         type: string
+      hvf_evidence:
+        description: Link to the macOS HVF lifecycle evidence for an architecture whose runner lacks HVF (see docs/releases.md)
+        required: false
+        type: string
   # The release workflow calls this with the tag so every bundle comes from one commit.
   workflow_call:
     inputs:
       version:
         required: true
+        type: string
+      hvf_evidence:
+        required: false
         type: string
 
 permissions:
@@ -191,11 +198,26 @@ jobs:
       - name: Probe HVF availability
         if: needs.changes.outputs.vm == 'true'
         id: probe
+        env:
+          ARCH: ${{ matrix.arch }}
+          # Tag pushes and manual dispatches qualify a release; pull requests only warn.
+          RELEASE: ${{ inputs.version != '' && github.event_name != 'pull_request' }}
+          HVF_EVIDENCE: ${{ inputs.hvf_evidence }}
         run: |
           hv=$(sysctl -n kern.hv_support 2>/dev/null || echo 0)
           echo "sysctl kern.hv_support = $hv"
           echo "hw.ncpu = $(sysctl -n hw.ncpu || true)"
           echo "hv=$hv" >> "$GITHUB_OUTPUT"
+          if [ "$hv" = 1 ]; then exit 0; fi
+          skipped="kern.hv_support=$hv on darwin/$ARCH: the HVF install, services, upgrade and lifecycle tests were skipped."
+          # Release qualification must boot a macOS VM or name where that evidence was recorded.
+          if [ "$RELEASE" = true ] && [ -z "$HVF_EVIDENCE" ]; then
+            echo "::error::$skipped Release qualification needs HVF. Record the lifecycle on an HVF Mac and pass its link as hvf_evidence (docs/releases.md)."
+            printf '### macOS HVF tests skipped on darwin/%s\n\nRelease qualification failed: no HVF and no `hvf_evidence` link.\n' "$ARCH" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "::warning::$skipped${HVF_EVIDENCE:+ Lifecycle evidence: $HVF_EVIDENCE}"
+          printf '### macOS HVF tests skipped on darwin/%s\n\nNo macOS VM booted in this run.%s\n' "$ARCH" "${HVF_EVIDENCE:+ Lifecycle evidence: $HVF_EVIDENCE}" >> "$GITHUB_STEP_SUMMARY"
       - name: Install via install.sh and verify HVF boot-test
         if: steps.probe.outputs.hv == '1'
         timeout-minutes: 8
