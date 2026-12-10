@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/junzhengca/karibako/internal/clierr"
 )
 
 // Account for the recipe, tar headers and padding in addition to payload bytes.
@@ -79,7 +81,16 @@ func InstallPackArchive(home, name, version, filename, archiveSHA string) (strin
 	defer pack.RemoveAll(stageDir)
 	defer stage.Close()
 
+	dir := filepath.Join(home, "packs", name)
+	// A tar payload is at least as large as its archive.
+	if err := clierr.RequireSpace(dir, info.Size()); err != nil {
+		return "", err
+	}
 	digests, err := extractPackArchive(stage, src, archiveSHA)
+	if clierr.FullDisk(err) != nil {
+		// os.Root reports names relative to the pack directory.
+		return "", &clierr.DiskFullError{Path: dir, Err: err}
+	}
 	if err != nil {
 		return "", err
 	}

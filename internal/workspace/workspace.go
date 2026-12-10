@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
@@ -100,7 +101,11 @@ func hostGit(dir string, args []string, in io.Reader, out io.Writer) error {
 	var d diagnostic
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, &d
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git %s: %w (%q)", args[0], err, d.String())
+		err = fmt.Errorf("git %s: %w (%q)", args[0], err, d.String())
+		if clierr.NoSpaceOutput(d.String()) {
+			return &clierr.DiskFullError{Path: dir, Err: err}
+		}
+		return err
 	}
 	return nil
 }

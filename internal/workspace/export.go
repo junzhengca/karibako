@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
@@ -192,6 +193,14 @@ func stageCommitsFor(run Remote, stage string, r receipt, guestOS string) error 
 		return err
 	}
 	if err := checkPack(f, format); err != nil {
+		return err
+	}
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+	// index-pack stores the pack and an index that is smaller than it.
+	if err := clierr.RequireSpace(stage, 2*size); err != nil {
 		return err
 	}
 	if _, err := f.Seek(0, 0); err != nil {

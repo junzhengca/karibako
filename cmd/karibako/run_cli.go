@@ -54,11 +54,17 @@ func runCLI(ctx context.Context, args []string, in io.Reader, out, errout io.Wri
 	if machine {
 		// A failed guest command can leave stderr without a final newline.
 		fmt.Fprintln(errout)
-		_ = json.NewEncoder(errout).Encode(struct {
+		record := struct {
 			Code    clierr.Code `json:"code"`
 			Message string      `json:"message"`
 			Status  int         `json:"exit_code"`
-		}{clierr.Of(err), err.Error(), status})
+			Path    string      `json:"path,omitempty"`
+			Needed  int64       `json:"bytes_needed,omitempty"`
+		}{Code: clierr.Of(err), Message: err.Error(), Status: status}
+		if full := clierr.FullDisk(err); full != nil && record.Code == clierr.DiskFull {
+			record.Path, record.Needed = full.Path, full.Needed
+		}
+		_ = json.NewEncoder(errout).Encode(record)
 	} else if report {
 		fmt.Fprintln(errout, "karibako:", err)
 	}

@@ -26,7 +26,12 @@ import (
 
 // Prepare publishes the complete disk and seed together. A failed preparation has no public instance name.
 func (s Store) Prepare(name, base, bridge, repo, configPath string, config project.Config, labels map[string]string) (Spec, error) {
-	return s.prepare(name, base, bridge, repo, configPath, config, labels, false)
+	sp, err := s.prepare(name, base, bridge, repo, configPath, config, labels, false)
+	// qemu-img and the seed image writer report a full disk only in their text.
+	if err != nil && clierr.FullDisk(err) == nil && clierr.NoSpaceOutput(err.Error()) {
+		err = &clierr.DiskFullError{Path: filepath.Join(s.Home, "instances"), Err: err}
+	}
+	return sp, err
 }
 
 // PrepareWindowsCheck creates an isolated overlay using the ordinary Windows boot path.
@@ -455,7 +460,13 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 			}
 			return startErr
 		case <-ctx.Done():
-			return fmt.Errorf("boot %s: %w (%v); see %s", sp.Name, ctx.Err(), last, console)
+			err := fmt.Errorf("boot %s: %w (%v); see %s", sp.Name, ctx.Err(), last, console)
+			if log != nil {
+				if detail, _ := io.ReadAll(io.NewSectionReader(log, logOffset, 1<<16)); bytes.Contains(detail, []byte(errGuestPaused.Error())) {
+					err = &clierr.DiskFullError{Path: dir, Err: err}
+				}
+			}
+			return err
 		case <-time.After(350 * time.Millisecond):
 		}
 	}

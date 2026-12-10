@@ -28,6 +28,7 @@ With `--error-format json`, a failed command appends a JSON record with `code`, 
 | `missing_base` | The command needs a base image that is not available locally. |
 | `dirty_destroy` | The destroy guard detected unexported work or could not verify that it was safe to discard. |
 | `incompatible_state` | The CLI cannot safely read or use the recorded state. |
+| `disk_full` | A host filesystem ran out of space. The record adds `path`, the location that filled up, and `bytes_needed` when the size was known in advance. Existing sandboxes, checkpoints, exports, and packs are left as they were; free space and retry. |
 | `command_failed` | The command failed for another reason, including a nonzero guest command exit. |
 
 ## completion
@@ -640,10 +641,11 @@ karibako task NAME --receipt FILE TASK [ARG...]
 karibako task NAME --background TASK [ARG...]
 karibako task NAME --list [--json]
 karibako task NAME --result RUN_ID
+karibako task NAME --follow RUN_ID
 karibako task NAME --cancel RUN_ID
 ```
 
-Run a task configured in the project manifest. A background task prints a run ID; use --result or --cancel with that ID later, or --list to find it.
+Run a task configured in the project manifest. A background task prints a run ID; use --follow, --result, or --cancel with that ID later, or --list to find it.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -654,6 +656,7 @@ Run a task configured in the project manifest. A background task prints a run ID
 | `--list` |  | print saved background runs, newest first |
 | `--json` |  | with --list, write JSON |
 | `--result RUN_ID` |  | print a background task result |
+| `--follow RUN_ID` |  | stream a background task's output and exit with its exit code |
 | `--cancel RUN_ID` |  | cancel a background task and print its result |
 
 **Exit status:** The task's status, 124 when its timeout expires, or 125 when Karibako fails before the task returns.
