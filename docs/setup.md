@@ -54,6 +54,8 @@ karibako doctor --boot-test
 
 `doctor --json` reports the selected QEMU path, build version, WHPX availability and missing prerequisites. `doctor --boot-test` starts a guest and executes `uname -sm`. If QEMU fails to start, invoke `qemu-system-x86_64.exe --version` and `qemu-img.exe --version` from the selected directory to expose missing DLL or installation errors. Environment variables set above last for this PowerShell session.
 
+Karibako requires QEMU 8.2.0 or newer on Windows. The pinned 11.1.0 build meets it. `doctor` reports a `qemu-version` problem and `start` refuses an older build. `doctor --json` includes the parsed release as `qemu_parsed_version`. A `warnings` entry names the advisory when an upstream release has a known guest-reachable flaw.
+
 ## Offline installation
 
 Transfer the verified release ZIP, a directory containing the exact APKs listed in `apks.sha256`, and the pinned Alpine QCOW2 image. The APKs come from the Alpine v3.23 main x86_64 repository. A matching source build also produces a verified `build\apks` directory. If you need QEMU, transfer the pinned Windows installer and have 7-Zip available. [Alpine package repository](https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/) · [Alpine cloud images](https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/cloud/)

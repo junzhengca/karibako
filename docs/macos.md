@@ -53,6 +53,8 @@ karibako image pull
 karibako doctor --json --boot-test
 ```
 
+Karibako requires QEMU 8.2.0 or newer on macOS. Run `brew upgrade qemu` to update an older Homebrew build. `doctor` reports a `qemu-version` problem and `start` refuses an older build. `doctor --json` includes the parsed release as `qemu_parsed_version`. A `warnings` entry names the advisory when an upstream release has a known guest-reachable flaw.
+
 Keep the built `karibako`, `guestbridge`, and `apks/` together. By default, macOS stores state in `~/Library/Application Support/Karibako/data` (override with `KARIBAKO_HOME`). A home that an earlier release created in `~/Library/Caches/Karibako` stays in use.
 
 For an offline source build, cache Go modules ahead of time with `go mod download`, supply the verified `apks/` directory for your architecture, and place the matching pinned Alpine `qcow2` image in `images/` under the `data_home` reported by `karibako install versions`:

@@ -819,6 +819,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if *bootTest {
 				fmt.Fprintln(out, "Guest boot test:", d.BootTest)
 			}
+			for _, w := range d.Warnings {
+				fmt.Fprintf(errout, "Warning: %s. %s\n", w.Detail, w.Remedy)
+			}
 		}
 		if len(d.Problems) > 0 {
 			return errors.New(strings.Join(d.Problems, "; "))

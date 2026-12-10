@@ -17,7 +17,7 @@ func TestDoctorRejectsQEMUWithoutKVM(t *testing.T) {
 	qemu := filepath.Join(dir, "qemu-system-x86_64")
 	script := `#!/bin/sh
 case "$*" in
-  --version) echo "QEMU test build" ;;
+  --version) echo "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.4)" ;;
   "-accel help") echo tcg ;;
   *) exit 1 ;;
 esac
@@ -26,7 +26,7 @@ esac
 		t.Fatal(err)
 	}
 	d := Doctor()
-	if d.Host != "linux/amd64" || d.QEMU != qemu || d.QEMUVersion != "QEMU test build" {
+	if d.Host != "linux/amd64" || d.QEMU != qemu || d.QEMUVersion != "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.4)" || d.QEMUParsedVersion != "8.2.2" {
 		t.Fatalf("unexpected QEMU diagnostics: %+v", d)
 	}
 	if d.KVM {

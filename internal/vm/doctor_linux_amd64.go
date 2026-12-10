@@ -14,6 +14,9 @@ const (
 	executableSuffix = ""
 )
 
+// minimumQEMU is the oldest QEMU release Karibako starts. Ubuntu 24.04, the oldest qualified Linux host, ships QEMU 8.2.
+var minimumQEMU = [3]int{8, 2, 0}
+
 var osReleasePath = "/proc/sys/kernel/osrelease"
 
 func isWSL2() bool {
