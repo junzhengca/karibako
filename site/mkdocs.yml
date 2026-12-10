@@ -71,6 +71,7 @@ nav:
       - extensions.md
   - Reference:
       - configuration.md
+      - data-home.md
   - Architecture:
       - architecture-linux.md
       - architecture-macos.md

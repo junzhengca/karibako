@@ -8,7 +8,7 @@ Karibako reads three TOML files. It rejects unknown keys in each of them.
 | `config.toml` | `KARIBAKO_HOME`, outside every checkout | Host service grants | [config.schema.json](schemas/config.schema.json) |
 | `limits.toml` | `KARIBAKO_HOME` | Shared memory budget | [limits.schema.json](schemas/limits.schema.json) |
 
-Windows image aliases in `KARIBAKO_HOME/windows-images.toml` are described in [Windows guests](windows-guests.md). Pack recipes (`pack.toml`) are described in [Extensions](extensions.md).
+Windows image aliases in `KARIBAKO_HOME/windows-images.toml` are described in [Windows guests](windows-guests.md). Pack recipes (`pack.toml`) are described in [Extensions](extensions.md). [Data home](data-home.md) lists everything else in `KARIBAKO_HOME`.
 
 ## Validate in your editor
 
