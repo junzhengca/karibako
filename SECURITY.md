@@ -36,6 +36,6 @@ Karibako has not reached 1.0. Each prerelease replaces the previous one, so only
 
 ## Scope
 
-The [isolation and limits](README.md#isolation-and-limits) section describes the boundary Karibako enforces and what stays outside the guest. The architecture guides for [Linux](docs/architecture-linux.md), [macOS](docs/architecture-macos.md) and [Windows](docs/architecture-windows.md) describe how each host enforces it.
+The [threat model](docs/threat-model.md) describes what Karibako protects, against whom, and the known residual risks with their tracking issues. The architecture guides for [Linux](docs/architecture-linux.md), [macOS](docs/architecture-macos.md) and [Windows](docs/architecture-windows.md) describe how each host enforces the VM boundary.
 
 Report vulnerabilities in QEMU itself to the QEMU project, following its [security process](https://www.qemu.org/contribute/security-process/). Tell us too if Karibako's configuration makes the issue reachable.
