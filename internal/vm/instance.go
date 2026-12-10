@@ -524,6 +524,11 @@ func (s Store) runSession(sp Spec, argv []string, prefix string, stdin io.Reader
 	}
 	defer c.Close()
 	hung := func() bool { return false }
+	dir, _ := s.Dir(sp.Name)
+	logOffset := int64(0)
+	if info, err := os.Stat(filepath.Join(dir, "supervisor.log")); err == nil {
+		logOffset = info.Size()
+	}
 	if guestKeepAlive(sp) {
 		var stop func()
 		hung, stop = keepAlive(c)
@@ -531,7 +536,7 @@ func (s Store) runSession(sp Spec, argv []string, prefix string, stdin io.Reader
 	}
 	session, err := c.NewSession()
 	if hung() {
-		return errGuestUnresponsive
+		return guestHangError(dir, logOffset)
 	}
 	if err != nil {
 		return err
@@ -541,13 +546,13 @@ func (s Store) runSession(sp Spec, argv []string, prefix string, stdin io.Reader
 	session.Stdout = stdout
 	session.Stderr = stderr
 	if err = session.Start(text); hung() {
-		return errGuestUnresponsive
+		return guestHangError(dir, logOffset)
 	} else if err != nil {
 		return err
 	}
 	err = wait(session, result != nil)
 	if hung() {
-		return errGuestUnresponsive
+		return guestHangError(dir, logOffset)
 	}
 	if result == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err

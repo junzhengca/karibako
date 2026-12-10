@@ -4,6 +4,8 @@ package vm
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -63,5 +65,26 @@ func TestGuestKeepAliveSkipsIOSSimulators(t *testing.T) {
 	}
 	if guestKeepAlive(Spec{Services: []project.Service{{Kind: project.IOSSimulator}}}) {
 		t.Fatal("iOS simulator sandboxes must keep keepalives off")
+	}
+}
+
+func TestGuestHangErrorReportsADiskFullPause(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "supervisor.log")
+	old := "karibako: " + errGuestPaused.Error() + "\n"
+	for _, tc := range []struct {
+		log  string
+		want clierr.Code
+	}{
+		{"", clierr.GuestUnresponsive},
+		{"karibako: " + errGuestPaused.Error() + "\n", clierr.DiskFull},
+		{"karibako: " + errGuestPaused.Error() + "\nkaribako: " + guestResumedLog + "\n", clierr.GuestUnresponsive},
+	} {
+		if err := os.WriteFile(log, []byte(old+tc.log), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := clierr.Of(guestHangError(dir, int64(len(old)))); got != tc.want {
+			t.Errorf("log %q: code %s, want %s", tc.log, got, tc.want)
+		}
 	}
 }

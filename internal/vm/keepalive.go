@@ -3,7 +3,11 @@
 package vm
 
 import (
+	"bytes"
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,6 +21,23 @@ import (
 var keepAliveInterval, keepAliveMissed = 10 * time.Second, 3
 
 var errGuestUnresponsive = clierr.With(errors.New("guest stopped responding to SSH keepalives; the guest kernel may be hung or paused"), clierr.GuestUnresponsive)
+
+const guestResumedLog = "free space is available again; resuming the guest"
+
+// guestHangError reports disk_full instead when the supervisor log shows that,
+// since offset, it paused the guest for host space and has not resumed it.
+func guestHangError(dir string, offset int64) error {
+	f, err := os.Open(filepath.Join(dir, "supervisor.log"))
+	if err != nil {
+		return errGuestUnresponsive
+	}
+	defer f.Close()
+	detail, _ := io.ReadAll(io.NewSectionReader(f, offset, 1<<20))
+	if i := bytes.LastIndex(detail, []byte(errGuestPaused.Error())); i >= 0 && !bytes.Contains(detail[i:], []byte(guestResumedLog)) {
+		return &clierr.DiskFullError{Path: dir, Err: errGuestPaused}
+	}
+	return errGuestUnresponsive
+}
 
 type keepAliveConn interface {
 	SendRequest(name string, wantReply bool, payload []byte) (bool, []byte, error)
