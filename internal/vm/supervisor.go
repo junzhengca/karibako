@@ -24,8 +24,31 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) []string {
-	_, port, _ := net.SplitHostPort(address)
+// controlChannel is the supervisor end of QEMU's org.karibako.control chardev.
+type controlChannel struct {
+	chardev string   // QEMU -chardev value
+	child   *os.File // QEMU inherits this as descriptor 3 when set
+	accept  func(qemuPID int) (net.Conn, error)
+	close   func()
+}
+
+// startQEMU passes the control channel to cmd, starts it, and returns its connection.
+func (c *controlChannel) startQEMU(cmd *exec.Cmd) (release func(), conn func() (net.Conn, error), err error) {
+	if c.child != nil {
+		cmd.ExtraFiles = []*os.File{c.child}
+	}
+	release, err = startVMM(cmd)
+	if c.child != nil {
+		c.child.Close()
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	pid := cmd.Process.Pid
+	return release, func() (net.Conn, error) { return c.accept(pid) }, nil
+}
+
+func machineArgs(sp Spec, chardev, uefiCode, windowsBase string, mode bootMode) []string {
 	machine, accel := "q35", Accelerator
 	cpu := ""
 	var clockArgs []string
@@ -74,7 +97,7 @@ func machineArgs(sp Spec, address, uefiCode, windowsBase string, mode bootMode) 
 		args = append(args, "-cdrom", "seed.iso")
 	}
 	args = append(args,
-		"-device", "virtio-serial-pci", "-chardev", "socket,id=control,host=127.0.0.1,port="+port,
+		"-device", "virtio-serial-pci", "-chardev", chardev,
 		"-device", "virtserialport,chardev=control,name=org.karibako.control")
 	if cpu != "" {
 		args = append(args, "-cpu", cpu)
@@ -180,11 +203,11 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 		defer pin.Close()
 		windowsBase = pin.Name()
 	}
-	transport, err := net.Listen("tcp4", "127.0.0.1:0")
+	transport, err := openControlChannel()
 	if err != nil {
 		return err
 	}
-	defer transport.Close()
+	defer transport.close()
 	proxy, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -214,7 +237,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 	if instructionTimed {
 		fmt.Fprintln(os.Stderr, "Intel HVF boot recovery: using QEMU software acceleration (TCG) with instruction-timed interrupts")
 	}
-	cmd := exec.Command(q, machineArgs(sp, transport.Addr().String(), uefiCode, windowsBase, mode)...)
+	cmd := exec.Command(q, machineArgs(sp, transport.chardev, uefiCode, windowsBase, mode)...)
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
 	if Accelerator == "hvf" && GuestArch == "amd64" {
@@ -231,7 +254,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 	if err != nil {
 		return err
 	}
-	release, err := startVMM(cmd)
+	release, acceptGuest, err := transport.startQEMU(cmd)
 	if err != nil {
 		return err
 	}
@@ -288,7 +311,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 	}()
 	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096}
 	executable, _ := os.Executable()
-	state := runtimeInfo{Executable: executable, Version: version, Control: management.Addr().String(), SSH: proxy.Addr().String(), Token: newID() + newID(), Instance: sp.ID, InstructionTimed: instructionTimed}
+	state := runtimeInfo{Executable: executable, Version: version, Control: management.Addr().String(), SSH: proxy.Addr().String(), Token: newID() + newID(), Instance: sp.ID, InstructionTimed: instructionTimed, Channel: controlTransport}
 	ready := make(chan struct{})
 	idle := &idleActivity{last: time.Now()}
 	idleCtx, cancelIdle := context.WithCancel(context.Background())
@@ -323,12 +346,11 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 	defer os.Remove(path)
 	bridgeErr := make(chan error, 1)
 	go func() {
-		conn, err := transport.Accept()
+		conn, err := acceptGuest()
 		if err != nil {
 			bridgeErr <- err
 			return
 		}
-		transport.Close()
 		mux, err := yamux.Client(conn, supervisorMuxConfig())
 		if err != nil {
 			conn.Close()

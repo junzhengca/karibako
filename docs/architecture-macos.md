@@ -26,7 +26,7 @@ flowchart TB
         subgraph Sup["Detached Supervisor (setsid, karibako _supervise)"]
             Mgmt["HTTP Control API (127.0.0.1:0, Bearer token)"]
             SSHProxy["SSH TCP Proxy (127.0.0.1:0)"]
-            MuxClient["yamux Client (transport 127.0.0.1:0)"]
+            MuxClient["yamux Client (socket pair, descriptor 3)"]
             Broker["Host HTTP Service Broker"]
             QMP["QMP Controller (stdin / stdout pipes)"]
         end
@@ -58,7 +58,7 @@ flowchart TB
     Guard -->|"exec & watch supervisor PID"| QEMU
     SSHProxy -->|"host → guest yamux stream"| MuxClient
     MuxClient -->|"guest → host yamux stream"| Broker
-    MuxClient <-->|"loopback TCP socket"| QEMU
+    MuxClient <-->|"inherited socket pair"| QEMU
     QEMU -->|"virtio-blk + virtio-scsi/IDE ISO9660"| Storage
     Storage -.->|"read-only backing file"| Base
     QEMU <-->|"HVF ioctl / entitlement"| HVF
@@ -102,7 +102,7 @@ macOS does not provide Windows Job Objects or Linux `PR_SET_PDEATHSIG`. To guara
 
 1. The supervisor spawns `karibako _guard <supervisorPID> -- <qemu> ...`, keeping QMP `stdin`/`stdout` pipes attached directly through `_guard` to QEMU.
 2. `_guard` registers a `kqueue` `EVFILT_PROC` watch with `NOTE_EXIT` on `<supervisorPID>`, then immediately checks `os.Getppid() != supervisorPID` to close the pre-registration race if the supervisor already died.
-3. `_guard` starts QEMU (inheriting `stdin`/`stdout`/`stderr` so QMP flows directly between supervisor and QEMU without copying) and waits concurrently on QEMU exit and the `kqueue` event.
+3. `_guard` starts QEMU (inheriting `stdin`/`stdout`/`stderr` and the control socket on descriptor 3 so QMP flows directly between supervisor and QEMU without copying) and waits concurrently on QEMU exit and the `kqueue` event.
 4. If the supervisor dies unexpectedly, `kqueue` wakes immediately and `_guard` sends `SIGKILL` to QEMU and exits.
 5. On a normal forced stop (`killVMM`), the supervisor sends `SIGKILL` to `-pgid`, terminating both `_guard` and QEMU together.
 
@@ -116,15 +116,15 @@ sequenceDiagram
 
     CLI->>Sup: Spawn detached (Setsid: true)
     Sup->>Sup: flock(running.lock, LOCK_EX | LOCK_NB)
-    Sup->>Sup: Bind 127.0.0.1:0 (transport, proxy, management)
+    Sup->>Sup: Create control socket pair, bind 127.0.0.1:0 (proxy, management)
     Sup->>Guard: Spawn in new process group (Setpgid: true)
     Guard->>Guard: Register kqueue EVFILT_PROC NOTE_EXIT on Sup PID
     Guard->>QEMU: Start QEMU inheriting QMP stdio pipes
     QEMU-->>Sup: QMP greeting
     Sup->>QEMU: {"execute":"qmp_capabilities"}
     Sup->>Sup: Atomically write runtime.json
-    QEMU->>Sup: Connect virtio-serial chardev to transport socket
-    Sup->>Sup: Close transport listener, start yamux Client
+    QEMU->>Sup: Open virtio-serial chardev on inherited descriptor 3
+    Sup->>Sup: Start yamux Client on its end of the pair
     Guest->>Guest: First boot: user-data.sh installs git, keys, sshd, guestbridge
     Guest->>QEMU: Open /dev/vport* (org.karibako.control), start yamux Server
 

@@ -116,6 +116,8 @@ type runtimeInfo struct {
 	InstructionTimed bool   `json:",omitempty"`
 	Executable       string `json:",omitempty"`
 	Version          string `json:",omitempty"`
+	// Channel names the QEMU control chardev transport; records from earlier releases omit it and use loopback TCP.
+	Channel string `json:",omitempty"`
 }
 
 // StoreHome resolves the selected data directory without creating it.
