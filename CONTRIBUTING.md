@@ -22,6 +22,8 @@ go vet ./...
 
 The Linux and macOS CI jobs run the tests with the race detector (`go test -race`), which needs cgo and a C compiler. Add `-race` locally when you change concurrent code.
 
+Host parsers that read data sent by the guest have Go fuzz targets (`func Fuzz…` in `internal/broker`, `internal/workspace` and `internal/vm`). The [Fuzz workflow](.github/workflows/fuzz.yml) runs each target for 30 seconds on pull requests and for 15 minutes every night. To fuzz one locally, run `go test -run='^$' -fuzz='^FuzzReadRequest$' -fuzztime=1m ./internal/broker`. When it finds a failure, fix it and commit the input Go saved under `testdata/fuzz/`, so `go test` replays it from then on.
+
 CI also vets Windows-only files from Linux. Run `GOOS=windows go vet ./...` on Linux or macOS when you change a `*_windows.go` file.
 
 Build both the host CLI and guest bridge with the script for your host. Invoke the freshly built CLI by path so you exercise your change. The following commands print the resolved sandbox plan without booting a guest.

@@ -58,6 +58,8 @@ assert required("install.sh") == always | {"linux", "macos"}
 assert required("install.ps1", "internal/vm/doctor_windows_amd64.go") == always | {"windows"}
 assert required("internal/ios/worker_darwin.go") == always | {"ios", "macos"}
 assert required(".github/workflows/release.yml") == always | {"release"}
+assert required("internal/broker/registry.go") >= always | {"fuzz", "linux"}
+assert "fuzz" not in required("internal/seed/windows.go")
 
 # ci-ok evaluates once per event: the newest run of each required workflow decides the status.
 def run(name, status, conclusion=None):
