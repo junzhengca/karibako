@@ -19,7 +19,7 @@ Within a major version, a later release keeps these working for anything that wo
 - **Error codes**: the `code`, `message` and `exit_code` fields of the `--error-format json` record, and the `code` values listed in the [CLI reference](cli.md#exit-status-and-errors). New codes can be added for new failures. The `message` text is for display and can change.
 - **Exit statuses** listed in the [CLI reference](cli.md#exit-status-and-errors): 0 on success, 125 when Karibako fails, the guest command's own status where it is passed through, and 124 when a task times out.
 - **Configuration keys** marked stable in the [configuration reference](configuration.md) for `karibako.toml`, `config.toml` and `limits.toml`. A file that uses only stable keys and is accepted by one 1.x release is accepted with the same meaning by later 1.x releases.
-- **On-disk state** under `KARIBAKO_HOME`, including instances, overlays, SSH identities, exports, staging refs, packs and host grants. A later 1.x CLI reads state written by an earlier 1.x CLI, converting it automatically when needed. A CLI can refuse state written by a newer release. It does not modify that state.
+- **On-disk state** in the [data home](data-home.md) (`KARIBAKO_HOME`), including instances, overlays, SSH identities, exports, staging refs, packs and host grants. A later 1.x CLI reads state written by an earlier 1.x CLI, converting it automatically when needed. A CLI can refuse state written by a newer release. It does not modify that state.
 - **Installer options**: `--check`, `--select`, `--asset-directory` and `--user` on Linux and macOS, and `-Check`, `-SelectVersion` and `-AssetDirectory` on Windows. Rerunning the public installer remains the upgrade path.
 
 ## Experimental surfaces
@@ -28,7 +28,7 @@ These can change in any minor release. Release notes describe the change.
 
 - Commands marked **Experimental** in the [CLI reference](cli.md), configuration keys marked **experimental** in the [configuration reference](configuration.md) (`"x-karibako-stability": "experimental"` in the schemas), and any other flag or field the documentation marks as experimental.
 - Human-readable output, progress messages, warnings and error `message` text.
-- The protocol between the CLI, its supervisor and the guest bridge. A 1.x CLI still reconnects to supervisors started by earlier 1.x releases.
+- The protocol between the CLI, its supervisor and the [guest bridge](guest-bridge-protocol.md). A 1.x CLI still reconnects to supervisors started by earlier 1.x releases.
 - The layout of installer history records and the private files inside an installation directory.
 - Go packages in this repository. Karibako is distributed as a command-line program, not a Go library.
 
