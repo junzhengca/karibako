@@ -47,19 +47,22 @@ Print a shell completion script for Bash or PowerShell. Load the output from you
 
 ```sh
 karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
+karibako doctor --repair [--dry-run] [--json]
 ```
 
-Check that this host can run sandboxes: QEMU, hardware acceleration, and guest firmware. With --boot-test, boot a disposable default Alpine guest and run a command in it. Exits nonzero when a problem is found.
+Check that this host can run sandboxes: QEMU, hardware acceleration, and guest firmware. With --boot-test, boot a disposable default Alpine guest and run a command in it. Exits nonzero when a problem is found. With --repair, instead remove staging directories, transfer spools, and lock notes that killed commands left in the data home, with each item's size and reason; add --dry-run to only list them. Items whose sandbox is busy are reported as in use and kept. Sandbox disks, saved exports, and keys are never removed, and a rerun is safe.
 
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--json` |  | write JSON |
 | `--boot-test` |  | exercise the default Alpine guest |
 | `--firmware FIRMWARE` | `bios (amd64) / uefi (arm64)` | guest firmware (bios or uefi) |
+| `--repair` |  | remove data that interrupted commands left behind |
+| `--dry-run` |  | with --repair, only list what would be removed |
 
 **Exit status:** 0 on success, 125 on failure.
 
-**Output:** With `--json`, a JSON report of each host check.
+**Output:** With `--json`, a JSON report of each host check, or with `--repair` an object with `dry_run` and `items` (`path`, `bytes`, `reason`, `in_use`, `removed`, `error`).
 
 ## support-bundle
 

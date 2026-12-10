@@ -64,13 +64,15 @@ var windowsDefaults = project.DefaultConfig(project.GuestWindows)
 var commands = []commandHelp{
 	{"completion", []string{"completion bash|powershell"},
 		"Print a shell completion script for Bash or PowerShell. Load the output from your shell profile to complete commands, flags, sandbox names, and task names.", nil},
-	{"doctor", []string{"doctor [--json] [--boot-test] [--firmware bios|uefi]"},
-		"Check that this host can run sandboxes: QEMU, hardware acceleration, and guest firmware. With --boot-test, boot a disposable default Alpine guest and run a command in it. Exits nonzero when a problem is found.",
+	{"doctor", []string{"doctor [--json] [--boot-test] [--firmware bios|uefi]", "doctor --repair [--dry-run] [--json]"},
+		"Check that this host can run sandboxes: QEMU, hardware acceleration, and guest firmware. With --boot-test, boot a disposable default Alpine guest and run a command in it. Exits nonzero when a problem is found. With --repair, instead remove staging directories, transfer spools, and lock notes that killed commands left in the data home, with each item's size and reason; add --dry-run to only list them. Items whose sandbox is busy are reported as in use and kept. Sandbox disks, saved exports, and keys are never removed, and a rerun is safe.",
 		[]commandFlag{
 			flagHelp("json", "", "", "write JSON"),
 			flagHelp("boot-test", "", "", "exercise the default Alpine guest"),
 			// The default depends on the host CPU; name both so the generated reference matches on every host.
 			flagHelp("firmware", "FIRMWARE", "bios (amd64) / uefi (arm64)", "guest firmware (bios or uefi)"),
+			flagHelp("repair", "", "", "remove data that interrupted commands left behind"),
+			flagHelp("dry-run", "", "", "with --repair, only list what would be removed"),
 		}},
 	{"support-bundle", []string{"support-bundle NAME OUTPUT.tar.gz [--check]"},
 		"Write a local diagnostic archive for a sandbox with host check codes, component versions, and up to 256 redacted lines per log. Review the archive before sharing it.",
