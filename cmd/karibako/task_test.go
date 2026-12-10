@@ -106,3 +106,32 @@ func TestTaskListShowsSavedRunsNewestFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskFollowFinishedRunPrintsOutputAndExitCode(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "state")
+	t.Setenv("KARIBAKO_HOME", home)
+	const instance = "0123456789abcdef0123456789abcdef"
+	const run = "abcdef0123456789abcdef0123456789"
+	dir := filepath.Join(home, "instances", "box")
+	runDir := filepath.Join(dir, "runs", run)
+	if err := os.MkdirAll(runDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	record := []byte(fmt.Sprintf(`{"name":"box","id":"%s"}`, instance))
+	if err := os.WriteFile(filepath.Join(dir, "instance.json"), record, 0600); err != nil {
+		t.Fatal(err)
+	}
+	status := fmt.Sprintf(`{"version":3,"id":"%s","task":"build","state":"completed","exit_code":3,"stderr_truncated":true,"instance_id":"%s"}`, run, instance)
+	for name, data := range map[string]string{"status.json": status, "stdout": "built\n", "stderr": "warned\n"} {
+		if err := os.WriteFile(filepath.Join(runDir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, errout strings.Builder
+	if code := runCLI(context.Background(), []string{"task", "box", "--follow", run}, nil, &out, &errout); code != 3 {
+		t.Fatalf("exit code %d, stderr %q", code, errout.String())
+	}
+	if out.String() != "built\n" || errout.String() != "warned\nkaribako: the saved stderr was truncated at 256 KiB\n" {
+		t.Fatalf("stdout=%q stderr=%q", out.String(), errout.String())
+	}
+}

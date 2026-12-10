@@ -482,3 +482,71 @@ func (s Store) BackgroundTaskResult(sp Spec, id string) (BackgroundTaskResult, e
 	}
 	return result, nil
 }
+
+// FollowBackgroundTask copies a run's saved output to out and errout as the
+// worker writes it and returns the final status. Each follower only reads the
+// run directory, so several can follow one run and stopping one leaves the run alone.
+func (s Store) FollowBackgroundTask(ctx context.Context, sp Spec, id string, out, errout io.Writer) (BackgroundTaskRun, error) {
+	dir, err := s.taskRunDir(sp, id)
+	if err != nil {
+		return BackgroundTaskRun{}, err
+	}
+	streams := []*followedTaskOutput{{path: filepath.Join(dir, "stdout"), out: out}, {path: filepath.Join(dir, "stderr"), out: errout}}
+	defer func() {
+		for _, stream := range streams {
+			if stream.file != nil {
+				stream.file.Close()
+			}
+		}
+	}()
+	poll := time.NewTicker(100 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		// The worker syncs both streams before it records a final state.
+		status, err := backgroundTaskStatus(dir, sp, id)
+		if err != nil {
+			return BackgroundTaskRun{}, err
+		}
+		for _, stream := range streams {
+			if err := stream.copy(); err != nil {
+				return BackgroundTaskRun{status}, err
+			}
+		}
+		if !status.inProgress() {
+			return BackgroundTaskRun{status}, nil
+		}
+		select {
+		case <-ctx.Done():
+			return BackgroundTaskRun{status}, ctx.Err()
+		case <-poll.C:
+		}
+	}
+}
+
+type followedTaskOutput struct {
+	path   string
+	out    io.Writer
+	file   *os.File
+	copied int64
+}
+
+func (o *followedTaskOutput) copy() error {
+	if o.file == nil {
+		info, err := os.Lstat(o.path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("invalid background task file %s", o.path)
+		}
+		if o.file, err = os.Open(o.path); err != nil {
+			return err
+		}
+	}
+	n, err := io.Copy(o.out, io.LimitReader(o.file, taskOutputLimit-o.copied))
+	o.copied += n
+	return err
+}

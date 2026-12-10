@@ -9,7 +9,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestBackgroundTaskOutputCapConsumesAllInput(t *testing.T) {
@@ -142,5 +145,84 @@ func TestBackgroundTaskTerminalResultWaitsForWorkerRelease(t *testing.T) {
 				t.Fatalf("unexpected exit code after worker release: %+v", result)
 			}
 		})
+	}
+}
+
+func TestFollowBackgroundTaskStreamsUntilTheRunEnds(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	sp := Spec{Name: "box", ID: newID()}
+	id := newID()
+	root, _ := s.Dir(sp.Name)
+	dir := filepath.Join(root, "runs", id)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	worker, err := acquire(filepath.Join(dir, "worker.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer worker.Close()
+	record := taskRecord{
+		taskStatus: taskStatus{Version: taskFormatVersion, ID: id, Task: "build", State: "running"},
+		InstanceID: sp.ID,
+	}
+	if err := writeTaskRecord(dir, record); err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := os.Create(filepath.Join(dir, "stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdout.Close()
+	if _, err := stdout.WriteString("first\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	// An interrupted follower leaves the run in progress.
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	var early strings.Builder
+	if _, err := s.FollowBackgroundTask(ctx, sp, id, &early, io.Discard); !errors.Is(err, context.DeadlineExceeded) || early.String() != "first\n" {
+		t.Fatalf("interrupted follow output=%q err=%v", early.String(), err)
+	}
+	cancel()
+
+	type followed struct {
+		run            BackgroundTaskRun
+		stdout, stderr strings.Builder
+		err            error
+	}
+	followers := make([]*followed, 2)
+	var wg sync.WaitGroup
+	for i := range followers {
+		f := &followed{}
+		followers[i] = f
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f.run, f.err = s.FollowBackgroundTask(context.Background(), sp, id, &f.stdout, &f.stderr)
+		}()
+	}
+	time.Sleep(250 * time.Millisecond)
+	if _, err := stdout.WriteString("second\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "stderr"), []byte("warning\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code := 3
+	record.State, record.ExitCode = "completed", &code
+	if err := writeTaskRecord(dir, record); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(250 * time.Millisecond)
+	if err := worker.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	for _, f := range followers {
+		if f.err != nil || f.run.State != "completed" || f.run.ExitCode == nil || *f.run.ExitCode != 3 ||
+			f.stdout.String() != "first\nsecond\n" || f.stderr.String() != "warning\n" {
+			t.Fatalf("follower run=%+v stdout=%q stderr=%q err=%v", f.run, f.stdout.String(), f.stderr.String(), f.err)
+		}
 	}
 }
