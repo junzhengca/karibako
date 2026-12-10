@@ -1,0 +1,112 @@
+{
+  "$id": "https://junzhengca.github.io/karibako/schemas/config.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "grants": {
+      "description": "Host services granted to one checkout each. Keep this file outside every checkout.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "device_type": {
+            "description": "Experimental. iOS simulator device type. Must match the request.",
+            "pattern": "^com\\.apple\\.CoreSimulator\\.SimDeviceType\\.[a-zA-Z0-9][a-zA-Z0-9-]{0,95}$",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          },
+          "endpoint": {
+            "description": "Fixed HTTP(S) upstream URL without credentials, query, or fragment. Not used by device services.",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "UTC deadline in RFC 3339 format, after which requests are denied. Default: no expiry.",
+            "type": "string"
+          },
+          "image": {
+            "description": "Experimental. Android SDK system image. Must match the request.",
+            "pattern": "^system-images;android-[0-9]+(\\.[0-9]+)?;[a-z][a-z0-9_]*;x86_64$",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          },
+          "kind": {
+            "description": "Service type. Must match the request. `android-emulator` and `ios-simulator` are experimental.",
+            "enum": [
+              "http",
+              "bazel-http",
+              "go-proxy",
+              "pypi-cache",
+              "android-emulator",
+              "ios-simulator"
+            ],
+            "type": "string"
+          },
+          "methods": {
+            "description": "HTTP methods allowed. Requested methods must be a subset. `POST` is only for `http` services.",
+            "items": {
+              "enum": [
+                "GET",
+                "HEAD",
+                "POST"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Service name the project requests.",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "type": "string"
+          },
+          "port": {
+            "description": "Guest loopback port. Must match the request.",
+            "maximum": 65535,
+            "minimum": 1024,
+            "type": "integer"
+          },
+          "repo": {
+            "description": "Absolute path of the checkout this grant applies to.",
+            "type": "string"
+          },
+          "request_limit": {
+            "description": "Experimental. Calls allowed per `request_window` for each sandbox. Set together with `request_window`. Default: no limit.",
+            "minimum": 1,
+            "type": "integer",
+            "x-karibako-stability": "experimental"
+          },
+          "request_window": {
+            "description": "Experimental. Go duration of each fixed UTC window for `request_limit`. Default: no limit.",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          },
+          "runtime": {
+            "description": "Experimental. iOS simulator runtime. Must match the request.",
+            "pattern": "^com\\.apple\\.CoreSimulator\\.SimRuntime\\.iOS-[0-9]+(-[0-9]+){0,2}$",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          },
+          "simulator_template": {
+            "description": "Experimental. UUID of a clean simulator to clone for each sandbox.",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          },
+          "ssh_host": {
+            "description": "Experimental. OpenSSH alias of the Mac that runs the iOS simulator. Omit when Karibako runs on that Mac.",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$",
+            "type": "string",
+            "x-karibako-stability": "experimental"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "port",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "title": "Karibako host grants (KARIBAKO_HOME/config.toml)",
+  "type": "object"
+}
