@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 import platform
 from pathlib import Path
 import subprocess
@@ -19,6 +20,18 @@ def run(report, *argv, capture=False, internal_args=()):
     return result.stdout.strip() if capture else ""
 
 
+def processor_model(system):
+    if system == "Linux":
+        try:
+            data = subprocess.check_output(["lscpu", "--json"], text=True, env={**os.environ, "LC_ALL": "C"})
+            for item in json.loads(data)["lscpu"]:
+                if item["field"] == "Model name:":
+                    return item["data"]
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+            pass
+    return platform.processor()
+
+
 def qualify(binary, image, distro, sequential, build_only, output):
     system = platform.system()
     machine = platform.machine()
@@ -28,7 +41,7 @@ def qualify(binary, image, distro, sequential, build_only, output):
         "mode": "build-only" if build_only else "lifecycle",
         "host": {
             "os": system, "architecture": arch, "release": platform.release(),
-            "processor": platform.processor(),
+            "processor": processor_model(system),
         },
         "guest": {"os": "linux", "architecture": arch, "distro": distro},
         "boot": "not_run",

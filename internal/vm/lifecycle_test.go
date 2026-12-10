@@ -1,4 +1,4 @@
-//go:build ((windows || linux) && amd64) || (darwin && (amd64 || arm64))
+//go:build ((linux || darwin) && (amd64 || arm64)) || (windows && amd64)
 
 package vm
 
@@ -142,7 +142,11 @@ func TestVMStartsWithoutNICAndWithPrivateControl(t *testing.T) {
 	}
 	if GuestArch == "arm64" {
 		joined := strings.Join(args, " ")
-		for _, want := range []string{"-machine virt,highmem=on", "if=pflash,format=raw,readonly=on,file=/fw/code.fd", "if=pflash,format=raw,file=efivars.fd", "scsi-cd,bus=scsi0.0,drive=cd0"} {
+		machine := "virt,highmem=on"
+		if Accelerator == "kvm" {
+			machine += ",gic-version=host"
+		}
+		for _, want := range []string{machine, "if=pflash,format=raw,readonly=on,file=/fw/code.fd", "if=pflash,format=raw,file=efivars.fd", "scsi-cd,bus=scsi0.0,drive=cd0"} {
 			if !strings.Contains(joined, want) {
 				t.Errorf("missing arm64 arg %q in %s", want, joined)
 			}

@@ -9,6 +9,8 @@ on:
       - 'internal/**'
       - '!cmd/**/*_linux*'
       - '!internal/**/*_linux_amd64*'
+      - '!internal/vm/*_linux.go'
+      - '!internal/vm/*_linux_test.go'
       - '!internal/**/*_darwin*'
       - '!internal/**/*_arm64*'
       - '!internal/ios/worker_darwin.go'

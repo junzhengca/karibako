@@ -64,6 +64,12 @@ It uses the existing sandbox lifecycle fixture for the host and records the gues
 
 For a native package that only needs its CLI version checked, use `--build-only` in place of `--image`. That report records that a guest boot was not run. A lifecycle report can show both `hvf` and `tcg` if an Intel guest needs software recovery.
 
+### Linux arm64 candidate
+
+Build `karibako-linux-arm64.tar.gz` with `sh scripts/build-linux.sh --arch arm64 --version VERSION`, or dispatch the Linux workflow. The hosted arm64 package job records a build-only result. For an installer check on Ubuntu or Debian arm64, use `sh install.sh --check --asset-directory build/linux-arm64` with the release version selected by the installer.
+
+Qualify the candidate on a Linux arm64 host with working KVM and AArch64 UEFI firmware. Run the full host report with the verified Alpine arm64 image and confirm that it records a successful lifecycle with `kvm`. Include the recorded processor model and host information with the result.
+
 ### Inspect installer attempts
 
 The public installers record activation attempts under `install-history` in their installation root. On Linux, use administrator access to read `/usr/local/lib/karibako/install-history`. On macOS, look under `~/Library/Application Support/Karibako/releases` or the configured installation root. On Windows, look under `%LOCALAPPDATA%\Programs\Karibako`.
