@@ -19,6 +19,12 @@ func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.R
 	if args[0] == "--list" {
 		return listTaskRuns(s, sp, args[1:], out)
 	}
+	if args[0] == "--follow" {
+		if len(args) != 2 {
+			return errors.New("usage: task NAME --follow RUN_ID")
+		}
+		return followTaskRun(ctx, s, sp, args[1], out, errout)
+	}
 	if args[0] == "--result" || args[0] == "--cancel" {
 		if len(args) != 2 {
 			return fmt.Errorf("usage: task NAME %s RUN_ID", args[0])
@@ -101,4 +107,44 @@ func listTaskRuns(s vm.Store, sp vm.Spec, args []string, out io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// taskExitError makes the CLI exit with a followed run's exit code.
+type taskExitError struct {
+	code    int
+	message string
+}
+
+func (e *taskExitError) Error() string {
+	if e.message != "" {
+		return e.message
+	}
+	return fmt.Sprintf("background task exited with status %d", e.code)
+}
+
+func followTaskRun(ctx context.Context, s vm.Store, sp vm.Spec, id string, out, errout io.Writer) error {
+	run, err := s.FollowBackgroundTask(ctx, sp, id, out, errout)
+	if errors.Is(err, context.Canceled) {
+		return fmt.Errorf("stopped following background task %s; it keeps running", id)
+	}
+	if err != nil {
+		return err
+	}
+	for _, stream := range []struct {
+		name      string
+		truncated bool
+	}{{"stdout", run.StdoutTruncated}, {"stderr", run.StderrTruncated}} {
+		if stream.truncated {
+			fmt.Fprintf(errout, "karibako: the saved %s was truncated at 256 KiB\n", stream.name)
+		}
+	}
+	switch {
+	case run.ExitCode != nil && *run.ExitCode == 0 && run.Error == "":
+		return nil
+	case run.ExitCode != nil:
+		return &taskExitError{*run.ExitCode, run.Error}
+	case run.Error != "":
+		return fmt.Errorf("background task %s: %s", run.State, run.Error)
+	}
+	return fmt.Errorf("background task %s", run.State)
 }

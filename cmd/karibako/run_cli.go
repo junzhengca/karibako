@@ -57,6 +57,10 @@ func errorExit(args []string, err error) (status int, report bool) {
 	if errors.As(err, &taskTimeout) {
 		return task.TimeoutExitCode, true
 	}
+	var followed *taskExitError
+	if errors.As(err, &followed) && followed.code >= 0 && followed.code <= 255 {
+		return followed.code, followed.message != ""
+	}
 	var guestExit *ssh.ExitError
 	if errors.As(err, &guestExit) {
 		if status := guestExit.ExitStatus(); status >= 0 && status <= 255 {
