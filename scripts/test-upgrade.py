@@ -136,7 +136,7 @@ executable = true
         plan = json.loads(run(candidate, "plan", "--config", profile))
         assert plan["pack_files"] == [{"target": "tools/1/status.sh", "sha256": hashlib.sha256(helper).hexdigest(),
                                        "executable": True}], plan
-        assert json.loads(run(candidate, "list", "--json")) == []
+        assert json.loads(run(candidate, "list", "--json"))["items"] == []
     except BaseException:
         for name in ("upgrade", "kept", "restored"):
             if not (state / "instances" / name / "instance.json").exists():

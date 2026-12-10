@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
@@ -78,7 +79,7 @@ func (c memoryCapacity) check(sp Spec) error {
 	if request <= c.available {
 		return nil
 	}
-	return fmt.Errorf("host memory budget denied %s: requested %d MiB, %d MiB available (%d MiB short, %d of %d MiB reserved)", sp.Name, request, c.available, request-c.available, c.reserved, c.budget)
+	return clierr.With(fmt.Errorf("host memory budget denied %s: requested %d MiB, %d MiB available (%d MiB short, %d of %d MiB reserved)", sp.Name, request, c.available, request-c.available, c.reserved, c.budget), clierr.QuotaExceeded)
 }
 
 func (s Store) memoryAvailable() (memoryCapacity, error) {

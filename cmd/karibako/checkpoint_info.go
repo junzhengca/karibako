@@ -12,7 +12,7 @@ import (
 	"github.com/junzhengca/karibako/internal/vm"
 )
 
-func showCheckpoints(s vm.Store, args []string, compare bool, out io.Writer) error {
+func showCheckpoints(s vm.Store, args []string, compare bool, out io.Writer, asJSON bool) error {
 	if !compare && len(args) != 1 {
 		return errors.New("usage: inspect-checkpoint CHECKPOINT")
 	}
@@ -24,11 +24,17 @@ func showCheckpoints(s vm.Store, args []string, compare bool, out io.Writer) err
 		return err
 	}
 	if !compare {
+		if asJSON {
+			return printJSON(out, left)
+		}
 		return writeCheckpoint(left, out)
 	}
 	right, err := s.CheckpointInfo(args[1])
 	if err != nil {
 		return err
+	}
+	if asJSON {
+		return printJSON(out, map[string]vm.CheckpointInfo{"left": left, "right": right})
 	}
 	if err := writeCheckpoint(left, out); err != nil {
 		return err

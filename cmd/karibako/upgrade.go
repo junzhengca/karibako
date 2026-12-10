@@ -31,7 +31,7 @@ func upgradeCheck(args []string, out, errout io.Writer) error {
 		ActiveVersion    string `json:"active_version"`
 		CandidateVersion string `json:"candidate_version"`
 	}{report, *active, version}
-	if err := jsonOut(out, result); err != nil {
+	if err := printJSON(out, result); err != nil {
 		return err
 	}
 	if !report.Compatible {

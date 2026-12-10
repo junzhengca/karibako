@@ -149,7 +149,7 @@ func checkMatrixOptions(o options, flags matrixOptions) error {
 }
 
 func writeMatrixManifest(out io.Writer, result matrixManifest) error {
-	if err := jsonOut(out, result); err != nil {
+	if err := printJSON(out, result); err != nil {
 		return err
 	}
 	failures := 0

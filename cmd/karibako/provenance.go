@@ -53,7 +53,7 @@ func provenance(s vm.Store, args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, record)
+		return printJSON(out, record)
 	case len(args) == 2 && args[0] == "find":
 		return findProvenance(s.Home, args[1], out)
 	default:
@@ -165,7 +165,7 @@ func findProvenance(home, file string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return jsonOut(out, struct {
+	return printJSON(out, struct {
 		SHA256  string              `json:"sha256"`
 		Records []buildRecordResult `json:"records"`
 	}{SHA256: digest, Records: records})

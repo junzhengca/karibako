@@ -163,7 +163,7 @@ func OpenLocalImage(home, filename, sum string) (*os.File, error) {
 	got := fmt.Sprintf("%x", h.Sum(nil))
 	if got != sum {
 		f.Close()
-		return nil, fmt.Errorf("%w: SHA-256 mismatch for %s (got %s, expected %s)", errInvalidImage, full, got, sum)
+		return nil, clierr.With(fmt.Errorf("%w: SHA-256 mismatch for %s (got %s, expected %s)", errInvalidImage, full, got, sum), clierr.IntegrityMismatch)
 	}
 	return f, nil
 }

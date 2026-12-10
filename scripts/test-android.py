@@ -196,7 +196,7 @@ image = {json.dumps(image)}
         cli("destroy", names[0])
         if os.name != "nt":
             verify_port_conflict()
-        assert json.loads(cli("list", "--json")) == []
+        assert json.loads(cli("list", "--json"))["items"] == []
     except BaseException:
         for name in names:
             try:

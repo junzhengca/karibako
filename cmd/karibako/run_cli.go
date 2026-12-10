@@ -60,7 +60,7 @@ func runCLI(ctx context.Context, args []string, in io.Reader, out, errout io.Wri
 			Status  int         `json:"exit_code"`
 			Path    string      `json:"path,omitempty"`
 			Needed  int64       `json:"bytes_needed,omitempty"`
-		}{Code: clierr.Of(err), Message: err.Error(), Status: status}
+		}{Code: errorCode(err), Message: err.Error(), Status: status}
 		if full := clierr.FullDisk(err); full != nil && record.Code == clierr.DiskFull {
 			record.Path, record.Needed = full.Path, full.Needed
 		}
@@ -69,6 +69,24 @@ func runCLI(ctx context.Context, args []string, in io.Reader, out, errout io.Wri
 		fmt.Fprintln(errout, "karibako:", err)
 	}
 	return status
+}
+
+func errorCode(err error) clierr.Code {
+	code := clierr.Of(err)
+	if code != clierr.CommandFailed {
+		return code
+	}
+	var taskTimeout *task.TimeoutError
+	if errors.As(err, &taskTimeout) {
+		return clierr.Timeout
+	}
+	// shortcut: argument errors are recognised by their usage and flag package prefixes; tag new ones with clierr.InvalidInput.
+	for _, prefix := range []string{"usage: ", "flag provided but not defined", "flag needs an argument", "invalid value ", "invalid boolean ", "bad flag syntax", "unexpected argument"} {
+		if strings.HasPrefix(err.Error(), prefix) {
+			return clierr.InvalidInput
+		}
+	}
+	return code
 }
 
 func errorExit(args []string, err error) (status int, report bool) {

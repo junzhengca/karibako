@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
 	"github.com/junzhengca/karibako/internal/workspace"
@@ -307,7 +308,7 @@ func snapshotArchive(src, temp, want string) (*os.File, int64, error) {
 		err = errors.New("kit archive exceeds its maximum size")
 	}
 	if err == nil && !strings.EqualFold(fmt.Sprintf("%x", h.Sum(nil)), want) {
-		err = errors.New("kit archive SHA-256 mismatch")
+		err = clierr.With(errors.New("kit archive SHA-256 mismatch"), clierr.IntegrityMismatch)
 	}
 	if err != nil {
 		f.Close()

@@ -11,12 +11,16 @@ import (
 )
 
 func forwardCLI(ctx context.Context, s vm.Store, sp vm.Spec, args []string, out io.Writer) error {
+	args, asJSON := cutJSONFlag(args)
+	if asJSON && (len(args) == 0 || (args[0] != "--list" && args[0] != "--project" && args[0] != "--background")) {
+		return errJSONUnsupported
+	}
 	if len(args) == 1 && args[0] == "--list" {
 		forwards, err := s.ListManagedForwards(sp)
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, forwards)
+		return printJSON(out, forwards)
 	}
 	if len(args) == 2 && args[0] == "--stop" {
 		return s.StopManagedForward(sp, args[1])
@@ -58,5 +62,5 @@ func openManagedForward(s vm.Store, sp vm.Spec, label string, hostPort, guestPor
 	if err != nil {
 		return err
 	}
-	return jsonOut(out, forward)
+	return printJSON(out, forward)
 }

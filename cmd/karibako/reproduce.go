@@ -77,7 +77,7 @@ func reproduce(ctx context.Context, s vm.Store, args []string, out, errout io.Wr
 			report.Reproducible = false
 		}
 	}
-	if err := jsonOut(out, report); err != nil {
+	if err := printJSON(out, report); err != nil {
 		return err
 	}
 	if !report.Reproducible {

@@ -26,7 +26,7 @@ func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.R
 		return followTaskRun(ctx, s, sp, args[1], out, errout)
 	}
 	if args[0] == "--result" || args[0] == "--cancel" {
-		if len(args) != 2 {
+		if args, _ = cutJSONFlag(args); len(args) != 2 {
 			return fmt.Errorf("usage: task NAME %s RUN_ID", args[0])
 		}
 		if args[0] == "--cancel" {
@@ -38,7 +38,7 @@ func runTask(ctx context.Context, s vm.Store, sp vm.Spec, args []string, in io.R
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, result)
+		return printJSON(out, result)
 	}
 	background := args[0] == "--background"
 	var wait taskWait

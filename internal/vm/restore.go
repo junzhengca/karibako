@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/durable"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
@@ -171,7 +172,7 @@ func (s Store) verifyCheckpointBacking(img, dir string, backing checkpointBackin
 		return err
 	}
 	if fmt.Sprintf("%x", hash.Sum(nil)) != backing.SHA256 {
-		return fmt.Errorf("checkpoint backing %s SHA-256 mismatch", ref)
+		return clierr.With(fmt.Errorf("checkpoint backing %s SHA-256 mismatch", ref), clierr.IntegrityMismatch)
 	}
 	return standaloneBase(img, base)
 }

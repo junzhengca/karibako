@@ -109,7 +109,7 @@ func compareJUnit(home string, args []string, out io.Writer) error {
 			})
 		}
 	}
-	return jsonOut(out, struct {
+	return printJSON(out, struct {
 		Cases []junitOutcomeGroup `json:"cases"`
 	}{Cases: groups})
 }

@@ -57,7 +57,7 @@ func (s Store) prepare(name, base, bridge, repo, configPath string, config proje
 		return sp, err
 	}
 	if config.Guest.OS == project.GuestWindows && hostOS != "windows" {
-		return sp, errors.New("Windows guest VMs are only supported on Windows hosts")
+		return sp, clierr.With(errors.New("Windows guest VMs are only supported on Windows hosts"), clierr.UnsupportedPlatform)
 	}
 	tasks, err := savedTaskCommands(config)
 	if err != nil {
@@ -204,9 +204,10 @@ func (s Store) SetWorkspace(sp Spec, head string) error {
 func (s Store) client(sp Spec, timeout time.Duration) (*ssh.Client, error) {
 	info, err := s.runtime(sp)
 	if err != nil {
-		return nil, err
+		return nil, clierr.With(err, clierr.GuestUnreachable)
 	}
-	return s.clientWithRuntime(sp, info, timeout)
+	c, err := s.clientWithRuntime(sp, info, timeout)
+	return c, clierr.With(err, clierr.GuestUnreachable)
 }
 
 func (s Store) clientWithRuntime(sp Spec, info runtimeInfo, timeout time.Duration) (*ssh.Client, error) {

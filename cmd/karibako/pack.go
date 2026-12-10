@@ -52,6 +52,7 @@ func packCLI(args []string, out, errout io.Writer) error {
 		_, err = fmt.Fprintln(out, pin)
 		return err
 	case "list":
+		args, _ = cutJSONFlag(args)
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -70,11 +71,12 @@ func packCLI(args []string, out, errout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, struct {
+		return printJSON(out, struct {
 			Installed []project.PackPin `json:"installed"`
 			Instances []vm.PackConsumer `json:"instances"`
 		}{installed, consumers})
 	case "receipt":
+		args, _ = cutJSONFlag(args)
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -93,7 +95,7 @@ func packCLI(args []string, out, errout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, receipt)
+		return printJSON(out, receipt)
 	default:
 		return errors.New("usage: pack init | pack install | pack list | pack receipt")
 	}
