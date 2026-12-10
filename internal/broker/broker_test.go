@@ -277,3 +277,29 @@ func TestExpiredGrantCannotOpenDevice(t *testing.T) {
 		t.Fatalf("expired device status %d, opens %d", r.StatusCode, opened.Load())
 	}
 }
+
+func TestSaturatedBrokerRepliesRetryableBusy(t *testing.T) {
+	for range cap(slots) {
+		slots <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for range cap(slots) {
+			<-slots
+		}
+	})
+	g := Grant{Name: "fixed", Kind: "http", Endpoint: "http://127.0.0.1"}
+	server, guest := net.Pipe()
+	defer guest.Close()
+	guest.SetDeadline(time.Now().Add(3 * time.Second))
+	seen := make(chan Observation, 1)
+	go ServeObserved(server, func(string) (Grant, bool) { return g, true }, func(o Observation) { seen <- o })
+	go io.WriteString(guest, "fixed\nGET / HTTP/1.1\r\nHost: x\r\n\r\n")
+	raw, _ := io.ReadAll(guest)
+	want := "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nX-Karibako-Result: broker-busy\r\nRetry-After: 1\r\nContent-Length: 0\r\n\r\n"
+	if string(raw) != want {
+		t.Fatalf("busy reply = %q", raw)
+	}
+	if o := <-seen; !o.Busy || o.Denied {
+		t.Fatalf("busy rejection was not counted separately: %+v", o)
+	}
+}

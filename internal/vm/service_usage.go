@@ -15,6 +15,7 @@ import (
 type serviceMetrics struct {
 	Calls         uint64 `json:"calls"`
 	Denials       uint64 `json:"denials"`
+	Busy          uint64 `json:"busy"`
 	RequestBytes  uint64 `json:"request_bytes"`
 	ResponseBytes uint64 `json:"response_bytes"`
 	ElapsedNS     uint64 `json:"elapsed_ns"`
@@ -64,6 +65,9 @@ func (l *serviceUsageLog) record(event broker.Observation) {
 		metrics.Calls++
 		if event.Denied {
 			metrics.Denials++
+		}
+		if event.Busy {
+			metrics.Busy++
 		}
 		metrics.RequestBytes += uint64(event.RequestBytes)
 		metrics.ResponseBytes += uint64(event.ResponseBytes)
