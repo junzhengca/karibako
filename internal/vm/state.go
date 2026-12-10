@@ -156,16 +156,16 @@ func (s Store) Read(name string) (Spec, error) {
 	if err != nil {
 		return Spec{}, err
 	}
-	var sp Spec
-	if err := readJSON(filepath.Join(dir, "instance.json"), &sp); err != nil {
+	data, err := os.ReadFile(filepath.Join(dir, "instance.json"))
+	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			err = clierr.With(err, clierr.UnknownInstance)
 		}
-		return sp, err
+		return Spec{}, err
 	}
-	// The original instance layout is also represented by an omitted version.
-	if sp.StateVersion < 0 || sp.StateVersion > 1 {
-		return sp, clierr.With(fmt.Errorf("unsupported instance state_version %d", sp.StateVersion), clierr.IncompatibleState)
+	sp, err := decodeSpec(data)
+	if err != nil {
+		return sp, err
 	}
 	if sp.Name != name || len(sp.ID) != 32 {
 		return sp, clierr.With(errors.New("invalid instance record"), clierr.IncompatibleState)
@@ -193,14 +193,22 @@ func (s Store) Read(name string) (Spec, error) {
 }
 
 func (s Store) Lock(name string) (*os.File, error) {
-	if _, err := s.Dir(name); err != nil {
+	dir, err := s.Dir(name)
+	if err != nil {
 		return nil, err
 	}
 	lock, err := acquire(filepath.Join(s.Home, "locks", name+".lock"))
 	if lockBusy(err) {
 		return nil, fmt.Errorf("sandbox %s is busy (%s): %w", name, s.sessionOwners(name), err)
 	}
-	return lock, err
+	if err != nil {
+		return nil, err
+	}
+	if err := migrateRecord(dir); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("migrate sandbox %s state: %w", name, err)
+	}
+	return lock, nil
 }
 
 // LockPackInstall serializes publication of pack versions and cleanup of interrupted staging.

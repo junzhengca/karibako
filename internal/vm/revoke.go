@@ -54,7 +54,7 @@ func (s Store) revokeService(sp Spec, name string, bindings *serviceBindings) er
 			// the binding on restart. Keep worker metadata for iOS cleanup.
 			current.Services[i].Port = 0
 			dir, _ := s.Dir(sp.Name)
-			if err := writeJSON(filepath.Join(dir, "instance.json"), current); err != nil {
+			if err := writeSpec(filepath.Join(dir, "instance.json"), current); err != nil {
 				return err
 			}
 		}

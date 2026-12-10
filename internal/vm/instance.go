@@ -169,7 +169,7 @@ func (s Store) prepare(name, base, bridge, repo, configPath string, config proje
 	}
 	sp.Forwards = config.Forwards
 	sp.Labels = labels
-	if err = writeJSON(filepath.Join(tmp, "instance.json"), sp); err != nil {
+	if err = writeSpec(filepath.Join(tmp, "instance.json"), sp); err != nil {
 		return sp, err
 	}
 	if err := writeRecordedPacks(tmp, config.PackPins()); err != nil {
@@ -189,7 +189,7 @@ func (s Store) SetWorkspace(sp Spec, head string) error {
 	}
 	sp.InitialHEAD = head
 	sp.Imported = true
-	return writeJSON(filepath.Join(dir, "instance.json"), sp)
+	return writeSpec(filepath.Join(dir, "instance.json"), sp)
 }
 func (s Store) client(sp Spec, timeout time.Duration) (*ssh.Client, error) {
 	info, err := s.runtime(sp)

@@ -1,0 +1,26 @@
+{
+  "labels": {
+    "ticket": "legacy"
+  },
+  "name": "legacy-box",
+  "id": "884bd24310b19efd89b694d13b326030",
+  "cpus": 2,
+  "memory_mib": 3072,
+  "initial_head": "769123e02fa8e83921c17176db7b87a24b09d44a",
+  "imported": true,
+  "disk_gib": 20,
+  "repo": "/home/user/src/app",
+  "config_path": "/home/user/src/app/karibako.toml",
+  "tasks": {
+    "build": [
+      "sh",
+      "-lc",
+      "go build ./..."
+    ],
+    "test": [
+      "sh",
+      "-lc",
+      "go vet ./... \u0026\u0026 go test ./..."
+    ]
+  }
+}

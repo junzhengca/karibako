@@ -75,6 +75,10 @@ def verify(previous, candidate, image, install):
         run(candidate, "destroy", "upgrade", expected=125)
         run(candidate, "stop", "upgrade")
         run(candidate, "start", "upgrade")
+        # The exclusive lock taken by stop and start persists the unversioned record's migration.
+        migrated = state / "instances/upgrade/instance.json"
+        assert json.loads(migrated.read_text()).get("state_version", 0) >= 1, migrated.read_text()
+        assert not migrated.with_name("instance.json.premigration").exists()
         assert run(candidate, "exec", "upgrade", "--", "git", "rev-parse", "HEAD") == head
         export = Path(run(candidate, "export", "upgrade", "--commits", "--artifacts"))
         artifact, = export.glob("*/artifacts/marker")

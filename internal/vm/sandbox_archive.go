@@ -232,8 +232,8 @@ func readSandboxArchive(ctx context.Context, path, stage string) (SandboxArchive
 	if manifest.GuestArch != GuestArch {
 		return manifest, fmt.Errorf("archive requires guest architecture %s", manifest.GuestArch)
 	}
-	if manifest.Source.StateVersion < 0 || manifest.Source.StateVersion > 1 {
-		return manifest, fmt.Errorf("unsupported archived sandbox state_version %d", manifest.Source.StateVersion)
+	if err := checkStateVersion(manifest.Source.StateVersion); err != nil {
+		return manifest, fmt.Errorf("archived sandbox: %w", err)
 	}
 	switch manifest.Source.EffectiveGuestOS() {
 	case project.GuestLinux:
