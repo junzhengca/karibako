@@ -157,6 +157,8 @@ Use `karibako install versions` to see the executable found on PATH, the active 
 
 These examples use the default Alpine Linux guest. For Windows, see the [base-image setup and PowerShell quickstart](docs/windows-guests.md#configure-a-project-for-windows-guests).
 
+Run `karibako COMMAND --help` or `karibako help COMMAND` to see a command's synopsis and every flag with its default.
+
 ### 1. Create a VM and run commands
 
 ```sh
