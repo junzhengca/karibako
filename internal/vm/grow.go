@@ -98,8 +98,8 @@ func (s Store) Grow(ctx context.Context, sp Spec, target int) (GrowResult, error
 	if err := s.runLinuxDiskHelper(ctx, img, stage, "KARIBAKO-GREW-DISK", false, seed.CreateLinuxGrowthHelper); err != nil {
 		return result, err
 	}
-	if output, err := exec.CommandContext(ctx, img, "check", "-f", "qcow2", candidate).CombinedOutput(); err != nil {
-		return result, fmt.Errorf("check enlarged overlay: %w: %s", err, output)
+	if _, err := runQEMUImg(ctx, qemuImgCheckBudget, "", img, "check", "-f", "qcow2", candidate); err != nil {
+		return result, fmt.Errorf("check enlarged overlay: %w", err)
 	}
 	updated, err := inspectQCOW(img, candidate)
 	if err != nil {

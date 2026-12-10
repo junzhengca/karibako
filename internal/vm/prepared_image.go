@@ -229,14 +229,12 @@ func (s Store) runSystemdPreparationHelper(ctx context.Context, qemu, stage stri
 	return nil
 }
 
-func prepareImageCommand(ctx context.Context, dir, program string, args ...string) error {
-	cmd := exec.CommandContext(ctx, program, args...)
-	cmd.Dir = dir
-	if output, err := cmd.CombinedOutput(); err != nil {
+func prepareImageCommand(ctx context.Context, dir, img string, args ...string) error {
+	if _, err := runQEMUImg(ctx, qemuImgCheckBudget, dir, img, args...); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return fmt.Errorf("prepare image with %s %s: %w: %s", filepath.Base(program), args[0], err, output)
+		return fmt.Errorf("prepare image with %w", err)
 	}
 	return nil
 }

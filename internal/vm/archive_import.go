@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 )
 
@@ -54,11 +53,11 @@ func (s Store) ImportArchive(ctx context.Context, path, name string) (Spec, erro
 		return Spec{}, err
 	}
 	// The base bytes were checked above; only the original host path changes.
-	if output, err := exec.CommandContext(ctx, img, "rebase", "-u", "-f", "qcow2", "-F", "qcow2", "-b", base, disk).CombinedOutput(); err != nil {
-		return Spec{}, fmt.Errorf("reattach verified backing to archive overlay: %w: %s", err, output)
+	if _, err := runQEMUImg(ctx, qemuImgMetadataBudget, "", img, "rebase", "-u", "-f", "qcow2", "-F", "qcow2", "-b", base, disk); err != nil {
+		return Spec{}, fmt.Errorf("reattach verified backing to archive overlay: %w", err)
 	}
-	if output, err := exec.CommandContext(ctx, img, "check", "-f", "qcow2", disk).CombinedOutput(); err != nil {
-		return Spec{}, fmt.Errorf("check imported overlay: %w: %s", err, output)
+	if _, err := runQEMUImg(ctx, qemuImgCheckBudget, "", img, "check", "-f", "qcow2", disk); err != nil {
+		return Spec{}, fmt.Errorf("check imported overlay: %w", err)
 	}
 	sp.Repo, sp.ConfigPath = "", ""
 	return s.publishRestore(ctx, stage, destination, sp, saved.Backing, saved.Packs)

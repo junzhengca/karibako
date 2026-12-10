@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/junzhengca/karibako/internal/seed"
@@ -93,8 +92,8 @@ func (s Store) Compact(ctx context.Context, sp Spec) (CompactResult, error) {
 		{"check", "-f", "qcow2", candidate},
 		{"compare", "-f", "qcow2", "-F", "qcow2", input, candidate},
 	} {
-		if output, err := exec.CommandContext(ctx, img, args...).CombinedOutput(); err != nil {
-			return result, fmt.Errorf("%s compacted overlay: %w: %s", args[0], err, output)
+		if _, err := runQEMUImg(ctx, qemuImgCopyBudget, "", img, args...); err != nil {
+			return result, fmt.Errorf("%s compacted overlay: %w", args[0], err)
 		}
 	}
 	bytes, _, err := diskFileAllocation(candidate)

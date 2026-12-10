@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -35,7 +34,7 @@ func inspectQCOWContext(ctx context.Context, img, path string, options ...string
 	var info qcowInfo
 	// info without --backing-chain opens only this image, read-only.
 	args := append([]string{"info", "-f", "qcow2", "--output=json"}, options...)
-	out, err := exec.CommandContext(ctx, img, append(args, path)...).Output()
+	out, err := runQEMUImg(ctx, qemuImgMetadataBudget, "", img, append(args, path)...)
 	if err != nil {
 		return info, fmt.Errorf("inspect %s: %w", path, err)
 	}
