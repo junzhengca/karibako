@@ -133,12 +133,9 @@ jobs:
             echo "$MACPORTS_SHA256  $RUNNER_TEMP/macports.pkg" | shasum -a 256 -c
             sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
             sudo /opt/local/bin/port -q sync
-            # Binary archives only: fail here instead of compiling for the rest of the job.
-            # Retry because a lagging mirror can 404 on an archive that was just published.
-            for attempt in 1 2 3; do
-              sudo /opt/local/bin/port -N -b install qemu && break
-              [ "$attempt" -lt 3 ] && sleep 30 || exit 1
-            done
+            # Prefer binary archives. Compile only a dependency whose archive the MacPorts
+            # buildbots have not published yet; the step timeout bounds that build.
+            sudo /opt/local/bin/port -N -b install qemu || sudo /opt/local/bin/port -N install qemu
             qemu_dir=/opt/local/bin
             echo "KARIBAKO_QEMU_DIR=$qemu_dir" >> "$GITHUB_ENV"
           fi
