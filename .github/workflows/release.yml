@@ -2,11 +2,12 @@ name: Release
 on:
   push:
     tags: ['v*']
-  # A pull request that changes this file builds and checks every bundle without creating a release.
+  # A pull request that changes this file or the pinned Sigstore root builds and checks every bundle without creating a release.
   pull_request:
     paths:
       - '.github/workflows/release.yml'
       - 'scripts/check-qualification.py'
+      - 'scripts/sigstore-trusted-root.jsonl'
   # Rehearse a release: builds the selected commit and creates a draft for a tag that does not exist yet.
   workflow_dispatch:
     inputs:
