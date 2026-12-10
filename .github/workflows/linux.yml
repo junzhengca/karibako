@@ -13,6 +13,7 @@ on:
       - '!internal/seed/user-data.ps1'
       - '!internal/seed/windows.go'
       - '!internal/ios/worker_darwin.go'
+      - 'docs/cli.md'
       - 'go.*'
       - 'docs/configuration.md'
       - 'docs/schemas/**'

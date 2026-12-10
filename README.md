@@ -157,7 +157,7 @@ Use `karibako install versions` to see the executable found on PATH, the active 
 
 These examples use the default Alpine Linux guest. For Windows, see the [base-image setup and PowerShell quickstart](docs/windows-guests.md#configure-a-project-for-windows-guests).
 
-Run `karibako COMMAND --help` or `karibako help COMMAND` to see a command's synopsis and every flag with its default.
+The [CLI reference](docs/cli.md) lists every command with its flags, defaults, exit status, and output. Run `karibako COMMAND --help` or `karibako help COMMAND` for the same text in a terminal.
 
 ### 1. Create a VM and run commands
 
@@ -185,16 +185,7 @@ For automation, `karibako run --receipt result.json -- COMMAND` writes the sandb
 Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.
 
 
-Use `karibako --error-format=json COMMAND` to append a JSON error record as the final line of stderr when a command fails. The record contains `code`, `message`, and `exit_code`. The process exits with its usual status, and commands can still write progress or guest output before the record. Branch on `code` and use `message` for display.
-
-| Error code | Meaning |
-| --- | --- |
-| `unknown_instance` | The requested sandbox does not exist. |
-| `busy_lock` | Another operation holds a required lock. |
-| `missing_base` | The command needs a base image that is not available locally. |
-| `dirty_destroy` | The destroy guard detected unexported work or could not verify that it was safe to discard. |
-| `incompatible_state` | The CLI cannot safely read or use the recorded state. |
-| `command_failed` | The command failed for another reason, including a nonzero guest command exit. |
+Use `karibako --error-format=json COMMAND` to append a JSON error record with `code`, `message`, and `exit_code` as the final line of stderr when a command fails. The [CLI reference](docs/cli.md#exit-status-and-errors) lists the exit statuses and error codes.
 
 Use `karibako recreate NEW_NAME INSTANCE_ID --offline` to import a retained sandbox's original Git commit into a fresh VM. Get the ID from `karibako inspect NAME`. Karibako uses the original checkout and current project settings, and checks that the recorded commit still exists locally before creating a disk.
 
