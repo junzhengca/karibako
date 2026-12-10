@@ -30,12 +30,19 @@ on:
         description: Version to embed in the release bundle (for example v0.1.0-preview.1)
         required: true
         type: string
+  # The release workflow calls this with the tag so every bundle comes from one commit.
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # Literal prefix: a called workflow sees its caller's github.workflow.
+  group: macos-${{ github.event_name }}-${{ github.ref }}-${{ inputs.version }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -61,10 +68,10 @@ jobs:
         id: paths
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          EVENT_NAME: ${{ github.event_name }}
+          VERSION: ${{ inputs.version }}
         run: |
           python3 scripts/test-ci-paths.py
-          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+          if [ -n "$VERSION" ]; then
             python3 scripts/macos-checks.py --full </dev/null >> "$GITHUB_OUTPUT"
           elif git diff --name-only --no-renames -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/changed-paths"; then
             python3 scripts/macos-checks.py < "$RUNNER_TEMP/changed-paths" >> "$GITHUB_OUTPUT"
@@ -129,7 +136,7 @@ jobs:
           cmp "$unpacked/apks.sha256" "../../$APK_MANIFEST"
           test "$("$unpacked/karibako" version)" = "$BUILD_VERSION"
       - name: Upload checked macOS release bundle
-        if: github.event_name == 'workflow_dispatch'
+        if: inputs.version
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: karibako-darwin-${{ matrix.arch }}

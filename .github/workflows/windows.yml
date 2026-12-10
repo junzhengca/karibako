@@ -28,12 +28,19 @@ on:
         description: Version to embed in the release bundle (for example v0.1.0-preview.1)
         required: true
         type: string
+  # The release workflow calls this with the tag so every bundle comes from one commit.
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # Literal prefix: a called workflow sees its caller's github.workflow.
+  group: windows-${{ github.event_name }}-${{ github.ref }}-${{ inputs.version }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -61,7 +68,7 @@ jobs:
           $env:KARIBAKO_TEST_APKS = (Resolve-Path .\build\apks).Path
           .\scripts\test-setup.ps1 -ReleaseZip .\build\karibako-windows-amd64.zip -ExpectedVersion $env:BUILD_VERSION
       - name: Upload checked Windows release bundle
-        if: github.event_name == 'workflow_dispatch'
+        if: inputs.version
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: karibako-windows-amd64
