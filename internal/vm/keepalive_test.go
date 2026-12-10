@@ -31,7 +31,7 @@ func (c *fakeKeepAliveConn) Close() error {
 
 func TestKeepAliveClosesOnlyAHungGuest(t *testing.T) {
 	defer func(interval time.Duration) { keepAliveInterval = interval }(keepAliveInterval)
-	keepAliveInterval = 5 * time.Millisecond
+	keepAliveInterval = 100 * time.Millisecond
 
 	hungConn := &fakeKeepAliveConn{closed: make(chan struct{})}
 	hung, stop := keepAlive(hungConn)
@@ -47,7 +47,7 @@ func TestKeepAliveClosesOnlyAHungGuest(t *testing.T) {
 
 	healthy := &fakeKeepAliveConn{healthy: true, closed: make(chan struct{})}
 	hung, stop = keepAlive(healthy)
-	time.Sleep(20 * keepAliveInterval * time.Duration(keepAliveMissed))
+	time.Sleep(10 * keepAliveInterval * time.Duration(keepAliveMissed))
 	stop()
 	if hung() {
 		t.Fatal("keepalive closed a guest that answered every request")

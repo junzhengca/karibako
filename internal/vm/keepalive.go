@@ -30,8 +30,9 @@ func keepAlive(c keepAliveConn) (hung func() bool, stop func()) {
 	var dead, inflight atomic.Bool
 	last.Store(time.Now().UnixNano())
 	done := make(chan struct{})
+	interval, limit := keepAliveInterval, keepAliveInterval*time.Duration(keepAliveMissed)
 	go func() {
-		ticker := time.NewTicker(keepAliveInterval)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
@@ -39,7 +40,7 @@ func keepAlive(c keepAliveConn) (hung func() bool, stop func()) {
 				return
 			case <-ticker.C:
 			}
-			if time.Since(time.Unix(0, last.Load())) > keepAliveInterval*time.Duration(keepAliveMissed) {
+			if time.Since(time.Unix(0, last.Load())) > limit {
 				dead.Store(true)
 				c.Close()
 				return
