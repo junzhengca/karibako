@@ -479,7 +479,7 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 	} else if source != nil {
 		head, err = source.Import(remote(ctx, s, sp), guestOS)
 	} else if o.snapshot {
-		head, err = workspace.SnapshotFor(remote(ctx, s, sp), o.repo, guestOS, o.snapshotExclusions...)
+		head, err = workspace.SnapshotFor(remote(ctx, s, sp), s.Home, o.repo, guestOS, o.snapshotExclusions...)
 	} else if o.trackedWorktree {
 		head, err = workspace.ImportTrackedFor(remote(ctx, s, sp), o.repo, guestOS, approved)
 	} else if o.index {
@@ -495,7 +495,7 @@ func create(ctx context.Context, s vm.Store, name string, o options, progressOut
 		return sp, err
 	}
 	report("import")
-	packErr := workspace.InstallPackFilesFor(remote(ctx, s, sp), o.config.Files, guestOS)
+	packErr := workspace.InstallPackFilesFor(remote(ctx, s, sp), s.Home, o.config.Files, guestOS)
 	hasPackReceipt := len(o.config.PackSelections) != 0
 	if hasPackReceipt {
 		packErr = errors.Join(packErr, s.RecordPackTransfer(sp, packErr == nil))

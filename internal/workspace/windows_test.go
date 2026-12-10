@@ -97,7 +97,7 @@ func TestWindowsGuestWorkspaceRoundTripAndPacks(t *testing.T) {
 		t.Fatalf("imported head %s, want %s", head, first)
 	}
 	files := loadPackFiles(t)
-	if err := InstallPackFilesFor(run, files, GuestWindows); err != nil {
+	if err := InstallPackFilesFor(run, "", files, GuestWindows); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range files {
@@ -147,7 +147,7 @@ func TestWindowsGuestWorkspaceRoundTripAndPacks(t *testing.T) {
 	runSnap, wsSnap, _, _ := windowsGuest(t, bridge)
 	snapSrc := t.TempDir()
 	write(t, snapSrc, "untracked.txt", "snap bytes\n")
-	snapHead, err := SnapshotFor(runSnap, snapSrc, GuestWindows)
+	snapHead, err := SnapshotFor(runSnap, "", snapSrc, GuestWindows)
 	if err != nil {
 		t.Fatal(err)
 	}

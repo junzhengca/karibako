@@ -31,17 +31,23 @@ mv -T "$stage" "$base/packs"`
 // InstallPackFiles builds and verifies the whole archive before opening a guest
 // stream. The unprivileged agent publishes files only after extraction succeeds.
 func InstallPackFiles(run Remote, files []project.File) error {
-	return InstallPackFilesFor(run, files, GuestLinux)
+	return InstallPackFilesFor(run, "", files, GuestLinux)
 }
 
-func InstallPackFilesFor(run Remote, files []project.File, guestOS string) error {
+func InstallPackFilesFor(run Remote, stateDir string, files []project.File, guestOS string) error {
 	if len(files) == 0 {
 		return nil
 	}
 	if len(files) > project.MaxPackFiles {
 		return fmt.Errorf("packs exceed %d files", project.MaxPackFiles)
 	}
-	archive, err := os.CreateTemp("", "karibako-packs-")
+	need := int64(1024) // tar end blocks
+	for _, file := range files {
+		if info, err := os.Stat(file.Source); err == nil {
+			need += info.Size() + 1024 // header and padding
+		}
+	}
+	archive, err := spool(stateDir, "packs-", need)
 	if err != nil {
 		return err
 	}

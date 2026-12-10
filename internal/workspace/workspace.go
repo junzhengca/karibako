@@ -303,11 +303,11 @@ func prepareImportObjects(repo, dir string) error {
 // Snapshot explicitly copies the current directory contents, including ignored
 // and untracked files. Nested Git metadata is omitted. Links are rejected.
 func Snapshot(run Remote, dir string) (string, error) {
-	return SnapshotFor(run, dir, GuestLinux)
+	return SnapshotFor(run, "", dir, GuestLinux)
 }
 
-func SnapshotFor(run Remote, dir, guestOS string, exclusions ...SnapshotExclusion) (string, error) {
-	f, err := os.CreateTemp("", "karibako-snapshot-")
+func SnapshotFor(run Remote, stateDir, dir, guestOS string, exclusions ...SnapshotExclusion) (string, error) {
+	f, err := spool(stateDir, "snapshot-", 0)
 	if err != nil {
 		return "", err
 	}

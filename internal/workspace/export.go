@@ -173,12 +173,12 @@ func checkStagingFormat(stage string, want gitformat.Format) error {
 	return nil
 }
 
-func stageCommitsFor(run Remote, stage string, r receipt, guestOS string) error {
+func stageCommitsFor(run Remote, stateDir, stage string, r receipt, guestOS string) error {
 	format, err := r.commitFormat()
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp("", "karibako-pack-")
+	f, err := spool(stateDir, "pack-", 0)
 	if err != nil {
 		return err
 	}
@@ -356,7 +356,7 @@ func PublishExportForInstance(run Remote, stateDir, name, instanceID string, com
 		if err != nil {
 			return ExportResult{}, err
 		}
-		t, err := guestTreeFor(run, dir, guestOS)
+		t, err := guestTreeFor(run, stateDir, dir, guestOS)
 		if err != nil {
 			return ExportResult{}, err
 		}
@@ -387,7 +387,7 @@ func PublishExportForInstance(run Remote, stateDir, name, instanceID string, com
 		if err != nil {
 			return ExportResult{}, err
 		}
-		if err := stageCommitsFor(run, stage, r, guestOS); err != nil {
+		if err := stageCommitsFor(run, stateDir, stage, r, guestOS); err != nil {
 			return ExportResult{}, err
 		}
 	}
@@ -468,7 +468,7 @@ func destroyBlockersFor(run Remote, stateDir, name, initialHEAD, guestOS string,
 			}
 		}
 	}
-	t, err := guestTreeFor(run, "", guestOS)
+	t, err := guestTreeFor(run, stateDir, "", guestOS)
 	if err != nil {
 		return blockers, err
 	}
