@@ -67,7 +67,16 @@ Each `instances/NAME/` directory contains files from this list, depending on the
 | `service-usage.json`, `service-budgets.json` | Service usage records and request budgets. | No |
 | `runs/` | Status and output of background tasks. | Guest output |
 
-`karibako support-bundle` collects host diagnostics and a sandbox's logs, but none of its key or token files. Do not attach a data home or a sandbox directory to a bug report.
+### Support bundles
+
+`karibako support-bundle NAME OUTPUT.tar.gz` writes only these entries. Run it with `--check` to print the same list, with each `host.json` field, without writing the archive.
+
+| Entry | Contents |
+| --- | --- |
+| `host.json` | `host`, `guest`, `accelerator`, `accelerator_available`, `uefi_available`, `instance_running`, `karibako_version`, `qemu_version` (the version number only), `failed_checks` (check codes only), and `build` (`version`, `commit`, `build_date`, `go_version`, `os`, `arch`, `state_version`, `protocol_version`, as printed by `karibako version --json`). |
+| `logs/supervisor.log`, `logs/console.log`, `logs/android.log` | The last 256 lines (at most 64 KiB) of each log that exists. Each line becomes a fixed diagnostic event name, such as `Kernel panic` or `Mounting root`, or `[redacted]`. No other text from a log is copied. |
+
+The bundle never reads `identity`, `service.key`, `runtime.json`, `seed.iso`, `known_hosts`, `android/adbkey`, `instance.json`, `config.toml`, disks, checkpoints, or exports. It does not include environment variables, host paths, sandbox labels, repository paths, or service grant endpoints. A test seeds each of these with known values and checks that none appear in the archive. Do not attach a data home or a sandbox directory to a bug report.
 
 ## Files you must not edit
 

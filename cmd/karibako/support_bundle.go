@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -64,19 +65,35 @@ func supportBundle(store vm.Store, args []string, out io.Writer) error {
 	for _, name := range logs {
 		files = append(files, "logs/"+name)
 	}
-	for _, name := range files {
-		if _, err := fmt.Fprintln(out, name); err != nil {
+	var fields []string
+	host := reflect.TypeFor[supportHost]()
+	for i := range host.NumField() {
+		field := host.Field(i)
+		name := field.Tag.Get("json")
+		if field.Type.Kind() != reflect.Struct {
+			fields = append(fields, name)
+			continue
+		}
+		for j := range field.Type.NumField() {
+			fields = append(fields, name+"."+field.Type.Field(j).Tag.Get("json"))
+		}
+	}
+	if _, err := fmt.Fprintln(out, "host.json: "+strings.Join(fields, ", ")); err != nil {
+		return err
+	}
+	for _, name := range files[1:] {
+		if _, err := fmt.Fprintln(out, name+": last 256 lines, each reduced to a known diagnostic event or [redacted]"); err != nil {
 			return err
 		}
 	}
 	if len(args) == 3 {
 		return nil
 	}
-	host, err := supportHostReport(spec, store.Running(spec))
+	report, err := supportHostReport(spec, store.Running(spec))
 	if err != nil {
 		return err
 	}
-	data := [][]byte{host}
+	data := [][]byte{report}
 	for _, name := range logs {
 		content, err := supportLog(root, name)
 		if err != nil {
@@ -95,24 +112,27 @@ func supportBundle(store vm.Store, args []string, out io.Writer) error {
 	return os.Link(tmp.Name(), args[1])
 }
 
+// supportHost is the whole of host.json; --check lists its fields.
+type supportHost struct {
+	Host        string    `json:"host"`
+	Guest       string    `json:"guest"`
+	Accelerator string    `json:"accelerator"`
+	Available   bool      `json:"accelerator_available"`
+	UEFI        bool      `json:"uefi_available"`
+	Running     bool      `json:"instance_running"`
+	CLI         string    `json:"karibako_version"`
+	QEMU        string    `json:"qemu_version"`
+	Checks      []string  `json:"failed_checks"`
+	Build       buildInfo `json:"build"`
+}
+
 func supportHostReport(spec vm.Spec, running bool) ([]byte, error) {
 	d := vm.DoctorForFirmware(spec.EffectiveFirmware())
 	checks := make([]string, 0, len(d.Findings))
 	for _, finding := range d.Findings {
 		checks = append(checks, finding.Check)
 	}
-	return json.MarshalIndent(struct {
-		Host        string    `json:"host"`
-		Guest       string    `json:"guest"`
-		Accelerator string    `json:"accelerator"`
-		Available   bool      `json:"accelerator_available"`
-		UEFI        bool      `json:"uefi_available"`
-		Running     bool      `json:"instance_running"`
-		CLI         string    `json:"karibako_version"`
-		QEMU        string    `json:"qemu_version"`
-		Checks      []string  `json:"failed_checks"`
-		Build       buildInfo `json:"build"`
-	}{d.Host, spec.EffectiveGuestOS() + "/" + vm.GuestArch, vm.Accelerator, d.WHPX || d.HVF || d.KVM,
+	return json.MarshalIndent(supportHost{d.Host, spec.EffectiveGuestOS() + "/" + vm.GuestArch, vm.Accelerator, d.WHPX || d.HVF || d.KVM,
 		d.UEFI, running, version, d.QEMUParsedVersion, checks, currentBuildInfo()}, "", "  ")
 }
 
