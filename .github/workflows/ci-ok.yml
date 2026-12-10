@@ -16,6 +16,7 @@ on:
       - Pages
       - Release
       - Static checks
+      - Upstream pins
       - Windows build and install
     types: [completed]
 
