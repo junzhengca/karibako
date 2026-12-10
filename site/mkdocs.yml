@@ -24,5 +24,44 @@ theme:
       toggle:
         icon: material/brightness-4
         name: Switch to light theme
+  features:
+    - content.action.edit
+    - navigation.sections
+    - search.highlight
 hooks:
   - hooks.py
+plugins:
+  - search
+  # OFFLINE=true builds a copy whose pages and search work from file:// (it switches to .html URLs, so Pages keeps the default).
+  - offline:
+      enabled: !ENV [OFFLINE, false]
+# Strict builds fail when a page is missing from nav or a relative link or anchor is broken.
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    absolute_links: warn
+    unrecognized_links: warn
+    anchors: warn
+# Add each new docs/ page to a group here.
+nav:
+  - Get started:
+      - index.md
+  - Hosts:
+      - setup.md
+      - linux.md
+      - macos.md
+      - wsl2.md
+  - Guests:
+      - linux-guests.md
+      - windows-guests.md
+  - Mobile:
+      - android.md
+      - ios.md
+  - Extensions:
+      - extensions.md
+  - Architecture:
+      - architecture-linux.md
+      - architecture-macos.md
+      - architecture-windows.md
+      - releases.md
