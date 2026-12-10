@@ -76,7 +76,7 @@ func TestSupportBundleListsAndRedactsFixture(t *testing.T) {
 		}
 		logs[entry.Name] = string(data)
 	}
-	if len(logs) != 3 || !strings.Contains(logs["logs/console.log"], "Mounting root") || !strings.Contains(logs["host.json"], "qemu") {
+	if len(logs) != 3 || !strings.Contains(logs["logs/console.log"], "Mounting root") || !strings.Contains(logs["host.json"], "qemu") || !strings.Contains(logs["host.json"], "\"protocol_version\"") {
 		t.Fatalf("missing expected qualification data, got %v", len(logs))
 	}
 }

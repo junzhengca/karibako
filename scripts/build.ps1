@@ -33,9 +33,17 @@ try {
         $env:GOPROXY = 'off'
         $env:GOTOOLCHAIN = 'local'
     }
+    $commit, $buildDate = 'unknown', 'unknown'
+    # The commit time keeps release archives reproducible.
+    try {
+        $head = & git rev-parse HEAD 2>$null
+        if ($LASTEXITCODE -eq 0 -and $head) { $commit = $head }
+        $date = & git log -1 --format=%cI 2>$null
+        if ($LASTEXITCODE -eq 0 -and $date) { $buildDate = $date }
+    } catch {}
     $modules = @()
     foreach ($spec in @(
-        @{ goos = 'windows'; cmd = 'karibako'; binary = 'karibako.exe'; linkFlags = @('-ldflags', "-X main.version=$Version") },
+        @{ goos = 'windows'; cmd = 'karibako'; binary = 'karibako.exe'; linkFlags = @('-ldflags', "-X main.version=$Version -X main.commit=$commit -X main.buildDate=$buildDate") },
         @{ goos = 'linux';   cmd = 'guestbridge'; binary = 'guestbridge'; linkFlags = @() },
         @{ goos = 'windows'; cmd = 'guestbridge'; binary = 'guestbridge.exe'; linkFlags = @() }
     )) {

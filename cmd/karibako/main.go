@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -31,6 +32,24 @@ var version = "dev"
 
 // Windows delivers console close, logoff, and shutdown events as SIGTERM.
 var cancelSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
+
+// Build scripts set these with -ldflags -X; plain go builds report unknown.
+var commit, buildDate = "unknown", "unknown"
+
+type buildInfo struct {
+	Version         string `json:"version"`
+	Commit          string `json:"commit"`
+	BuildDate       string `json:"build_date"`
+	GoVersion       string `json:"go_version"`
+	OS              string `json:"os"`
+	Arch            string `json:"arch"`
+	StateVersion    int    `json:"state_version"`
+	ProtocolVersion int    `json:"protocol_version"`
+}
+
+func currentBuildInfo() buildInfo {
+	return buildInfo{version, commit, buildDate, runtime.Version(), runtime.GOOS, runtime.GOARCH, vm.StateVersion, vm.ProtocolVersion}
+}
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), cancelSignals...)
@@ -539,6 +558,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return browseSandboxes(a, in, out)
 	}
 	if op == "version" || op == "--version" {
+		if len(a) == 1 && a[0] == "--json" {
+			return jsonOut(out, currentBuildInfo())
+		}
+		if len(a) != 0 {
+			return errors.New("usage: version [--json]")
+		}
 		fmt.Fprintln(out, version)
 		return nil
 	}
