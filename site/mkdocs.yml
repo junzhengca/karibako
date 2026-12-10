@@ -81,3 +81,4 @@ nav:
       - threat-model.md
       - releases.md
       - guest-bridge-protocol.md
+      - compatibility.md

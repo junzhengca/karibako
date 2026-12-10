@@ -32,7 +32,7 @@ Security fixes go into a new release. Upgrade by rerunning the [public installer
 | Latest release (currently `v0.2-beta`) | Yes |
 | Older prereleases (`v0.1-alpha`, `v0.1.0-preview.1`) | No, upgrade to the latest release |
 
-Karibako has not reached 1.0. Each prerelease replaces the previous one, so only the latest receives fixes. From 1.0 onward, fixes go into the latest minor release of each major line that the compatibility policy supports.
+Karibako has not reached 1.0. Each prerelease replaces the previous one, so only the latest receives fixes. From 1.0 onward, fixes go into the latest minor release of each major line that the [compatibility policy](docs/compatibility.md) supports.
 
 ## Upstream components
 

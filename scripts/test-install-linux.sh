@@ -9,6 +9,16 @@ user=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
 release=$(sed -n 's/^release=//p' "$repo/install.sh")
 test -n "$release"
+eval "$(sed -n '/^semver_compare()/,/^}/p' "$repo/install.sh")"
+# Each tag sorts before the next one, including the tags from before SemVer.
+set -- v0.1-alpha v0.1.0-preview.1 v0.2-beta v1.0.0-alpha v1.0.0-alpha.1 v1.0.0-alpha.beta \
+    v1.0.0-beta v1.0.0-beta.2 v1.0.0-beta.11 v1.0.0-rc.1 v1.0.0 v1.0.1 v1.10.0
+while [ "$#" -gt 1 ]; do
+    [ "$(semver_compare "$1" "$2")/$(semver_compare "$2" "$1")" = -1/1 ] || { echo "expected $1 < $2" >&2; exit 1; }
+    shift
+done
+[ "$(semver_compare v0.1 v0.1.0)" = 0 ]
+[ -z "$(semver_compare v1.0.0 dev)" ]
 is_wsl2=false
 if [ -r /proc/sys/kernel/osrelease ] && grep -iq 'microsoft.*wsl2' /proc/sys/kernel/osrelease; then
     is_wsl2=true
