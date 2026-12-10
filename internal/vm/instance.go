@@ -461,20 +461,30 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 	}
 }
 func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	return s.runSession(sp, argv, stdin, stdout, stderr, func(session *ssh.Session, _ bool) error {
+	var leader *leaderWriter
+	if !sp.IsWindowsGuest() {
+		leader = newLeaderWriter(stderr)
+		stderr = leader
+	}
+	err := s.runSession(sp, argv, leader.command(), stdin, stdout, stderr, func(session *ssh.Session, _ bool) error {
 		done := make(chan error, 1)
 		go func() { done <- session.Wait() }()
 		select {
 		case err := <-done:
 			return err
 		case <-ctx.Done():
-			_ = session.Signal(ssh.SIGINT)
-			return ctx.Err()
 		}
+		stopGuestCommand(session, done, runCancelGrace)
+		s.killGuestGroup(sp, leader.pid())
+		return ctx.Err()
 	})
+	if flushErr := leader.flush(); err == nil {
+		err = flushErr
+	}
+	return err
 }
 
-func (s Store) runSession(sp Spec, argv []string, stdin io.Reader, stdout, stderr io.Writer, wait func(*ssh.Session, bool) error) error {
+func (s Store) runSession(sp Spec, argv []string, prefix string, stdin io.Reader, stdout, stderr io.Writer, wait func(*ssh.Session, bool) error) error {
 	argv, result, err := taskResultArgs(argv, stderr)
 	if err != nil {
 		return err
@@ -487,6 +497,7 @@ func (s Store) runSession(sp Spec, argv []string, stdin io.Reader, stdout, stder
 		text, err = windowsCommand(argv)
 	} else {
 		text, err = command(argv)
+		text = prefix + text
 	}
 	if err != nil {
 		return err

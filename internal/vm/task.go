@@ -316,7 +316,7 @@ func (s Store) RunBackgroundTask(name, id string) error {
 			return context.Canceled
 		}
 		var stopSignal ssh.Signal
-		err = s.runSession(sp, command, input, out, errOut, func(session *ssh.Session, bounded bool) error {
+		err = s.runSession(sp, command, "", input, out, errOut, func(session *ssh.Session, bounded bool) error {
 			var err error
 			stopSignal, err = waitForBackgroundTask(dir, &record, session, sp.IsWindowsGuest() || bounded)
 			return err

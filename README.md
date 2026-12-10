@@ -170,6 +170,7 @@ karibako shell fix-parser
 For automation, `karibako run --receipt result.json -- COMMAND` writes the sandbox name and ID, imported commit, exit status, and elapsed milliseconds to a new JSON file after the guest command returns. The guest keeps stdout and the CLI preserves its exit status. Use a new path for each run.
 
 - Commands run inside the VM as the unprivileged `agent` user in `/workspace`.
+- Ctrl+C on `exec`, `run`, or a foreground `task` sends SIGINT to the guest command. A command still running 2 seconds later gets SIGTERM, and 2 seconds after that SIGKILL. On Linux guests Karibako then kills the rest of the command's process group, so even a command that ignores SIGINT is gone about 5 seconds after Ctrl+C.
 - **Input modes:**
   - `--repo . --ref HEAD` (default): imports the selected Git commit and its history.
   - `--bundle PATH --ref refs/heads/NAME`: imports a named ref from a local, self-contained Git bundle without a host checkout. Karibako reports missing prerequisite commits before creating a VM.
