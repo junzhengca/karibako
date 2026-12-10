@@ -53,7 +53,11 @@ done < "$stage/apks.sha256"
 (cd "$stage/apks" && sha256sum -c ../apks.sha256)
 
 export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0
-go build -mod=readonly -trimpath -buildvcs=false -ldflags "-X main.version=${version:-dev}" -o "$stage/" ./cmd/karibako ./cmd/guestbridge
+commit=$(git rev-parse HEAD 2>/dev/null) || commit=unknown
+# The commit time keeps release archives reproducible.
+build_date=$(git log -1 --format=%cI 2>/dev/null) || build_date=unknown
+ldflags="-X main.version=${version:-dev} -X main.commit=$commit -X main.buildDate=$build_date"
+go build -mod=readonly -trimpath -buildvcs=false -ldflags "$ldflags" -o "$stage/" ./cmd/karibako ./cmd/guestbridge
 if [ -n "$version" ]; then
     archive=karibako-linux-amd64.tar.gz
     python3 scripts/package-linux.py "$stage" "$archive"

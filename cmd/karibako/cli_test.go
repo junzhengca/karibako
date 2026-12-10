@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/junzhengca/karibako/internal/vm"
 )
 
 func TestPlanConfigSource(t *testing.T) {
@@ -249,5 +251,30 @@ func TestRunReceiptRefusesExistingFile(t *testing.T) {
 	b, err := os.ReadFile(path)
 	if err != nil || string(b) != "previous" {
 		t.Fatalf("previous receipt = %q, %v", b, err)
+	}
+}
+
+func TestVersionJSON(t *testing.T) {
+	var plain bytes.Buffer
+	if err := cli(t.Context(), []string{"version"}, nil, &plain, io.Discard); err != nil || plain.String() != version+"\n" {
+		t.Fatalf("plain version = %q, %v", plain.String(), err)
+	}
+	var out bytes.Buffer
+	if err := cli(t.Context(), []string{"version", "--json"}, nil, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"version": version, "commit": "unknown", "build_date": "unknown", "go_version": runtime.Version(),
+		"os": runtime.GOOS, "arch": runtime.GOARCH, "state_version": float64(vm.StateVersion), "protocol_version": float64(vm.ProtocolVersion),
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("version --json = %v, want %v", got, want)
+	}
+	if err := cli(t.Context(), []string{"version", "--yaml"}, nil, io.Discard, io.Discard); err == nil {
+		t.Fatal("unknown version flag was accepted")
 	}
 }

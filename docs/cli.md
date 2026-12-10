@@ -1295,6 +1295,20 @@ Destroy the sandboxes in a cleanup selection that still match it.
 
 **Output:** A JSON result for each selected sandbox.
 
+## version
+
+```sh
+karibako version [--json]
+```
+
+Print the CLI version. With --json, also print the commit, build date, Go version, platform, and the state and protocol versions this CLI supports.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--json` |  | write JSON |
+
+**Exit status:** 0 on success, 125 on failure.
+
 ## archive
 
 ```sh

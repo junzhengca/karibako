@@ -79,7 +79,11 @@ export CGO_ENABLED=0 GOARCH="$arch"
 if [ "$arch" = amd64 ]; then
     export GOAMD64=v1
 fi
-GOOS=darwin go build -mod=readonly -trimpath -buildvcs=false -ldflags "-X main.version=${version:-dev}" -o "$stage/karibako" ./cmd/karibako
+commit=$(git rev-parse HEAD 2>/dev/null) || commit=unknown
+# The commit time keeps release archives reproducible.
+build_date=$(git log -1 --format=%cI 2>/dev/null) || build_date=unknown
+ldflags="-X main.version=${version:-dev} -X main.commit=$commit -X main.buildDate=$build_date"
+GOOS=darwin go build -mod=readonly -trimpath -buildvcs=false -ldflags "$ldflags" -o "$stage/karibako" ./cmd/karibako
 GOOS=linux go build -mod=readonly -trimpath -buildvcs=false -o "$stage/guestbridge" ./cmd/guestbridge
 
 if [ -n "$version" ]; then

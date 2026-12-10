@@ -109,17 +109,18 @@ func supportHostReport(spec vm.Spec, running bool) ([]byte, error) {
 		qemu = matches[1]
 	}
 	return json.MarshalIndent(struct {
-		Host        string   `json:"host"`
-		Guest       string   `json:"guest"`
-		Accelerator string   `json:"accelerator"`
-		Available   bool     `json:"accelerator_available"`
-		UEFI        bool     `json:"uefi_available"`
-		Running     bool     `json:"instance_running"`
-		CLI         string   `json:"karibako_version"`
-		QEMU        string   `json:"qemu_version"`
-		Checks      []string `json:"failed_checks"`
+		Host        string    `json:"host"`
+		Guest       string    `json:"guest"`
+		Accelerator string    `json:"accelerator"`
+		Available   bool      `json:"accelerator_available"`
+		UEFI        bool      `json:"uefi_available"`
+		Running     bool      `json:"instance_running"`
+		CLI         string    `json:"karibako_version"`
+		QEMU        string    `json:"qemu_version"`
+		Checks      []string  `json:"failed_checks"`
+		Build       buildInfo `json:"build"`
 	}{d.Host, spec.EffectiveGuestOS() + "/" + vm.GuestArch, vm.Accelerator, d.WHPX || d.HVF || d.KVM,
-		d.UEFI, running, version, qemu, checks}, "", "  ")
+		d.UEFI, running, version, qemu, checks, currentBuildInfo()}, "", "  ")
 }
 
 func supportLog(root *os.Root, name string) ([]byte, error) {

@@ -110,6 +110,10 @@ func (sp Spec) EffectiveFirmware() string {
 	return project.FirmwareBIOS
 }
 
+// ProtocolVersion identifies the CLI, supervisor and guest bridge protocol this
+// build speaks. Bump it with any change a previous release's peer cannot handle.
+const ProtocolVersion = 1
+
 type runtimeInfo struct {
 	Control          string
 	SSH              string
