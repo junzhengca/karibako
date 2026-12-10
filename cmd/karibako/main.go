@@ -38,6 +38,10 @@ func main() {
 	cancel()
 	os.Exit(code)
 }
+
+// unsignedNotice warns that a passing verify proves integrity only: anyone can build a package that verifies.
+const unsignedNotice = "unsigned: origin not verified"
+
 func jsonOut(w io.Writer, value any) error {
 	e := json.NewEncoder(w)
 	e.SetIndent("", "  ")
@@ -582,7 +586,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, manifest)
+		fmt.Fprintln(errout, unsignedNotice)
+		return jsonOut(out, struct {
+			workspace.ReviewPacketManifest
+			Signed bool `json:"signed"`
+		}{manifest, false})
 	}
 	if op == "_ssh-proxy" {
 		if len(a) != 3 {
@@ -1046,7 +1054,11 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, manifest)
+		fmt.Fprintln(errout, unsignedNotice)
+		return jsonOut(out, struct {
+			vm.SandboxArchive
+			Signed bool `json:"signed"`
+		}{manifest, false})
 	case "disk-usage":
 		if len(a) != 0 {
 			return errors.New("usage: disk-usage")

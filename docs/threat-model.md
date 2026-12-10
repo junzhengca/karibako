@@ -140,7 +140,7 @@ To report a vulnerability, follow [SECURITY.md](../SECURITY.md). Do not open a p
 - Guest packfiles are capped at 256 MiB, then checked for object count, inflated size, and delta expansion before `git index-pack --strict`. Host Git runs with `GIT_*` variables removed, no system or global config, no hooks, and no fsmonitor.
 - Artifacts must be regular files or directories. Names are checked for traversal, `.git`, Windows device names, and characters that are unsafe on any host. The archive is capped at 512 MiB, files are created with `O_EXCL` and mode `0600`, and every file is hashed into the receipt ([`internal/workspace/files.go`](../internal/workspace/files.go)).
 - `review-worktree` checks out an export in a separate directory, not in your checkout.
-- Review packets and sandbox archives carry SHA-256 manifests, which `review-packet verify` and `verify-archive` check. `import-archive` creates new access identities and leaves the sandbox stopped. Archives hold no host service grants.
+- Review packets and sandbox archives carry SHA-256 manifests, which `review-packet verify` and `verify-archive` check. Both commands, and `kit import`, print `unsigned: origin not verified`, and the verify commands report `"signed": false` in their JSON, so a pass is not read as proof of origin. `import-archive` creates new access identities and leaves the sandbox stopped. Archives hold no host service grants.
 
 **Residual risk**
 

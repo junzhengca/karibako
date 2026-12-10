@@ -57,6 +57,7 @@ func kitCLI(args []string, out, errout io.Writer) error {
 		if err := kit.Import(s.Home, fs.Arg(0), *digest); err != nil {
 			return err
 		}
+		fmt.Fprintln(errout, unsignedNotice)
 		_, err = fmt.Fprintln(out, "Kit imported")
 		return err
 	default:
