@@ -40,6 +40,9 @@ func (d *Diagnostics) add(check, detail, remedy string) {
 	d.Problems = append(d.Problems, detail+". "+remedy)
 }
 
+// qemuSandboxArgs enables QEMU's seccomp filter on every Linux launch (see startVMM).
+var qemuSandboxArgs = []string{"-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny"}
+
 func qemuRemedy() string {
 	switch runtime.GOOS {
 	case "windows":
@@ -127,6 +130,13 @@ func DoctorForFirmware(firmware string) Diagnostics {
 				d.WHPX = Accelerator == "whpx"
 				d.KVM = Accelerator == "kvm"
 				d.HVF = Accelerator == "hvf"
+			}
+			// QEMU rejects the option (or its keys) while parsing when built without libseccomp.
+			if runtime.GOOS == "linux" {
+				if out, err := exec.CommandContext(ctx, q, append(slices.Clone(qemuSandboxArgs), "-version")...).CombinedOutput(); err != nil {
+					d.add("qemu-sandbox", fmt.Sprintf("QEMU build lacks seccomp sandbox support (-sandbox): %v: %s", err, strings.TrimSpace(string(out))),
+						"Install a QEMU build with seccomp support (the qemu-system-x86 package on Ubuntu, qemu-system-x86-core on Fedora, or qemu-system-x86_64 on Alpine), or point KARIBAKO_QEMU_DIR at one built with --enable-seccomp.")
+				}
 			}
 		}
 	}

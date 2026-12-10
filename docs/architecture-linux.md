@@ -84,7 +84,7 @@ Rather than only checking whether `/dev/kvm` exists, `karibako doctor` (`interna
 2. Issues `ioctl(KVM_GET_API_VERSION = 0xae00)` and asserts that the kernel returns API version `12`.
 3. Issues `ioctl(KVM_CREATE_VM = 0xae01)` to verify that nested virtualization actually permits VM creation, then immediately closes the returned VM file descriptor.
 
-`karibako doctor` also confirms that `qemu-system-x86_64` and `qemu-img` run cleanly, that `qemu-system-x86_64 -accel help` lists `kvm`, and that `git` is installed.
+`karibako doctor` also confirms that `qemu-system-x86_64` and `qemu-img` run cleanly, that `qemu-system-x86_64 -accel help` lists `kvm`, that `qemu-system-x86_64` accepts the seccomp `-sandbox` flags below (a build without libseccomp is reported as the `qemu-sandbox` problem), and that `git` is installed.
 
 ### Boot-time KVM device provisioning in WSL2
 
@@ -110,6 +110,21 @@ Each VM is launched with (`internal/vm/supervisor.go`):
 - **Compute & lifecycle:** `-smp <1..32> -m <512..65536> -display none -nic none -no-reboot`.
 - **Storage & seed:** `-boot order=c -drive file=disk.qcow2,format=qcow2,if=virtio -cdrom seed.iso`.
 - **Control & logging:** `-serial file:console.log -qmp stdio -device virtio-serial-pci -chardev socket,id=control,fd=3 -device virtserialport,chardev=control,name=org.karibako.control`.
+- **Seccomp sandbox:** `-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny`, appended by `startVMM()` (`internal/vm/platform_linux_amd64.go`) to every Linux QEMU launch: sandboxes, the restore/compact/grow disk helper, and the prepared-image helper.
+
+### QEMU seccomp filter
+
+QEMU installs its built-in seccomp filter before the guest runs, so a device-emulation escape keeps only the syscalls QEMU needs instead of the user's full syscall surface:
+
+| Flag | Blocks |
+| --- | --- |
+| `on` | Enables the filter; the base allow-list also denies syscalls QEMU never needs. |
+| `obsolete=deny` | Obsolete syscalls such as `readdir`, `_sysctl`, `bdflush`, `ustat`, `uselib`, and `sysfs`. |
+| `elevateprivileges=deny` | `setuid`/`setgid` family and `setgroups`, so QEMU cannot change credentials. |
+| `spawn=deny` | `fork`, `clone`/`clone3` of new processes, and `execve`/`execveat`. Karibako uses no QEMU helpers (bridge helpers, `-nic tap,script=`, `exec:` migration), so nothing needs them. |
+| `resourcecontrol=deny` | `setpriority`, scheduler (`sched_set*`) and CPU affinity changes, and NUMA memory policy (`mbind`, `set_mempolicy`, `migrate_pages`, `move_pages`). |
+
+QEMU kills itself on a filtered syscall. Builds without libseccomp reject `-sandbox`; `karibako doctor` reports that instead of starting QEMU unfiltered.
 
 ## Process supervision and `Pdeathsig` containment
 
