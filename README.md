@@ -187,6 +187,8 @@ Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 
 
 Use `karibako --error-format=json COMMAND` to append a JSON error record with `code`, `message`, and `exit_code` as the final line of stderr when a command fails. The [CLI reference](docs/cli.md#exit-status-and-errors) lists the exit statuses and error codes.
 
+Sandbox locks fail fast with `busy_lock` by default. Parallel automation can add the global `--lock-timeout DURATION`, as in `karibako --lock-timeout 2m exec NAME -- make`, to retry each sandbox lock with backoff until it is free or the duration ends. On timeout the command still fails with `busy_lock`, and the message names the holding session when one is recorded, such as `exec PID 4242`. Ctrl-C stops the wait.
+
 Use `karibako recreate NEW_NAME INSTANCE_ID --offline` to import a retained sandbox's original Git commit into a fresh VM. Get the ID from `karibako inspect NAME`. Karibako uses the original checkout and current project settings, and checks that the recorded commit still exists locally before creating a disk.
 
 

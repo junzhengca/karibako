@@ -77,7 +77,8 @@ func (s Store) waitIdentity(name, id string) (Spec, bool, error) {
 func (s Store) stoppedForWait(name, dir string) (bool, error) {
 	// Boot and teardown hold the exclusive name lock even before/after VMM
 	// ownership changes. A shared probe cannot mistake either for stopped.
-	session, err := s.SessionLock(name)
+	// Probe without --lock-timeout: the wait loop has its own deadline.
+	session, err := fileLock(filepath.Join(s.Home, "locks", name+".lock"), false)
 	if err != nil {
 		return false, nil
 	}
@@ -115,7 +116,7 @@ func (s Store) readyForWait(ctx context.Context, dir string, sp Spec) bool {
 	}
 	client.Close()
 	// The create operation can still be running setup after import and SSH.
-	session, err := s.SessionLock(sp.Name)
+	session, err := fileLock(filepath.Join(s.Home, "locks", sp.Name+".lock"), false)
 	if err != nil {
 		return false
 	}

@@ -353,12 +353,13 @@ Use --bundle PATH --ref REF with plan, create, or run to import a named ref from
 Use plan --write-lock FILE to save inputs and create or run --lock FILE to verify them.
 Export copies both commits and artifacts by default. Each flag selects its own output.
 Run retains the VM for export and recovery. Use destroy to remove it. Use --receipt FILE to save a JSON receipt.
+Use --lock-timeout DURATION to wait for a busy sandbox instead of failing with busy_lock.
 Run karibako COMMAND --help or karibako help COMMAND for a command's flags.
 `
 
 var usage = func() string {
 	var b strings.Builder
-	b.WriteString("Karibako · local coding sandboxes\n\n  karibako [--error-format json] COMMAND\n\n")
+	b.WriteString("Karibako · local coding sandboxes\n\n  karibako [--error-format json] [--lock-timeout DURATION] COMMAND\n\n")
 	for _, c := range commands {
 		for _, line := range c.Synopsis {
 			b.WriteString("  karibako " + line + "\n")
