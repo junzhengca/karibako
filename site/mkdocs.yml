@@ -64,4 +64,5 @@ nav:
       - architecture-linux.md
       - architecture-macos.md
       - architecture-windows.md
+      - threat-model.md
       - releases.md
