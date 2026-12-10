@@ -184,7 +184,7 @@ func compareTaskTimings(args []string, out io.Writer) error {
 		delta := right - left
 		result.Before.MedianMS, result.After.MedianMS, result.DeltaMS = &left, &right, &delta
 	}
-	if err := jsonOut(out, result); err != nil {
+	if err := printJSON(out, result); err != nil {
 		return err
 	}
 	if !result.Comparable {

@@ -83,7 +83,7 @@ func listSandboxes(s vm.Store, args []string, out, errout io.Writer) error {
 		rows = append(rows, row{sp.Name, running, sp.Imported, sp.Labels})
 	}
 	if *asJSON {
-		return jsonOut(out, rows)
+		return printJSON(out, rows)
 	}
 	for _, row := range rows {
 		fmt.Fprintf(out, "%s\trunning=%t\timported=%t", row.Name, row.Running, row.Imported)

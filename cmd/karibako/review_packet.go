@@ -32,5 +32,5 @@ func createReviewPacket(home string, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return jsonOut(out, manifest)
+	return printJSON(out, manifest)
 }

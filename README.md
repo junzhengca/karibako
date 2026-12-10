@@ -203,6 +203,8 @@ The CLI cancels the current command on Ctrl+C, SIGTERM, or SIGHUP, removes its t
 Automation can use `karibako wait NAME --id INSTANCE_ID --state ready --timeout 2m` to wait for an imported workspace and authenticated guest SSH. Use `--state stopped` to wait for the supervisor to release the disk. Get the instance ID from `karibako inspect NAME`.
 
 
+Commands that report state or results accept `--json` and print one JSON document with a top-level `schema_version`. The [JSON output reference](docs/json-output.md) describes the 1.x compatibility rule.
+
 Use `karibako --error-format=json COMMAND` to append a JSON error record with `code`, `message`, and `exit_code` as the final line of stderr when a command fails. The [CLI reference](docs/cli.md#exit-status-and-errors) lists the exit statuses and error codes.
 
 Sandbox locks fail fast with `busy_lock` by default. Parallel automation can add the global `--lock-timeout DURATION`, as in `karibako --lock-timeout 2m exec NAME -- make`, to retry each sandbox lock with backoff until it is free or the duration ends. On timeout the command still fails with `busy_lock`, and the message names the holding session when one is recorded, such as `exec PID 4242`. Ctrl-C stops the wait.

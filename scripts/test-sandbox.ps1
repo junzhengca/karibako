@@ -110,7 +110,7 @@ try {
     Invoke-Kb destroy two
     if ((Invoke-Git -C $staging show "${older}:tracked.txt") -ne 'older' -or
         (Invoke-Git -C $staging show "${newer}:tracked.txt") -ne 'newer') { throw 'Stashes differ on the host' }
-    if ((Invoke-Kb list --json | ConvertFrom-Json).Count -gt 0) { throw 'Destroyed VM still listed' }
+    if (@((Invoke-Kb list --json | ConvertFrom-Json).items).Count -gt 0) { throw 'Destroyed VM still listed' }
     $passed = $true
     Write-Host 'Passed two-VM isolation, cold restart, TCP forwarding, commit, stash and artifact recovery, and teardown.'
 } finally {

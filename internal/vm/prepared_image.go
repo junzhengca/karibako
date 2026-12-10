@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/durable"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
@@ -64,7 +65,7 @@ func checkPreparedImage(dir string) (string, error) {
 		return "", err
 	}
 	if digest != strings.TrimSpace(string(expected)) {
-		return "", fmt.Errorf("prepared image %s SHA-256 mismatch", path)
+		return "", clierr.With(fmt.Errorf("prepared image %s SHA-256 mismatch", path), clierr.IntegrityMismatch)
 	}
 	return path, nil
 }

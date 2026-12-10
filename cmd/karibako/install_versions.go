@@ -81,7 +81,7 @@ func installVersions(ctx context.Context, args []string, out io.Writer) error {
 		}
 		result.Live = append(result.Live, liveCLI{spec.Name, spec.ID, installedCLI{Path: path, Version: build}})
 	}
-	return jsonOut(out, result)
+	return printJSON(out, result)
 }
 
 func sameCLIFile(first, second string) bool {

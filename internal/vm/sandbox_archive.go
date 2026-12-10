@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
@@ -239,13 +240,13 @@ func readSandboxArchive(ctx context.Context, path, stage string) (SandboxArchive
 	case project.GuestLinux:
 	case project.GuestWindows:
 		if hostOS != "windows" {
-			return manifest, errors.New("archive requires a Windows host")
+			return manifest, clierr.With(errors.New("archive requires a Windows host"), clierr.UnsupportedPlatform)
 		}
 	default:
 		return manifest, fmt.Errorf("unsupported archived guest OS %s", manifest.Source.EffectiveGuestOS())
 	}
 	if !maps.Equal(manifest.Files, files) || files["disk.qcow2"] == "" {
-		return manifest, errors.New("archive member SHA-256 mismatch or missing disk")
+		return manifest, clierr.With(errors.New("archive member SHA-256 mismatch or missing disk"), clierr.IntegrityMismatch)
 	}
 	if manifest.Source.EffectiveFirmware() == project.FirmwareUEFI {
 		if files["uefi-code.fd"] == "" || files["efivars.fd"] == "" {
@@ -309,7 +310,7 @@ func (s Store) archiveBacking(backing checkpointBacking) (string, error) {
 		return "", err
 	}
 	if fmt.Sprintf("%x", hash.Sum(nil)) != backing.SHA256 {
-		return "", fmt.Errorf("archive backing %s SHA-256 mismatch", ref)
+		return "", clierr.With(fmt.Errorf("archive backing %s SHA-256 mismatch", ref), clierr.IntegrityMismatch)
 	}
 	img, err := tool("qemu-img")
 	if err != nil {
