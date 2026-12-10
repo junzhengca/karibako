@@ -180,13 +180,13 @@ To report a vulnerability, follow [SECURITY.md](../SECURITY.md). Do not open a p
 
 **Controls**
 
-- `install.sh` and `install.ps1` check the release archive against its `.sha256` file and the guest APKs against `apks.sha256`. The shell installer extracts only named archive members and ignores paths, links, owners and modes.
+- `install.sh` and `install.ps1` check the release archive against its `.sha256` file and the guest APKs against `apks.sha256`. They also require a Sigstore signature from the release workflow at the pinned tag before they run any release code ([release signatures](releases.md#release-signatures)). The shell installer extracts only named archive members and ignores paths, links, owners and modes.
 - On Linux, the installer uses root only for system steps. It runs the candidate's `image pull` and `doctor --boot-test` as your account, and activates the candidate only after they pass. The previous release stays installed for running supervisors.
 
 **Residual risk**
 
 - The README fetches the installers from the `main` branch, so a merge to `main` changes code that users run as administrator ([#306](https://github.com/junzhengca/karibako/issues/306)).
-- The archive and its checksum come from the same release, which catches corruption but not a tampered release ([#281](https://github.com/junzhengca/karibako/issues/281)). Binaries are not code-signed ([#307](https://github.com/junzhengca/karibako/issues/307)) and have no SBOM or build provenance ([#308](https://github.com/junzhengca/karibako/issues/308)).
+- A release signature proves that the release workflow at the tag produced the archive. Anyone who can push a tag and run that workflow can still sign a release. The v0.2-beta archives predate signing and are pinned by digest in the installers instead. Binaries are not code-signed ([#307](https://github.com/junzhengca/karibako/issues/307)) and have no SBOM ([#308](https://github.com/junzhengca/karibako/issues/308)).
 
 ## Local state
 

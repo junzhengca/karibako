@@ -67,6 +67,8 @@ exit /b 0
         Set-Content -LiteralPath (Join-Path $package.FullName 'id') -Value $Id
         Compress-Archive -Path (Join-Path $package.FullName '*') -DestinationPath $archive -Force
         Set-Content -LiteralPath "$archive.sha256" -Value "$((Get-FileHash -LiteralPath $archive).Hash)  $archiveName"
+        # Fixtures are unsigned, so trust each one by digest as a source build would.
+        $env:KARIBAKO_UNSIGNED_ARCHIVE_SHA256 = (Get-FileHash -LiteralPath $archive).Hash
     }
     function Expect-SetupError([string]$Pattern) {
         try { Install-Karibako -AssetDirectory $assets.FullName }
@@ -76,6 +78,9 @@ exit /b 0
 
     $a = 'aaaaaaaaaaaaaaaa'
     $b = 'bbbbbbbbbbbbbbbb'
+    Write-Release $a
+    $env:KARIBAKO_UNSIGNED_ARCHIVE_SHA256 = $null
+    Expect-SetupError 'signature check needs karibako.sigstore.json'
     Write-Release $a
     Set-Content -LiteralPath "$archive.sha256" -Value "$(('0' * 64))  $archiveName"
     Expect-SetupError 'SHA-256'
@@ -139,6 +144,7 @@ exit /b 0
     $env:LOCALAPPDATA = $originalLocal
     $env:ProgramFiles = $originalPrograms
     $env:KARIBAKO_QEMU_DIR = $originalQemu
+    $env:KARIBAKO_UNSIGNED_ARCHIVE_SHA256 = $null
     if ($fixture.Parent.FullName -eq $tempRoot -and $fixture.Name -match '^karibako-bootstrap-test-[a-f0-9-]{36}$') {
         Remove-Item -LiteralPath $fixture.FullName -Recurse -Force
     }

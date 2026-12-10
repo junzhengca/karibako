@@ -56,6 +56,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       VERSION: ${{ inputs.version || (github.event_name == 'push' && github.ref_name) || format('v0.0.0-pr.{0}', github.event.number) }}
       GH_TOKEN: ${{ github.token }}
@@ -65,7 +67,13 @@ jobs:
         karibako-darwin-arm64.tar.gz karibako-darwin-arm64.tar.gz.sha256
         karibako-linux-amd64.tar.gz karibako-linux-amd64.tar.gz.sha256
         karibako-windows-amd64.zip karibako-windows-amd64.zip.sha256
+      SIGNATURES: karibako.sigstore.json sigstore-trusted-root.jsonl
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/sigstore-trusted-root.jsonl
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: karibako-*
@@ -78,7 +86,30 @@ jobs:
           for file in $ASSETS; do
             case "$file" in *.sha256) sha256sum -c "$file" ;; esac
           done
-      # Release signing (#281) signs the checked files here, before the draft is created.
+      # Keyless Sigstore signing: the certificate names this workflow, the repository and the ref.
+      - name: Sign the checked archives
+        if: github.event_name != 'pull_request'
+        id: sign
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            assets/karibako-*.tar.gz
+            assets/karibako-*.zip
+      - name: Verify the signatures as the installers do
+        if: github.event_name != 'pull_request'
+        working-directory: assets
+        env:
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" karibako.sigstore.json
+          cp ../scripts/sigstore-trusted-root.jsonl .
+          for file in $ASSETS; do
+            case "$file" in *.sha256) continue ;; esac
+            # Fails when Sigstore keys rotate past the pinned trusted root, so update it with the installers.
+            gh attestation verify "$file" --bundle karibako.sigstore.json --custom-trusted-root sigstore-trusted-root.jsonl \
+              --repo "$GH_REPO" --cert-identity "https://github.com/$GH_REPO/.github/workflows/release.yml@$GITHUB_REF" \
+              --source-ref "$GITHUB_REF" --cert-oidc-issuer https://token.actions.githubusercontent.com --deny-self-hosted-runners
+          done
       - name: Create the draft release
         if: github.event_name != 'pull_request'
         working-directory: assets
@@ -95,11 +126,11 @@ jobs:
           prerelease=
           case "$VERSION" in *-*) prerelease=--prerelease ;; esac
           gh release create "$VERSION" --draft $prerelease --target "$GITHUB_SHA" \
-            --title "Karibako $VERSION" --generate-notes $ASSETS \
+            --title "Karibako $VERSION" --generate-notes $ASSETS $SIGNATURES \
             --notes "Upgrading from an earlier release? Read the [upgrade guide](https://junzhengca.github.io/karibako/upgrade/) before you rerun the installer."
           uploaded=$(gh api "repos/$GH_REPO/releases" --paginate \
             --jq ".[] | select(.draft and .tag_name == \"$VERSION\") | .assets[].name" | LC_ALL=C sort)
-          diff -u <(printf '%s\n' $ASSETS | LC_ALL=C sort) <(printf '%s\n' "$uploaded")
+          diff -u <(printf '%s\n' $ASSETS $SIGNATURES | LC_ALL=C sort) <(printf '%s\n' "$uploaded")
 
   # Hosted runners cannot boot WHPX guests. A maintainer attaches the record from scripts/qualify-host.py to the draft.
   qualification-check:

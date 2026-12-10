@@ -2,7 +2,7 @@
 
 This guide is for people who already use [v0.2-beta](https://github.com/junzhengca/karibako/releases/tag/v0.2-beta) and have sandboxes, exports, packs, checkpoints, or host grants to keep. You upgrade by rerunning the same public installer command you used to install. The installer checks the new CLI against your data home before it switches to it. It keeps the previous version, so you can switch back with one command.
 
-v1.0 is not released yet. This page describes `main` and will be updated until the release. Sections marked **Pending** depend on changes that are still under review and may change or be dropped before v1.0.
+v1.0 is not released yet. This page describes `main` and will be updated until the release.
 
 ## What changes
 
@@ -34,16 +34,9 @@ The table lists each change to stored data and behaviour since v0.2-beta. **Auto
 | Optional lock wait ([#329](https://github.com/junzhengca/karibako/issues/329)) | New global `--lock-timeout DURATION` retries a busy sandbox lock. Without it, a busy lock still fails at once with `busy_lock`. | None. Behaviour without the flag is unchanged. |
 | Help for every command ([#325](https://github.com/junzhengca/karibako/issues/325), [#296](https://github.com/junzhengca/karibako/issues/296)) | `karibako COMMAND --help` and `karibako help COMMAND` print usage and exit 0. In v0.2-beta, `--help` after a command was treated as an argument, so `karibako create --help` failed with `invalid sandbox name`. The [CLI reference](cli.md) has the same text. | None. |
 | Manifest validation ([#513](https://github.com/junzhengca/karibako/issues/513), [#287](https://github.com/junzhengca/karibako/issues/287)) | New `karibako config validate` checks a `karibako.toml` without a VM. The [configuration reference](configuration.md) publishes JSON Schemas for `karibako.toml`, `config.toml`, and `limits.toml`. | None. Existing manifests and host files keep their format. |
+| Signed release archives ([#281](https://github.com/junzhengca/karibako/issues/281)) | After checking the archive's SHA-256, `install.sh` and `install.ps1` download a pinned GitHub CLI and verify the archive's Sigstore signature from the release workflow at the pinned tag. This happens before any release code runs. A missing or failing signature stops the installer and leaves the current CLI active. The unsigned v0.2-beta archives are pinned by digest instead. | None for online installs. For `--asset-directory` or `-AssetDirectory`, also copy `karibako.sigstore.json`, `sigstore-trusted-root.jsonl` and the pinned GitHub CLI archive listed in [release signatures](releases.md#release-signatures). Verification then needs no network. `--select` and `-SelectVersion` are unaffected. |
 
 Exports, the staging Git repositories, packs, checkpoints, base images, SSH identities, `config.toml` grants, and `limits.toml` keep their v0.2-beta format.
-
-### Pending changes
-
-These changes are still under review. Check each linked pull request before you rely on this section.
-
-| Change | What you would see | Migration |
-| --- | --- | --- |
-| **Pending:** signed release archives ([#281](https://github.com/junzhengca/karibako/issues/281), [PR #548](https://github.com/junzhengca/karibako/pull/548)) | The installers would verify a Sigstore signature after the checksum and refuse an archive that fails. | None for online installs. For `--asset-directory` or `-AssetDirectory`, copy the signature files listed in [Releasing Karibako](releases.md) into the directory as well. |
 
 ## Before you upgrade
 

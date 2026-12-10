@@ -145,6 +145,47 @@ function Invoke-KaribakoCompatibility([string]$Cli, [string]$ActiveVersion, [str
     if ($status -ne 0) { throw 'Candidate rejected this data home. Review the compatibility report.' }
 }
 
+function Test-KaribakoSignature([string]$Stage, [string]$Archive, [string]$Hash, [string]$Tag, [string]$AssetDirectory) {
+    # The v0.2-beta archive predates release signing, so it is pinned by digest instead.
+    if ($Hash -in @('83e137e9ac73ccfad8ac4092b80dd749031525c68cc4a7a3c1ca3397c1113032', $env:KARIBAKO_UNSIGNED_ARCHIVE_SHA256)) { return }
+    # Release signatures are verified with this GitHub CLI and Sigstore trusted root (docs/releases.md#release-signatures).
+    $gh = 'gh_2.106.1_windows_amd64.zip'
+    $pins = @{ $gh = '13a7ffb0aee8d0a172a6749916dd6d7b6b5013d4c3b08ef0533c6be769f61425'
+        'sigstore-trusted-root.jsonl' = '3c2cc7f357dc064ec527fdcd78da6e9245c21a381e1abaa0f2b62b186bcac1a1' }
+    foreach ($file in 'karibako.sigstore.json', 'sigstore-trusted-root.jsonl', $gh) {
+        $dest = Join-Path $Stage $file
+        $uri = if ($file -eq $gh) { "https://github.com/cli/cli/releases/download/v2.106.1/$file" }
+            else { "https://github.com/junzhengca/karibako/releases/download/$Tag/$file" }
+        try {
+            if ($AssetDirectory) { Copy-Item -LiteralPath (Join-Path $AssetDirectory $file) -Destination $dest }
+            else { Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -Uri $uri -OutFile $dest }
+        } catch { throw "The release signature check needs $file. $($_.Exception.Message)" }
+        if ($pins[$file] -and (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne $pins[$file]) {
+            throw "$file does not match its pinned SHA-256."
+        }
+    }
+    $tool = Join-Path $Stage 'gh'
+    Expand-Archive -LiteralPath (Join-Path $Stage $gh) -DestinationPath $tool
+    $identity = "https://github.com/junzhengca/karibako/.github/workflows/release.yml@refs/tags/$Tag"
+    # A private configuration keeps the user's GitHub CLI settings out of the check.
+    $names = 'GH_CONFIG_DIR', 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'GH_HOST', 'GH_TELEMETRY', 'GH_NO_UPDATE_NOTIFIER'
+    $saved = @{}
+    foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+    try {
+        foreach ($name in $names[0..3]) { [Environment]::SetEnvironmentVariable($name, $tool) }
+        $env:GH_HOST = $null
+        $env:GH_TELEMETRY = 'false'
+        $env:GH_NO_UPDATE_NOTIFIER = '1'
+        & (Join-Path $tool 'bin\gh.exe') attestation verify $Archive --bundle (Join-Path $Stage 'karibako.sigstore.json') `
+            --custom-trusted-root (Join-Path $Stage 'sigstore-trusted-root.jsonl') --repo junzhengca/karibako `
+            --cert-identity $identity --source-ref "refs/tags/$Tag" `
+            --cert-oidc-issuer https://token.actions.githubusercontent.com --deny-self-hosted-runners | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "$(Split-Path -Leaf $Archive) is not signed by $identity." }
+    } finally {
+        foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    }
+}
+
 function Write-KaribakoInstallHistory([string]$History, [string]$Verification, [string]$Activation) {
     if (!$History) { return }
     try {
@@ -280,6 +321,7 @@ function Install-Karibako([string]$AssetDirectory, [switch]$Check, [string]$Sele
         $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
         $sidecar = (Get-Content -Raw -LiteralPath "$archive.sha256").TrimEnd([char[]]"`r`n")
         if ($sidecar -ne "$hash  $name") { throw "Release SHA-256 mismatch for $name." }
+        Test-KaribakoSignature $stage.FullName $archive $hash $tag $AssetDirectory
         $bundle = Join-Path $stage.FullName 'bundle'
         Expand-Archive -LiteralPath $archive -DestinationPath $bundle
         if ($Check) {
