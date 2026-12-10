@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/junzhengca/karibako/internal/clierr"
+	"github.com/junzhengca/karibako/internal/durable"
 	"github.com/junzhengca/karibako/internal/gitformat"
 )
 
@@ -137,6 +138,9 @@ func bareDir(root string, format gitformat.Format) (string, error) {
 			if _, stat := os.Lstat(p); stat != nil {
 				return "", err
 			}
+		}
+		if err := durable.SyncDir(root); err != nil {
+			return "", err
 		}
 	}
 	return p, checkStagingFormat(p, format)
@@ -403,12 +407,18 @@ func PublishExportForInstance(run Remote, stateDir, name, instanceID string, com
 	if err := writeReceipt(tmp, data); err != nil {
 		return ExportResult{}, err
 	}
+	if err := durable.SyncDir(tmp); err != nil {
+		return ExportResult{}, err
+	}
 	if !exists {
 		if err := os.Rename(tmp, final); err != nil {
 			// A simultaneous export may have published the same generation.
 			if check := verifyGeneration(final, r); check != nil {
 				return ExportResult{}, err
 			}
+		}
+		if err := durable.SyncDir(filepath.Dir(final)); err != nil {
+			return ExportResult{}, err
 		}
 	}
 	result := ExportResult{Generation: id, Directory: final, ObjectFormat: r.ObjectFormat}

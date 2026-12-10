@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/durable"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
 )
@@ -181,7 +182,7 @@ func (s Store) PrepareSystemdBase(ctx context.Context, guest project.Guest) (str
 	if err := writeAtomic(filepath.Join(result, "image.sha256"), []byte(digest+"\n")); err != nil {
 		return "", err
 	}
-	if err := os.Rename(result, dir); err != nil {
+	if err := durable.Rename(result, dir); err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "image.qcow2"), nil

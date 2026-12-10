@@ -19,6 +19,7 @@ import (
 
 	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/clierr"
+	"github.com/junzhengca/karibako/internal/durable"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
 	"golang.org/x/crypto/ssh"
@@ -185,7 +186,7 @@ func (s Store) prepare(name, base, bridge, repo, configPath string, config proje
 			return sp, err
 		}
 	}
-	return sp, os.Rename(tmp, dir)
+	return sp, durable.Rename(tmp, dir)
 }
 func (s Store) SetWorkspace(sp Spec, head string) error {
 	dir, err := s.Dir(sp.Name)

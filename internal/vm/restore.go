@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/durable"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/seed"
 )
@@ -139,7 +140,7 @@ func (s Store) publishRestore(ctx context.Context, stage, destination string, sp
 	if err := ctx.Err(); err != nil {
 		return Spec{}, err
 	}
-	return sp, os.Rename(stage, destination)
+	return sp, durable.Rename(stage, destination)
 }
 
 func (s Store) verifyCheckpointBacking(img, dir string, backing checkpointBacking) error {

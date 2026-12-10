@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/clierr"
+	"github.com/junzhengca/karibako/internal/durable"
 	"github.com/junzhengca/karibako/internal/project"
 )
 
@@ -322,5 +323,5 @@ func writeAtomic(path string, data []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), path)
+	return durable.Rename(f.Name(), path)
 }
