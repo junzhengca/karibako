@@ -69,7 +69,8 @@ var commands = []commandHelp{
 		[]commandFlag{
 			flagHelp("json", "", "", "write JSON"),
 			flagHelp("boot-test", "", "", "exercise the default Alpine guest"),
-			flagHelp("firmware", "FIRMWARE", project.DefaultConfig(project.GuestLinux).Guest.Firmware, "guest firmware (bios or uefi)"),
+			// The default depends on the host CPU; name both so the generated reference matches on every host.
+			flagHelp("firmware", "FIRMWARE", "bios (amd64) / uefi (arm64)", "guest firmware (bios or uefi)"),
 		}},
 	{"support-bundle", []string{"support-bundle NAME OUTPUT.tar.gz [--check]"},
 		"Write a local diagnostic archive for a sandbox with host check codes, component versions, and up to 256 redacted lines per log. Review the archive before sharing it.",

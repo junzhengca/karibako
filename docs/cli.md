@@ -55,7 +55,7 @@ Check that this host can run sandboxes: QEMU, hardware acceleration, and guest f
 | --- | --- | --- |
 | `--json` |  | write JSON |
 | `--boot-test` |  | exercise the default Alpine guest |
-| `--firmware FIRMWARE` | `bios` | guest firmware (bios or uefi) |
+| `--firmware FIRMWARE` | `bios (amd64) / uefi (arm64)` | guest firmware (bios or uefi) |
 
 **Exit status:** 0 on success, 125 on failure.
 
