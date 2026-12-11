@@ -94,6 +94,7 @@ With ` + "`--error-format json`" + `, a failed command appends a JSON record wit
 | ` + "`incompatible_state`" + ` | The CLI cannot safely read or use the recorded state. |
 | ` + "`disk_full`" + ` | A host filesystem ran out of space. The record adds ` + "`path`" + `, the location that filled up, and ` + "`bytes_needed`" + ` when the size was known in advance. Existing sandboxes, checkpoints, exports, and packs are left as they were; free space and retry. |
 | ` + "`command_failed`" + ` | The command failed for another reason, including a nonzero guest command exit. |
+| ` + "`guest_unresponsive`" + ` | The guest stopped answering SSH keepalives while a command ran, for example because its kernel hung or the VM was paused. Karibako reports this within 45 seconds. A guest paused because the host disk is full is reported as ` + "`disk_full`" + ` instead. Silent commands on a healthy guest are not interrupted. Sandboxes with an iOS simulator service skip this check because a busy Mac can briefly starve the guest. |
 `
 
 // writeReference writes docs/cli.md from the command help.

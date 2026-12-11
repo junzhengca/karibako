@@ -377,7 +377,7 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 					for clierr.RequireSpace(dir, resumeFreeBytes) != nil {
 						time.Sleep(5 * time.Second)
 					}
-					fmt.Fprintln(os.Stderr, "karibako: free space is available again; resuming the guest")
+					fmt.Fprintln(os.Stderr, "karibako:", guestResumedLog)
 					paused.Store(false)
 					send("cont")
 				}()

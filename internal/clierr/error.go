@@ -13,6 +13,7 @@ const (
 	IncompatibleState Code = "incompatible_state"
 	DiskFull          Code = "disk_full"
 	CommandFailed     Code = "command_failed"
+	GuestUnresponsive Code = "guest_unresponsive"
 )
 
 type classified struct {

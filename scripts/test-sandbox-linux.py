@@ -329,6 +329,36 @@ bystander-check = {bystander_argv}
             shell = run(binary, "shell", "one", data=commands, status=19)
             assert b"shell-agent-/workspace" in shell.stdout.splitlines(), shell.stdout
 
+        def verify_unresponsive_guest(name):
+            # A silent command on a healthy guest outlives the keepalive window.
+            run(binary, "exec", name, "--", "sleep", "45")
+            instance = (disks / name).resolve()
+            pids = []
+            for proc in Path("/proc").iterdir():
+                try:
+                    if (proc.name.isdigit() and Path(os.readlink(proc / "cwd")) == instance
+                            and (proc / "comm").read_text().startswith("qemu-system")):
+                        pids.append(int(proc.name))
+                except OSError:
+                    pass
+            qemu, = pids
+            with subprocess.Popen([binary, "--error-format=json", "exec", name, "--", "sh", "-c", "echo started; exec sleep 600"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=fixture, env=env) as proc:
+                assert proc.stdout.readline() == b"started\n"
+                # SIGSTOP freezes every vCPU like QMP stop, which the supervisor owns exclusively.
+                os.kill(qemu, signal.SIGSTOP)
+                started = time.monotonic()
+                try:
+                    _, err = proc.communicate(timeout=120)
+                finally:
+                    os.kill(qemu, signal.SIGCONT)
+            elapsed = time.monotonic() - started
+            assert proc.returncode != 0 and elapsed < 45, (elapsed, err)
+            record = json.loads(err.splitlines()[-1])
+            assert record["code"] == "guest_unresponsive", record
+            assert guest(name, "echo", "resumed") == b"resumed"
+            print(f"Passed hung-guest detection in {elapsed:.1f}s", flush=True)
+
         if sequential:
             verify_fresh("one")
             run_id, task_result = verify_background_task()
@@ -370,6 +400,8 @@ bystander-check = {bystander_argv}
             guest("one", "git", "commit", "-qam", "edited")
             head = guest("one", "git", "rev-parse", "HEAD")
             print("Passed binary run, shell, two-VM isolation and guarded destroy", flush=True)
+            if sys.platform == "linux" and distro == "alpine":
+                verify_unresponsive_guest("two")
 
             cli("stop", "one")
             assert not json.loads(cli("inspect", "one"))["running"]
