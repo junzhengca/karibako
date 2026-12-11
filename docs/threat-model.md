@@ -83,11 +83,12 @@ To report a vulnerability, follow [SECURITY.md](../SECURITY.md). Do not open a p
 - Each kind allows a narrow set of requests. `http` allows only `/`. `bazel-http` allows only `/ac/` and `/cas/` SHA-256 paths. `go-proxy` and `pypi-cache` allow only the registry paths in [`internal/broker/registry.go`](../internal/broker/registry.go). Methods are GET and HEAD, plus POST for `http`.
 - The broker accepts only HTTP/1.1 with a known length. It rejects chunked bodies, `Upgrade`, `Expect` and `Trailer`, and caps headers at 16 KiB and POST bodies at 1 MiB. It drops all guest headers and sends POST bodies as `application/octet-stream`.
 - Upstream requests ignore host proxy settings and use no keep-alives. The broker refuses redirects and informational responses, returns only `Content-Type` from the upstream headers, caps responses at 16 MiB, and ends each stream after 30 seconds.
-- The usage log records only service names, sizes, timing, and denials. It never records paths, headers, or bodies.
+- When all 8 slots are in use, the broker replies `503 Service Unavailable` with `Retry-After` and `X-Karibako-Result: broker-busy`.
+- The usage log records only service names, sizes, timing, denials, and busy rejections. It never records paths, headers, or bodies.
 
 **Residual risk**
 
-- Responses are buffered in memory, up to 16 MiB for each of 8 slots ([#394](https://github.com/junzhengca/karibako/issues/394)). A saturated broker closes the stream without a status ([#392](https://github.com/junzhengca/karibako/issues/392)).
+- Responses are buffered in memory, up to 16 MiB for each of 8 slots ([#394](https://github.com/junzhengca/karibako/issues/394)).
 - There is no per-request audit log ([#395](https://github.com/junzhengca/karibako/issues/395)).
 - Accepted: loopback and private-network endpoints stay allowed because local upstreams are the normal use. Other provider-specific metadata addresses outside these ranges are not blocked ([#393](https://github.com/junzhengca/karibako/issues/393)).
 - Accepted: a grant applies to the whole sandbox, so any guest process can use it. A compromised upstream can send any content within these limits into the guest. That content is treated like other guest code and reaches the host only through a reviewed export.

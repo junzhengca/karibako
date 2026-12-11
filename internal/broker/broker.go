@@ -232,6 +232,7 @@ func ServeWithLookup(conn io.ReadWriteCloser, lookup func(string) (Grant, bool))
 type Observation struct {
 	Service       string
 	Denied        bool
+	Busy          bool // rejected because every broker slot was in use
 	RequestBytes  int64
 	ResponseBytes int64
 	Elapsed       time.Duration
@@ -290,8 +291,9 @@ func ServeObserved(conn io.ReadWriteCloser, lookup func(string) (Grant, bool), o
 	case slots <- struct{}{}:
 		defer func() { <-slots }()
 	default:
-		observed.Denied = true
-		return errors.New("service broker is busy")
+		observed.Busy = true
+		_, err := io.WriteString(conn, "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nX-Karibako-Result: broker-busy\r\nRetry-After: 1\r\nContent-Length: 0\r\n\r\n")
+		return errors.Join(errors.New("service broker is busy"), err)
 	}
 	if !g.ExpiresAt.IsZero() {
 		var end context.CancelFunc
