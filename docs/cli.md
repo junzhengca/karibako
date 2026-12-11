@@ -71,7 +71,7 @@ Write a local diagnostic archive for a sandbox with host check codes, component 
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--check` |  | preview the archive contents without writing it |
+| `--check` |  | list each archive file and host.json field without writing it |
 
 **Exit status:** 0 on success, 125 on failure.
 

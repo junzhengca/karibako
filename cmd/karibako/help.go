@@ -73,7 +73,7 @@ var commands = []commandHelp{
 		}},
 	{"support-bundle", []string{"support-bundle NAME OUTPUT.tar.gz [--check]"},
 		"Write a local diagnostic archive for a sandbox with host check codes, component versions, and up to 256 redacted lines per log. Review the archive before sharing it.",
-		[]commandFlag{flagHelp("check", "", "", "preview the archive contents without writing it")}},
+		[]commandFlag{flagHelp("check", "", "", "list each archive file and host.json field without writing it")}},
 	{"check offline", []string{"check offline [--repo CHECKOUT] [--config FILE]"},
 		"Verify that the base image, offline provisioning packages, and pinned pack recipes and files for a project are available locally. Reports every failed input and exits nonzero if any fail. Uses no network, VM, or project hooks.",
 		sandboxFlags(false, false, nil)},

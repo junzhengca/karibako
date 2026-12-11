@@ -524,7 +524,7 @@ All three hosts share the same guest `yamux` protocol and export model while usi
 
 Run `karibako version --json` to print the version, commit, build date, Go version, platform, and the instance state and protocol versions this CLI supports. The build date is the time of the built commit, which keeps release archives reproducible. Include the output in bug reports. Builds made without the build scripts report `unknown` for the commit and date.
 
-Use `karibako support-bundle NAME report.tar.gz --check` to preview a local diagnostic archive. Run the command without `--check` to write it. The archive contains host check codes, component versions, the same build metadata, and up to 256 redacted lines per existing log. Log lines are reduced to recognized diagnostic events or a redaction marker. Review the archive before sharing it.
+Use `karibako support-bundle NAME report.tar.gz --check` to preview a local diagnostic archive. Run the command without `--check` to write it. The archive contains host check codes, component versions, the same build metadata, and up to 256 redacted lines per existing log. Log lines are reduced to recognized diagnostic events or a redaction marker. [Support bundles](docs/data-home.md#support-bundles) lists every field and what is left out. Review the archive before sharing it.
 
 ## Isolation and limits
 
