@@ -9,7 +9,7 @@ import (
 )
 
 // hostFreeBytes is replaced in tests.
-var hostFreeBytes = diskFreeBytes
+var hostFreeBytes = freeBytes
 
 // checkArtifactSize measures /artifacts in the guest and the free space in
 // KARIBAKO_HOME before anything is copied, so a refusal leaves no files behind.
@@ -30,8 +30,9 @@ func checkArtifactSize(run Remote, stateDir, guestOS string, quota int64) error 
 	if err != nil {
 		return fmt.Errorf("check free space in %s: %w", stateDir, err)
 	}
-	if size > free {
-		return fmt.Errorf("not enough free space in %s for the export: artifacts need about %d MiB, %d MiB free", stateDir, mib(size), free>>20)
+	// The archive spool and the unpacked copy both live in KARIBAKO_HOME.
+	if 2*size > free {
+		return fmt.Errorf("not enough free space in %s for the export: artifacts need about %d MiB, %d MiB free", stateDir, mib(2*size), free>>20)
 	}
 	return nil
 }

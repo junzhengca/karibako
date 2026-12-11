@@ -21,7 +21,7 @@ func TestArtifactExportRefusedBeforeCopy(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			state := t.TempDir()
 			hostFreeBytes = func(string) (int64, error) { return c.free, nil }
-			defer func() { hostFreeBytes = diskFreeBytes }()
+			defer func() { hostFreeBytes = freeBytes }()
 			_, err := PublishExportForInstance(run, state, "box", "", false, true, GuestLinux, "", c.quota)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("export error = %v, want %q", err, c.want)
