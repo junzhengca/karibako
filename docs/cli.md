@@ -408,7 +408,7 @@ Verify an offline kit against its SHA-256 and import its contents into the selec
 karibako plan [--policy FILE] [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
 ```
 
-Print as JSON what create would do: guest, resources, image, imported workspace, tasks, setup, and services. Starts no VM. Use --write-lock FILE to save the resolved inputs for create, run, or replay --lock.
+Print as JSON what create would do: guest, resources, image, imported workspace, tasks, setup, and services. Starts no VM. Measures the workspace import and fails when it exceeds the resolved [limits]. Use --write-lock FILE to save the resolved inputs for create, run, or replay --lock.
 
 | Flag | Default | Description |
 | --- | --- | --- |
