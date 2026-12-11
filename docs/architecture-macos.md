@@ -187,7 +187,7 @@ flowchart LR
 
 ## Storage layout, POSIX permissions, and `flock` locking
 
-On macOS, per-user release binaries live under `~/Library/Application Support/Karibako/releases/` (symlinked into `/opt/homebrew/bin`, `/usr/local/bin`, or `~/.local/bin`), completely separated from user sandbox state under `$KARIBAKO_HOME` (default `~/Library/Caches/Karibako` via Go's `os.UserCacheDir()`):
+On macOS, per-user release binaries live under `~/Library/Application Support/Karibako/releases/` (symlinked into `/opt/homebrew/bin`, `/usr/local/bin`, or `~/.local/bin`), completely separated from user sandbox state under `$KARIBAKO_HOME` (default `~/Library/Application Support/Karibako/data`, or an existing `~/Library/Caches/Karibako` home from an earlier release):
 
 ```text
 ~/Library/Application Support/Karibako/releases/  # Locked via install.lock during installs
@@ -199,7 +199,7 @@ On macOS, per-user release binaries live under `~/Library/Application Support/Ka
     ├── THIRD-PARTY.txt
     └── .karibako-release                         # Release tag + archive SHA-256
 
-${KARIBAKO_HOME:-~/Library/Caches/Karibako}/      # Mode 0700, owned by euid
+${KARIBAKO_HOME:-~/Library/Application Support/Karibako/data}/  # Mode 0700, owned by euid
 ├── config.toml                                   # Optional checkout-scoped host service grants
 ├── images/
 │   ├── nocloud_alpine-3.23.4-<arch>-*-tiny-r0.qcow2

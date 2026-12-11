@@ -194,14 +194,16 @@ karibako export fix-parser --commits --artifacts
   ```
 - **Linux（原生 / WSL2）：**
   ```sh
-  git fetch "${KARIBAKO_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/Karibako}/staging.git" refs/heads/fix-parser
+  git fetch "${KARIBAKO_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/karibako}/staging.git" refs/heads/fix-parser
   git diff HEAD FETCH_HEAD
   ```
 - **macOS：**
   ```sh
-  git fetch "${KARIBAKO_HOME:-$HOME/Library/Caches/Karibako}/staging.git" refs/heads/fix-parser
+  git fetch "${KARIBAKO_HOME:-$HOME/Library/Application Support/Karibako/data}/staging.git" refs/heads/fix-parser
   git diff HEAD FETCH_HEAD
   ```
+
+以上是新数据目录的默认路径。`karibako install versions` 会报告正在使用的 `data_home`，包括沿用自早期版本的目录。
 
 命令行打印的导出目录中保存了 SHA-256 校验回执，以及从 `/artifacts` 回收的全部文件。
 
@@ -320,7 +322,7 @@ flowchart LR
 | 监控进程约束 | Windows Job Object（`KILL_ON_JOB_CLOSE`）、`DETACHED_PROCESS` | `setsid`、`runtime.LockOSThread()` + `Pdeathsig: SIGKILL` | `setsid`、`karibako _guard`（`kqueue EVFILT_PROC NOTE_EXIT`）+ 进程组 |
 | 状态目录保护 | 受保护的 NTFS DACL（仅 `SYSTEM` 与当前用户 SID） | 严格 `0700` 权限与 `euid` 归属校验 | 严格 `0700` 权限与 `euid` 归属校验 |
 | 文件锁机制 | `LockFileEx`（非阻塞共享锁 / 排他锁） | `flock`（非阻塞 `LOCK_SH` / `LOCK_EX`） | `flock`（非阻塞 `LOCK_SH` / `LOCK_EX`） |
-| 默认 `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` | `~/Library/Caches/Karibako` |
+| 默认 `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_DATA_HOME:-$HOME/.local/share}/karibako` | `~/Library/Application Support/Karibako/data` |
 | 详细架构文档（英文） | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (Native KVM & WSL2) architecture](docs/architecture-linux.md) | [macOS (HVF) architecture](docs/architecture-macos.md) |
 
 运行 `karibako support-bundle NAME report.tar.gz --check` 可预览本地诊断归档。去掉 `--check` 即可生成归档。归档包含宿主机诊断代码、组件版本，以及每个现有日志中最多 256 行脱敏记录。日志中只保留已识别的诊断事件或脱敏标记，分享前请先检查归档。

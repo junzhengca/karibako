@@ -50,6 +50,8 @@ Pull requests select platform workflows by changed paths. The macOS workflow sel
 
 An upgrade can leave running Windows guests in place. For a stopped Windows sandbox created by a development build that recorded no digest, recover the original SHA-256 from the configuration used at creation or a trusted backup. Use it on the first restart as described in the [Windows guest guide](windows-guests.md). Include this step in the first release notes that cover Windows base verification.
 
+New data homes on Linux and macOS are created outside the OS cache directory, in `${XDG_DATA_HOME:-~/.local/share}/karibako` and `~/Library/Application Support/Karibako/data`. Windows keeps `%LOCALAPPDATA%\Karibako`. An existing home in `${XDG_CACHE_HOME:-~/.cache}/Karibako` or `~/Library/Caches/Karibako` stays selected, even if a directory later appears at the new location. The upgrade does not move data, so live supervisors, overlay backing paths and staging refs keep working. An explicit `KARIBAKO_HOME` always takes precedence. `karibako install versions` reports the selected `data_home` and its `data_home_source`. A CLI that predates this change still defaults to the cache directory. Before you select such a retained release for a home at the new location, set `KARIBAKO_HOME` to that home.
+
 Idle shutdown is off for existing sandboxes. The policy lives in a versioned `idle-stop.json` beside the instance record. A policy saved while a supervisor from an earlier release is running takes effect on the next start with the candidate. The supervisor uses the same graceful shutdown path as `karibako stop`.
 
 ### Select a retained installation

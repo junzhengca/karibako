@@ -232,7 +232,7 @@ flowchart LR
 
 ## Storage layout, POSIX permissions, and `flock` locking
 
-System-installed release binaries live under `/usr/local/lib/karibako/` (symlinked from `/usr/local/bin/karibako`), completely separated from each user's private state under `$KARIBAKO_HOME` (default `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako`). In WSL2, both checkouts and `KARIBAKO_HOME` must stay on the native Linux filesystem (ext4) rather than `/mnt/c` DrvFs so POSIX `0700` permissions, `flock`, atomic renames, and `qcow2` I/O work reliably.
+System-installed release binaries live under `/usr/local/lib/karibako/` (symlinked from `/usr/local/bin/karibako`), completely separated from each user's private state under `$KARIBAKO_HOME` (default `${XDG_DATA_HOME:-$HOME/.local/share}/karibako`, or an existing `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` home from an earlier release). In WSL2, both checkouts and `KARIBAKO_HOME` must stay on the native Linux filesystem (ext4) rather than `/mnt/c` DrvFs so POSIX `0700` permissions, `flock`, atomic renames, and `qcow2` I/O work reliably.
 
 ```text
 /usr/local/
@@ -249,7 +249,7 @@ System-installed release binaries live under `/usr/local/lib/karibako/` (symlink
         ├── THIRD-PARTY.txt
         └── .karibako-release                   # Release tag + archive SHA-256
 
-${KARIBAKO_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/Karibako}/   # Mode 0700, owned by euid
+${KARIBAKO_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/karibako}/   # Mode 0700, owned by euid
 ├── config.toml                                 # Optional checkout-scoped host service grants
 ├── images/
 │   ├── nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2
@@ -305,7 +305,7 @@ Because `flock` locks are tied to open file descriptions, the kernel releases th
 
 Rerunning `install.sh` is both the initial setup and the upgrade path, separating root-level package/KVM configuration from unprivileged user verification:
 
-1. **Platform check & elevation:** Verifies `Linux/x86_64` and detects Ubuntu/Debian (`apt-get`), Fedora (`dnf`), or Alpine 3.23 (`apk`), plus whether the kernel is WSL2 (`/proc/sys/kernel/osrelease`). When invoked by a regular user, captures `KARIBAKO_HOME` (or `XDG_CACHE_HOME/Karibako`) and re-executes itself via `sudo` or `doas` with `--user <account>`.
+1. **Platform check & elevation:** Verifies `Linux/x86_64` and detects Ubuntu/Debian (`apt-get`), Fedora (`dnf`), or Alpine 3.23 (`apk`), plus whether the kernel is WSL2 (`/proc/sys/kernel/osrelease`). When invoked by a regular user, captures `KARIBAKO_HOME` (or the home selected by the caller's `XDG_DATA_HOME` and `XDG_CACHE_HOME`) and re-executes itself via `sudo` or `doas` with `--user <account>`.
 2. **Serialized staging:** Acquires `flock` on `/usr/local/lib/karibako`, verifies that any existing `/usr/local/bin/karibako` symlink is installer-managed, and installs missing host packages via `apt-get`, `dnf`, or `apk`.
 3. **Immutable candidate directory:** Verifies `karibako-linux-amd64.tar.gz` against its `.sha256` sidecar, extracts individual members with `tar -xzOf` (ignoring archive paths, symlinks, owners, and permissions) into `/usr/local/lib/karibako/<release>.XXXXXX/`, copies or downloads the 11 Alpine APKs and checks `apks.sha256`, and records `.karibako-release`.
 4. **KVM configuration:** Ensures the `kvm` group exists, adds the regular user to `kvm`, loads `kvm_amd`/`kvm_intel` if needed, and sets `/dev/kvm` to `root:kvm` (`0660`). On WSL2 only, it also installs `/usr/local/sbin/karibako-kvm` and updates `/etc/wsl.conf` atomically via temp file + `mv -fT` (native Linux hosts are never modified with `/etc/wsl.conf`).

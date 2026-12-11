@@ -151,7 +151,7 @@ What the installer does:
 - In a minimal Alpine WSL2 distro with only a root shell, run `sh karibako-install.sh --user YOUR_LINUX_USERNAME`.
 - **Upgrading:** Rerun the exact same command. Karibako keeps your existing sandboxes, exports, packs, and `KARIBAKO_HOME` intact. See the platform guides above for offline installs or source builds.
 
-Use `karibako install versions` to see the executable found on PATH, the active managed installation, and live supervisor versions in the selected `KARIBAKO_HOME`. If another directory shadows the installer, the report names it. Legacy supervisor paths may be unavailable when the host restricts process inspection.
+Use `karibako install versions` to see the executable found on PATH, the active managed installation, and live supervisor versions in the selected `KARIBAKO_HOME`. Its `data_home_source` shows why that home was selected: `KARIBAKO_HOME` (set in the environment), `default`, or `legacy_cache` (a home that an earlier release created in the OS cache directory). If another directory shadows the installer, the report names it. Legacy supervisor paths may be unavailable when the host restricts process inspection.
 
 ## Quickstart: your first sandbox
 
@@ -220,14 +220,16 @@ To bring the exported branch into your host checkout, fetch it from the staging 
   ```
 - **Linux (native / WSL2):**
   ```sh
-  git fetch "${KARIBAKO_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/Karibako}/staging.git" refs/heads/fix-parser
+  git fetch "${KARIBAKO_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/karibako}/staging.git" refs/heads/fix-parser
   git diff HEAD FETCH_HEAD
   ```
 - **macOS:**
   ```sh
-  git fetch "${KARIBAKO_HOME:-$HOME/Library/Caches/Karibako}/staging.git" refs/heads/fix-parser
+  git fetch "${KARIBAKO_HOME:-$HOME/Library/Application Support/Karibako/data}/staging.git" refs/heads/fix-parser
   git diff HEAD FETCH_HEAD
   ```
+
+These paths are the defaults for a new data home. `karibako install versions` reports the `data_home` in use, including a home kept from an earlier release.
 
 Run `karibako review-worktree NAME GENERATION DEST` to open a verified commit export in a separate detached worktree. Use an empty directory or a new path. Remove it with `karibako review-worktree remove DEST` after saving or discarding any review edits.
 
@@ -517,7 +519,7 @@ All three hosts share the same guest `yamux` protocol and export model while usi
 | Supervisor containment | Windows Job Object (`KILL_ON_JOB_CLOSE`), `DETACHED_PROCESS` | `setsid`, `runtime.LockOSThread()` + `Pdeathsig: SIGKILL` | `setsid`, `karibako _guard` (`kqueue EVFILT_PROC NOTE_EXIT`) + process group |
 | Directory protection | Protected NTFS DACL (`SYSTEM` + current user SID) | Strict `0700` mode and `euid` ownership checks | Strict `0700` mode and `euid` ownership checks |
 | File locking | `LockFileEx` (shared / exclusive, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) | `flock` (`LOCK_SH` / `LOCK_EX`, non-blocking) |
-| Default `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_CACHE_HOME:-$HOME/.cache}/Karibako` | `~/Library/Caches/Karibako` |
+| Default `KARIBAKO_HOME` | `%LOCALAPPDATA%\Karibako` | `${XDG_DATA_HOME:-$HOME/.local/share}/karibako` | `~/Library/Application Support/Karibako/data` |
 | Detailed guide | [Windows x64 architecture](docs/architecture-windows.md) | [Linux (Native KVM & WSL2) architecture](docs/architecture-linux.md) | [macOS (HVF) architecture](docs/architecture-macos.md) |
 
 Run `karibako version --json` to print the version, commit, build date, Go version, platform, and the instance state and protocol versions this CLI supports. The build date is the time of the built commit, which keeps release archives reproducible. Include the output in bug reports. Builds made without the build scripts report `unknown` for the commit and date.

@@ -31,7 +31,7 @@ func installVersions(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) != 1 || args[0] != "versions" {
 		return errors.New("usage: install versions")
 	}
-	home, err := vm.StoreHome()
+	home, source, err := vm.StoreHomeSource()
 	if err != nil {
 		return err
 	}
@@ -42,11 +42,12 @@ func installVersions(ctx context.Context, args []string, out io.Writer) error {
 	shell, _ := exec.LookPath(installedCLIName)
 	result := struct {
 		DataHome      string        `json:"data_home"`
+		DataHomeFrom  string        `json:"data_home_source"`
 		ShellPath     string        `json:"shell_path,omitempty"`
 		Active        *installedCLI `json:"active_installation,omitempty"`
 		ShadowingPath string        `json:"shadowing_path,omitempty"`
 		Live          []liveCLI     `json:"live_supervisors"`
-	}{DataHome: home, ShellPath: shell, Active: active, Live: []liveCLI{}}
+	}{DataHome: home, DataHomeFrom: source, ShellPath: shell, Active: active, Live: []liveCLI{}}
 	if active != nil {
 		if active.Version == "" {
 			active.Version = readCLIVersion(ctx, active.Path)

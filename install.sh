@@ -10,6 +10,12 @@ boot=/usr/local/sbin/karibako-kvm
 install_history=
 install_verification=in_progress
 install_activation=in_progress
+# Mirrors the CLI default: a home that an earlier release created in the cache
+# directory stays selected.
+linux_data_home='data=${XDG_DATA_HOME:-}
+case "$data" in /*) ;; *) data=$HOME/.local/share ;; esac
+legacy=${XDG_CACHE_HOME:-$HOME/.cache}/Karibako
+if [ -d "$legacy" ]; then printf "%s" "$legacy"; else printf "%s" "$data/karibako"; fi'
 
 write_install_history() {
     [ -n "$install_history" ] || return 0
@@ -254,7 +260,14 @@ install_macos() {
         return
     fi
     read_active_release
-    install_history=$(start_install_history "${state:-$HOME/Library/Caches/Karibako}") ||
+    history_home=$state
+    if [ -z "$history_home" ]; then
+        history_home="$HOME/Library/Application Support/Karibako/data"
+        if [ -d "$HOME/Library/Caches/Karibako" ]; then
+            history_home=$HOME/Library/Caches/Karibako
+        fi
+    fi
+    install_history=$(start_install_history "$history_home") ||
         echo 'karibako setup: could not start installer history' >&2
 
     have_qemu=false
@@ -385,7 +398,9 @@ else
     die "this installer supports Ubuntu, Fedora, and Alpine 3.23 x86-64"
 fi
 
-state=${KARIBAKO_HOME:-${XDG_CACHE_HOME:+$XDG_CACHE_HOME/Karibako}}
+state=${KARIBAKO_HOME:-}
+# sudo and su drop the caller's XDG directories, so resolve them here.
+if [ -z "$state" ] && [ "$(id -u)" != 0 ] && [ -n "${XDG_DATA_HOME:-}${XDG_CACHE_HOME:-}" ]; then state=$(sh -c "$linux_data_home"); fi
 case "$state" in ''|/*) ;; *) state=$PWD/$state ;; esac
 if [ "$check_only" = true ]; then
     if [ "$(id -u)" = 0 ]; then
@@ -444,10 +459,11 @@ history_home=$state
 if [ -z "$history_home" ]; then
     # Minimal Fedora images acquire su during dependency setup below.
     if command -v getent >/dev/null 2>&1; then
-        history_home=$(getent passwd "$user" | awk -F: 'NR == 1 && $6 ~ /^\// {print $6 "/.cache/Karibako"}')
+        login_dir=$(getent passwd "$user" | awk -F: 'NR == 1 && $6 ~ /^\// {print $6}')
     else
-        history_home=$(awk -F: -v user="$user" '$1 == user && $6 ~ /^\// {print $6 "/.cache/Karibako"; exit}' /etc/passwd)
+        login_dir=$(awk -F: -v user="$user" '$1 == user && $6 ~ /^\// {print $6; exit}' /etc/passwd)
     fi
+    if [ -n "$login_dir" ]; then history_home=$(HOME=$login_dir XDG_DATA_HOME='' XDG_CACHE_HOME='' sh -c "$linux_data_home"); fi
 fi
 install_history=$(start_install_history "$history_home") || echo 'karibako setup: could not start installer history' >&2
 
@@ -491,7 +507,7 @@ case "$distro" in
 esac
 
 if [ -n "$install_history" ] && [ -z "$state" ]; then
-    login_home=$(su -s /bin/sh - "$user" -c 'printf "%s" "${XDG_CACHE_HOME:-$HOME/.cache}/Karibako"' 9<&- </dev/null) &&
+    login_home=$(su -s /bin/sh - "$user" -c "$linux_data_home" 9<&- </dev/null) &&
         printf '%s\n' "$login_home" > "$install_history/.data-home" &&
         mv -f "$install_history/.data-home" "$install_history/data-home" ||
         echo 'karibako setup: could not resolve the login data home for installer history' >&2

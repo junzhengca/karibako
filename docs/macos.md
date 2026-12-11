@@ -53,16 +53,16 @@ karibako image pull
 karibako doctor --json --boot-test
 ```
 
-Keep the built `karibako`, `guestbridge`, and `apks/` together. By default, macOS stores state in `~/Library/Caches/Karibako` (override with `KARIBAKO_HOME`).
+Keep the built `karibako`, `guestbridge`, and `apks/` together. By default, macOS stores state in `~/Library/Application Support/Karibako/data` (override with `KARIBAKO_HOME`). A home that an earlier release created in `~/Library/Caches/Karibako` stays in use.
 
-For an offline source build, cache Go modules ahead of time with `go mod download`, supply the verified `apks/` directory for your architecture, and place the matching pinned Alpine `qcow2` image in `${KARIBAKO_HOME:-$HOME/Library/Caches/Karibako}/images/`:
+For an offline source build, cache Go modules ahead of time with `go mod download`, supply the verified `apks/` directory for your architecture, and place the matching pinned Alpine `qcow2` image in `images/` under the `data_home` reported by `karibako install versions`:
 
 - Apple Silicon (`arm64`): `nocloud_alpine-3.23.4-aarch64-uefi-tiny-r0.qcow2`
 - Intel (`amd64`): `nocloud_alpine-3.23.4-x86_64-bios-tiny-r0.qcow2`
 
 ```sh
 sh scripts/build-macos.sh --offline /path/to/apks
-state="${KARIBAKO_HOME:-$HOME/Library/Caches/Karibako}"
+state="${KARIBAKO_HOME:-$HOME/Library/Application Support/Karibako/data}"
 mkdir -p -m 0700 "$state"
 mkdir -p "$state/images"
 cp /path/to/nocloud_alpine-3.23.4-*.qcow2 "$state/images/"
