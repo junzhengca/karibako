@@ -1,10 +1,13 @@
 name: Pages
+# The site build also checks that the READMEs show the commands in site/install-commands.json.
 on:
   push:
     branches: [main]
     paths: &pages-paths
       - '.github/workflows/pages.yml'
       - 'docs/**'
+      - 'README.md'
+      - 'README.zh-CN.md'
       - 'site/**'
   pull_request:
     paths: *pages-paths

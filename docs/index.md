@@ -12,7 +12,7 @@ hide:
 
 **Give every coding agent its own disposable VM.**
 
-<a class="md-button md-button--primary" href="https://github.com/junzhengca/karibako#install-or-upgrade">Install</a>
+<a class="md-button md-button--primary" href="https://junzhengca.github.io/karibako/install/">Install</a>
 <a class="md-button" href="https://github.com/junzhengca/karibako#quickstart-your-first-sandbox">Quickstart</a>
 <a class="md-button" href="https://github.com/junzhengca/karibako#supported-platforms">Supported platforms</a>
 <a class="md-button" href="https://github.com/junzhengca/karibako">GitHub</a>
@@ -55,7 +55,7 @@ karibako export fix-a --commits --artifacts
 
 ## Get started
 
-[Install Karibako](../README.md#install-or-upgrade) with one command on Windows 11 x64, native Linux x86-64, macOS, or Alpine inside WSL2, then follow the setup guide for your host:
+[Install Karibako](install.md) with one command on Windows 11 x64, native Linux x86-64, macOS, or Alpine inside WSL2, then follow the setup guide for your host:
 
 - [Windows 11 x64](setup.md)
 - [Native Linux x86-64](linux.md)
