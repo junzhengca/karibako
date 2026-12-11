@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/vm"
 	"github.com/junzhengca/karibako/internal/workspace"
 )
@@ -124,7 +125,11 @@ func saveReproductionArtifacts(ctx context.Context, s vm.Store, receipt runRecei
 	if !sp.Imported || sp.InitialHEAD != receipt.ImportedCommit {
 		return result, nil, errors.New("sandbox did not import the recorded input")
 	}
-	result, err = workspace.PublishExportForInstance(remote(ctx, s, sp), s.Home, sp.Name, sp.ID, false, true, sp.EffectiveGuestOS(), sp.InitialHEAD)
+	quota, err := project.ArtifactQuota(s.Home, sp.ArtifactsMiB)
+	if err != nil {
+		return result, nil, err
+	}
+	result, err = workspace.PublishExportForInstance(remote(ctx, s, sp), s.Home, sp.Name, sp.ID, false, true, sp.EffectiveGuestOS(), sp.InitialHEAD, quota)
 	if err != nil {
 		return result, nil, err
 	}

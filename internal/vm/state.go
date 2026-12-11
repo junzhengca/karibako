@@ -86,6 +86,8 @@ type Spec struct {
 	Firmware     string              `json:"firmware,omitempty"`
 
 	Forwards map[string]int `json:"forwards,omitempty"`
+	// ArtifactsMiB is the project's export quota; records from earlier releases omit it and use the host maximum.
+	ArtifactsMiB int `json:"artifacts_mib,omitempty"`
 
 	WorkspacePaths []string `json:"workspace_paths,omitempty"`
 }

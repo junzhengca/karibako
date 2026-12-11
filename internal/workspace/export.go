@@ -332,11 +332,12 @@ type ExportResult struct {
 
 // PublishExport returns the immutable receipt and ref published by this call.
 func PublishExport(run Remote, stateDir, name string, commits, artifacts bool, guestOS, initialHEAD string) (ExportResult, error) {
-	return PublishExportForInstance(run, stateDir, name, "", commits, artifacts, guestOS, initialHEAD)
+	return PublishExportForInstance(run, stateDir, name, "", commits, artifacts, guestOS, initialHEAD, maxTransfer)
 }
 
 // PublishExportForInstance binds the originating sandbox ID to the saved receipt.
-func PublishExportForInstance(run Remote, stateDir, name, instanceID string, commits, artifacts bool, guestOS, initialHEAD string) (ExportResult, error) {
+// It refuses artifacts larger than artifactQuota bytes before copying any.
+func PublishExportForInstance(run Remote, stateDir, name, instanceID string, commits, artifacts bool, guestOS, initialHEAD string, artifactQuota int64) (ExportResult, error) {
 	if instanceID != "" && !exportInstanceID.MatchString(instanceID) {
 		return ExportResult{}, errors.New("invalid export instance ID")
 	}
@@ -345,6 +346,11 @@ func PublishExportForInstance(run Remote, stateDir, name, instanceID string, com
 	}
 	if err := storageOK(stateDir, name); err != nil {
 		return ExportResult{}, err
+	}
+	if artifacts {
+		if err := checkArtifactSize(run, stateDir, guestOS, artifactQuota); err != nil {
+			return ExportResult{}, err
+		}
 	}
 	parent, err := subdir(stateDir, "exports")
 	if err != nil {

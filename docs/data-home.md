@@ -37,7 +37,7 @@ These entries can appear at the top level. Karibako creates most of them on firs
 | `packs/NAME/VERSION/` | Installed packs: `pack.toml` and its payloads. | No | Add new versions only |
 | `apks/` | Alpine packages imported from an offline kit. | No | No |
 | `config.toml` | Host service grants. See the [configuration reference](configuration.md). | No | Yes |
-| `limits.toml` | Shared memory budget. See the [configuration reference](configuration.md). | No | Yes |
+| `limits.toml` | Shared memory budget, workspace limit maximums, and artifact export cap. See the [configuration reference](configuration.md). | No | Yes |
 | `windows-images.toml` | Windows base image aliases. See [Windows guests](windows-guests.md). | No | Yes |
 
 An interrupted operation can leave a temporary entry behind: `.kit-importing`, `packs/.installing`, or a hidden `.CHECKPOINT.pending` directory under `checkpoints`. The next run of the same operation removes it.

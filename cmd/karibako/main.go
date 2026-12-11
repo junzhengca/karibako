@@ -1321,13 +1321,17 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return fmt.Errorf("unknown export option %s", v)
 			}
 		}
+		quota, err := project.ArtifactQuota(s.Home, sp.ArtifactsMiB)
+		if err != nil {
+			return err
+		}
 		if err = boot(ctx, s, sp); err != nil {
 			return err
 		}
 		if !commits && !artifacts {
 			commits, artifacts = true, true
 		}
-		result, err := workspace.PublishExportForInstance(remote(ctx, s, sp), s.Home, sp.Name, sp.ID, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD)
+		result, err := workspace.PublishExportForInstance(remote(ctx, s, sp), s.Home, sp.Name, sp.ID, commits, artifacts, sp.EffectiveGuestOS(), sp.InitialHEAD, quota)
 		if err != nil {
 			return err
 		}

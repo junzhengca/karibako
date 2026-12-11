@@ -252,6 +252,8 @@ Run `karibako review-packet create NAME GENERATION review.zip --artifact path/to
 
 The printed export directory holds SHA-256 receipts and every file recovered from `/artifacts`.
 
+Export measures `/artifacts` in the guest before copying anything. It refuses a directory larger than the artifact quota (256 MiB by default) or than the free space in `KARIBAKO_HOME`, and leaves no partial export behind. A project can lower the quota with `[limits] artifacts_mib = 64` in `karibako.toml`. The host owner caps every project with `max_artifacts_mib` in `KARIBAKO_HOME/limits.toml`.
+
 Karibako supports SHA-1 and SHA-256 Git repositories. For a SHA-256 repository, use the `staging-sha256.git` directory under your Karibako data home when fetching a commit export. The fetch destination must use the same Git object format.
 
 For scripts, `karibako export NAME --json` returns the immutable generation ID and directory published by that invocation, plus its pinned commit ref when commits were exported. Later exports leave the earlier directory and commit ref available.
