@@ -56,6 +56,20 @@ try {
         $modules += & $Go list -mod=readonly -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}' "./cmd/$($spec.cmd)"
         if ($LASTEXITCODE -ne 0) { throw "Go dependency lookup failed for $($spec.cmd)" }
     }
+    # Release signing (docs/releases.md): sign before SHA256SUMS so the checksums cover the signed file.
+    if ($env:KARIBAKO_SIGN_CERT_SHA1) {
+        $exe = Join-Path $stage 'karibako.exe'
+        $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+        if (!$signtool) { throw 'signtool.exe from the Windows SDK is required to sign karibako.exe' }
+        $timestamp = if ($env:KARIBAKO_TIMESTAMP_URL) { $env:KARIBAKO_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
+        & $signtool.FullName sign /sha1 $env:KARIBAKO_SIGN_CERT_SHA1 /fd sha256 /tr $timestamp /td sha256 $exe
+        if ($LASTEXITCODE -ne 0) { throw 'signtool failed to sign karibako.exe' }
+        $signature = Get-AuthenticodeSignature -LiteralPath $exe
+        if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) {
+            throw "karibako.exe has no valid timestamped Authenticode signature: $($signature.Status) $($signature.StatusMessage)"
+        }
+        Write-Host "Signed karibako.exe by $($signature.SignerCertificate.Subject)"
+    }
     $goRoot = & $Go env GOROOT
     if ($LASTEXITCODE -ne 0) { throw 'Cannot locate Go standard library licenses' }
     $notices = @("Go runtime and standard library, $(& $Go env GOVERSION)", (Get-Content -Raw -LiteralPath (Join-Path $goRoot 'LICENSE')), (Get-Content -Raw -LiteralPath (Join-Path $goRoot 'PATENTS')))

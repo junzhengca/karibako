@@ -88,6 +88,37 @@ gh attestation verify install.sh --bundle karibako.sigstore.json --repo junzheng
 
 The [README](../README.md#verify-the-installer) shows the full download, check and run sequence for users.
 
+### Sign the macOS and Windows CLIs
+
+On a tag push, the release workflow signs `karibako` in both macOS archives and `karibako.exe` in the Windows ZIP before it writes each archive and checksum. The signing secrets are used only by tag builds. Pull requests, pushes to `main`, forks and **Run workflow** rehearsals build unsigned bundles, and the installers accept both. If a tag build has no signing secrets, it builds unsigned bundles and the run shows a warning. If only some macOS secrets are set or signing fails, no draft is created.
+
+The macOS build signs with the hardened runtime and a secure timestamp. It checks the signature with `codesign --verify --strict`, notarizes the binary with `notarytool` and checks that `spctl --assess` accepts it. The Windows build signs with SHA-256 and an RFC 3161 timestamp from `http://timestamp.digicert.com`, and checks that `Get-AuthenticodeSignature` reports a valid, timestamped signature. Each platform job checks the signature again in the finished archive before it uploads the bundle for the draft. To check a published release, run `codesign --verify --strict --verbose=2 karibako` and `spctl --assess --type open --context context:primary-signature --verbose=2 karibako` on macOS, or `Get-AuthenticodeSignature karibako.exe` in PowerShell.
+
+Add these repository secrets under **Settings > Secrets and variables > Actions**, or with `gh secret set NAME -R junzhengca/karibako < FILE`:
+
+| Secret | Value |
+| --- | --- |
+| `MACOS_CERTIFICATE_P12` | A Base64-encoded `.p12` file that holds the **Developer ID Application** certificate and its private key. |
+| `MACOS_CERTIFICATE_PASSWORD` | The password that protects that `.p12` file. |
+| `MACOS_NOTARY_KEY` | The full text of the App Store Connect API key file (`AuthKey_KEYID.p8`). |
+| `MACOS_NOTARY_KEY_ID` | The ID of that API key. |
+| `MACOS_NOTARY_ISSUER_ID` | The issuer ID shown above the list of App Store Connect API keys. |
+| `WINDOWS_CERTIFICATE_PFX` | A Base64-encoded `.pfx` file that holds a code-signing certificate and its private key. |
+| `WINDOWS_CERTIFICATE_PASSWORD` | The password that protects that `.pfx` file. |
+
+Set all five macOS secrets or none of them. To get the macOS values:
+
+1. Enroll in the Apple Developer Program. Only the Account Holder can create a Developer ID certificate.
+2. On a Mac, create a certificate signing request with **Keychain Access > Certificate Assistant > Request a Certificate From a Certificate Authority**. Upload it under **Certificates, IDs & Profiles > Certificates** at developer.apple.com and select **Developer ID Application** (G2 Sub-CA). Download the certificate and open it to add it to your login keychain.
+3. In Keychain Access, select the certificate together with its private key and export it as a `.p12` file with a password. Store it with `base64 -i developer-id.p12 | gh secret set MACOS_CERTIFICATE_P12 -R junzhengca/karibako`.
+4. In App Store Connect, open **Users and Access > Integrations > App Store Connect API** and create a team key with the **Developer** role. Download the `.p8` file, which can be downloaded only once. Note the key ID and the issuer ID.
+
+For Windows, buy an OV or EV code-signing certificate from a certificate authority that Windows trusts, and export it with its private key as a password-protected `.pfx` file. Store it with `base64 -w0 codesign.pfx | gh secret set WINDOWS_CERTIFICATE_PFX -R junzhengca/karibako`. Since June 2023, many certificate authorities issue code-signing keys only on hardware tokens or cloud HSMs, so the key cannot be exported. In that case, install the authority's signing tool in the Windows workflow before the build step and set `KARIBAKO_SIGN_CERT_SHA1` to the certificate's thumbprint. `build.ps1` signs with any certificate in the current user's store that `signtool` can use.
+
+To build signed bundles locally, set `KARIBAKO_CODESIGN_IDENTITY` (the identity name or hash in your keychain), `KARIBAKO_NOTARY_KEY` (the `.p8` path), `KARIBAKO_NOTARY_KEY_ID` and `KARIBAKO_NOTARY_ISSUER` for `scripts/build-macos.sh`. For `scripts/build.ps1`, set `KARIBAKO_SIGN_CERT_SHA1` and optionally `KARIBAKO_TIMESTAMP_URL`. `build.ps1` uses `signtool.exe` from the Windows 10 or 11 SDK.
+
+A bare command-line binary cannot have its notarization ticket stapled. Gatekeeper retrieves the ticket online the first time the CLI runs from a quarantined download. To test signing before a release, push a prerelease tag such as `v0.3-rc.1` and inspect its draft.
+
 ### Select a retained installation
 
 Use the public installer with `--select VERSION` on Linux or macOS, or `-SelectVersion VERSION` on Windows. Specify the same `KARIBAKO_HOME` and Linux account you used for the active installation. On macOS, carry over any custom install root or bin directory. Add `--check` or `-Check` to inspect the target before switching the active CLI.

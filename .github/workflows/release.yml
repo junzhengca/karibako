@@ -33,7 +33,8 @@ concurrency:
 
 jobs:
   # Each platform workflow runs its full qualification on this commit and uploads its checked bundle.
-  # Code signing (#307) belongs in those builds, before each archive and its checksum are written.
+  # On a tag push they sign and verify the macOS and Windows CLIs before each archive and its checksum are written.
+  # The signing secrets are listed in docs/releases.md; without them the bundles are unsigned.
   linux:
     if: ${{ !inputs.publish }}
     uses: ./.github/workflows/linux.yml
@@ -44,12 +45,14 @@ jobs:
     uses: ./.github/workflows/windows.yml
     with:
       version: ${{ inputs.version || (github.event_name == 'push' && github.ref_name) || format('v0.0.0-pr.{0}', github.event.number) }}
+    secrets: inherit
   macos:
     if: ${{ !inputs.publish }}
     uses: ./.github/workflows/macos.yml
     with:
       version: ${{ inputs.version || (github.event_name == 'push' && github.ref_name) || format('v0.0.0-pr.{0}', github.event.number) }}
       hvf_evidence: ${{ inputs.hvf_evidence }}
+    secrets: inherit
 
   draft:
     needs: [linux, windows, macos]
