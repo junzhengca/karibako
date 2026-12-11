@@ -151,6 +151,20 @@ curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/k
 
 运行 `karibako install versions` 可查看 PATH 找到的程序、当前激活的受管理安装，以及所选 `KARIBAKO_HOME` 中仍在运行的监控进程版本。如果其他目录遮蔽了受管理的安装，报告会列出该目录。宿主机限制进程检查时，旧版监控进程的路径可能无法读取。
 
+### 验证安装脚本
+
+上面的命令从 `main` 下载安装脚本，该脚本固定到最新发布的版本。v0.2-beta 之后的版本还会把 `install.sh` 和 `install.ps1` 作为发布附件提供。它们固定到该版本，并与发布包一样带有签名，因此之后对 `main` 的修改不会影响它们。运行前如需检查，请从同一版本下载脚本和 `karibako.sigstore.json`，再用 [GitHub CLI](https://cli.github.com/) 验证。将 `TAG` 替换为版本标签：
+
+```sh
+base=https://github.com/junzhengca/karibako/releases/download/TAG
+curl -fsSLO "$base/install.sh" && curl -fsSLO "$base/karibako.sigstore.json"
+gh attestation verify install.sh --bundle karibako.sigstore.json --repo junzhengca/karibako \
+  --cert-identity https://github.com/junzhengca/karibako/.github/workflows/release.yml@refs/tags/TAG
+sh install.sh
+```
+
+在 Windows 上，从同一版本下载 `install.ps1`，对它运行同样的 `gh attestation verify` 命令，然后运行 `.\install.ps1`。验证失败的安装脚本不要运行。安装脚本随后会用同一签名验证它下载的发布包。详见[发布签名](docs/releases.md#release-signatures)。
+
 ## 快速上手：运行你的第一个沙箱
 
 以下示例使用默认的 Alpine Linux 客户机。使用 Windows 客户机时，请参阅[基础镜像配置与 PowerShell 快速上手](docs/windows-guests.md#configure-a-project-for-windows-guests)。

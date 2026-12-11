@@ -68,12 +68,16 @@ jobs:
         karibako-darwin-arm64.tar.gz karibako-darwin-arm64.tar.gz.sha256
         karibako-linux-amd64.tar.gz karibako-linux-amd64.tar.gz.sha256
         karibako-windows-amd64.zip karibako-windows-amd64.zip.sha256
+      INSTALLERS: install.sh install.ps1
       SIGNATURES: karibako.sigstore.json sigstore-trusted-root.jsonl
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/sigstore-trusted-root.jsonl
+          sparse-checkout: |
+            scripts/sigstore-trusted-root.jsonl
+            /install.sh
+            /install.ps1
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -87,6 +91,18 @@ jobs:
           for file in $ASSETS; do
             case "$file" in *.sha256) sha256sum -c "$file" ;; esac
           done
+      # The published installers install the release they are attached to, whatever main pins.
+      - name: Pin the installers to this release
+        run: |
+          printf '%s\n' "$VERSION" | grep -Eqx 'v[0-9A-Za-z.-]+' || { echo "::error::Invalid version $VERSION"; exit 1; }
+          sed "s/^release=.*/release=$VERSION/" install.sh > assets/install.sh
+          sed "s/^    \$tag = '.*'\$/    \$tag = '$VERSION'/" install.ps1 > assets/install.ps1
+          grep -Fqx "release=$VERSION" assets/install.sh
+          grep -Fqx "    \$tag = '$VERSION'" assets/install.ps1
+          # Only the pinned release line may differ from the tagged commit.
+          for file in $INSTALLERS; do
+            test "$(diff "$file" "assets/$file" | grep -c '^[<>]')" -le 2
+          done
       # Keyless Sigstore signing: the certificate names this workflow, the repository and the ref.
       - name: Sign the checked archives
         if: github.event_name != 'pull_request'
@@ -96,6 +112,8 @@ jobs:
           subject-path: |
             assets/karibako-*.tar.gz
             assets/karibako-*.zip
+            assets/install.sh
+            assets/install.ps1
       - name: Verify the signatures as the installers do
         if: github.event_name != 'pull_request'
         working-directory: assets
@@ -104,7 +122,7 @@ jobs:
         run: |
           cp "$BUNDLE" karibako.sigstore.json
           cp ../scripts/sigstore-trusted-root.jsonl .
-          for file in $ASSETS; do
+          for file in $ASSETS $INSTALLERS; do
             case "$file" in *.sha256) continue ;; esac
             # Fails when Sigstore keys rotate past the pinned trusted root, so update it with the installers.
             gh attestation verify "$file" --bundle karibako.sigstore.json --custom-trusted-root sigstore-trusted-root.jsonl \
@@ -127,11 +145,11 @@ jobs:
           prerelease=
           case "$VERSION" in *-*) prerelease=--prerelease ;; esac
           gh release create "$VERSION" --draft $prerelease --target "$GITHUB_SHA" \
-            --title "Karibako $VERSION" --generate-notes $ASSETS $SIGNATURES \
+            --title "Karibako $VERSION" --generate-notes $ASSETS $INSTALLERS $SIGNATURES \
             --notes "Upgrading from an earlier release? Read the [upgrade guide](https://junzhengca.github.io/karibako/upgrade/) before you rerun the installer."
           uploaded=$(gh api "repos/$GH_REPO/releases" --paginate \
             --jq ".[] | select(.draft and .tag_name == \"$VERSION\") | .assets[].name" | LC_ALL=C sort)
-          diff -u <(printf '%s\n' $ASSETS $SIGNATURES | LC_ALL=C sort) <(printf '%s\n' "$uploaded")
+          diff -u <(printf '%s\n' $ASSETS $INSTALLERS $SIGNATURES | LC_ALL=C sort) <(printf '%s\n' "$uploaded")
 
   # Hosted runners cannot boot WHPX guests. A maintainer attaches the record from scripts/qualify-host.py to the draft.
   qualification-check:
