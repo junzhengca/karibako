@@ -227,6 +227,9 @@ jobs:
           install_root=$(mktemp -d)
           export KARIBAKO_INSTALL_ROOT="$install_root/releases"
           export KARIBAKO_BIN_DIR="$install_root/bin"
+          # CI bundles are unsigned, so trust the one just built by digest.
+          KARIBAKO_UNSIGNED_ARCHIVE_SHA256=$(cut -d ' ' -f 1 "build/darwin-${{ matrix.arch }}/karibako-darwin-${{ matrix.arch }}.tar.gz.sha256")
+          export KARIBAKO_UNSIGNED_ARCHIVE_SHA256
           sh install.sh --asset-directory "$PWD/build/darwin-${{ matrix.arch }}"
           first=$(readlink "$KARIBAKO_BIN_DIR/karibako")
           sh install.sh --asset-directory "$PWD/build/darwin-${{ matrix.arch }}"

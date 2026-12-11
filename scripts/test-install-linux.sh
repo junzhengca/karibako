@@ -61,6 +61,9 @@ esac
 EOF
     (cd files && tar -czf "../assets/$archive" karibako guestbridge apks.sha256 THIRD-PARTY.txt)
     (cd assets && sha256sum "$archive" > "$archive.sha256")
+    # Fixtures are unsigned, so trust each one by digest as a source build would.
+    KARIBAKO_UNSIGNED_ARCHIVE_SHA256=$(cut -d ' ' -f 1 "assets/$archive.sha256")
+    export KARIBAKO_UNSIGNED_ARCHIVE_SHA256
 }
 setup() { sh "$1" --asset-directory "$tmp/assets" --user "$user"; }
 reject() {
@@ -77,6 +80,10 @@ fi
 
 bundle old 0 v0.0.1-fixture
 sed 's/^release=.*/release=v0.0.1-fixture/' "$repo/install.sh" > old.sh
+unset KARIBAKO_UNSIGNED_ARCHIVE_SHA256
+reject "$tmp/old.sh"
+[ ! -e "$cli" ]
+bundle old 0 v0.0.1-fixture
 setup "$tmp/old.sh"
 [ "$(version)" = old ]
 old=$(readlink "$cli")

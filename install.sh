@@ -3,6 +3,13 @@
 # or macOS (Apple Silicon arm64 or Intel x86_64).
 set -eu
 release=v0.2-beta
+# Release signatures are verified with this GitHub CLI and Sigstore trusted root (docs/releases.md#release-signatures).
+gh_version=2.106.1
+trusted_root_sha256=3c2cc7f357dc064ec527fdcd78da6e9245c21a381e1abaa0f2b62b186bcac1a1
+# The v0.2-beta archives predate release signing, so they are pinned by digest instead.
+unsigned_archives='7c25bde6838a49101d860c99d1bdc51843499bbfe9c01837f91837b04f770111
+422cb02c40d7c0411b89c624030f1cf5c4c8c4861b273dd825e7d42a59153cf4
+f08cfb5f4a877d2695e01db00447c7776ad7b4ee2e2de05eaffbc17269e30111'
 archive=karibako-linux-amd64.tar.gz
 lib=/usr/local/lib/karibako
 cli=/usr/local/bin/karibako
@@ -96,6 +103,46 @@ read_active_release() {
     fi
 }
 
+verify_release_signature() {
+    for pinned in $unsigned_archives ${KARIBAKO_UNSIGNED_ARCHIVE_SHA256:-}; do
+        if [ "$(printf '%s' "$pinned" | tr A-F a-f)" = "$digest" ]; then return; fi
+    done
+    case "$archive" in
+        *-linux-amd64.*) gh_archive=gh_${gh_version}_linux_amd64.tar.gz gh_sha256=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d ;;
+        *-darwin-arm64.*) gh_archive=gh_${gh_version}_macOS_arm64.zip gh_sha256=629e8b6ea3d0e915091e65ef6477515c839885eba7c188383dc8773702c746d1 ;;
+        *-darwin-amd64.*) gh_archive=gh_${gh_version}_macOS_amd64.zip gh_sha256=58e9120d5a62718d5e9f467478e58177fe27a5764c421181742bcd10d961a5ba ;;
+    esac
+    for file in karibako.sigstore.json sigstore-trusted-root.jsonl "$gh_archive"; do
+        if [ -n "$assets" ]; then
+            cp "$assets/$file" "$file" || die "release signature check needs $file in $assets"
+        else
+            case "$file" in
+                gh_*) url=https://github.com/cli/cli/releases/download/v$gh_version/$file ;;
+                *) url=https://github.com/junzhengca/karibako/releases/download/$release/$file ;;
+            esac
+            download "$url" "$file" || die "could not download $file to check the release signature"
+        fi
+    done
+    printf '%s  %s\n' "$trusted_root_sha256" sigstore-trusted-root.jsonl "$gh_sha256" "$gh_archive" > verifier.sha256
+    case "$(uname -s)" in
+        Darwin) shasum -a 256 -c verifier.sha256 ;;
+        Linux) sha256sum -c verifier.sha256 ;;
+    esac || die "the signature verifier files do not match their pinned SHA-256"
+    case "$gh_archive" in
+        *.zip) unzip -p "$gh_archive" "${gh_archive%.zip}/bin/gh" > gh ;;
+        *) tar -xzOf "$gh_archive" "${gh_archive%.tar.gz}/bin/gh" > gh ;;
+    esac
+    chmod 0755 gh
+    mkdir gh-home
+    identity=https://github.com/junzhengca/karibako/.github/workflows/release.yml@refs/tags/$release
+    # A private home and environment keep the user's GitHub CLI configuration out of the check.
+    env -i HOME="$PWD/gh-home" GH_TELEMETRY=false GH_NO_UPDATE_NOTIFIER=1 ./gh attestation verify "$archive" \
+        --bundle karibako.sigstore.json --custom-trusted-root sigstore-trusted-root.jsonl \
+        --repo junzhengca/karibako --cert-identity "$identity" --source-ref "refs/tags/$release" \
+        --cert-oidc-issuer https://token.actions.githubusercontent.com --deny-self-hosted-runners ||
+        die "$archive is not signed by $identity"
+}
+
 fetch_release_archive() {
     for file in "$archive" "$archive.sha256"; do
         if [ -n "$assets" ]; then cp "$assets/$file" "$file"; else
@@ -110,6 +157,7 @@ fetch_release_archive() {
         Linux) sha256sum -c "$archive.sha256" ;;
     esac || die "release checksum failed"
     digest=$(awk '{print tolower($1)}' "$archive.sha256")
+    verify_release_signature
     if [ -n "$active" ] && [ "$(head -n 1 "$active/.karibako-release")" = "$release" ] &&
         [ "$(sed -n '2p' "$active/.karibako-release")" != "$digest" ]; then
         die "a different archive is already installed for $release"
@@ -451,7 +499,7 @@ if [ "$(id -u)" != 0 ]; then
     if [ -n "$assets" ]; then set -- "$@" --asset-directory "$assets"; fi
     if [ -n "$selection" ]; then set -- "$@" --select "$selection"; fi
     for admin in sudo doas; do
-        if command -v "$admin" >/dev/null 2>&1; then exec "$admin" env "KARIBAKO_HOME=$state" "$@"; fi
+        if command -v "$admin" >/dev/null 2>&1; then exec "$admin" env "KARIBAKO_HOME=$state" "KARIBAKO_UNSIGNED_ARCHIVE_SHA256=${KARIBAKO_UNSIGNED_ARCHIVE_SHA256:-}" "$@"; fi
     done
     if [ "$is_wsl2" = true ]; then
         die "open this distro as root (in PowerShell: wsl -d \"${WSL_DISTRO_NAME:-DISTRO}\" -u root), then run this installer with --user $user"

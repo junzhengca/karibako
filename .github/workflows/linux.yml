@@ -113,7 +113,9 @@ jobs:
           sh scripts/build-linux.sh --version "$release"
       - name: Install via install.sh and run installer isolation suite on Ubuntu 24.04
         run: |
-          sudo sh install.sh --user "$USER" --asset-directory "$PWD/build/linux-amd64"
+          # CI bundles are unsigned, so trust the one just built by digest.
+          digest=$(cut -d ' ' -f 1 build/linux-amd64/karibako-linux-amd64.tar.gz.sha256)
+          sudo env KARIBAKO_UNSIGNED_ARCHIVE_SHA256="$digest" sh install.sh --user "$USER" --asset-directory "$PWD/build/linux-amd64"
           test ! -e /etc/wsl.conf
           test ! -e /usr/local/sbin/karibako-kvm
           sudo sh scripts/test-install-linux.sh "$USER"
@@ -160,7 +162,8 @@ jobs:
           sh scripts/build-linux.sh --version "$release"
       - name: Install and run full KVM lifecycle, services, and upgrade checks on Fedora 41
         run: |
-          docker run --rm --device /dev/kvm -v "$PWD:/repo:ro" fedora:41 /bin/sh -eu -c '
+          digest=$(cut -d ' ' -f 1 build/linux-amd64/karibako-linux-amd64.tar.gz.sha256)
+          docker run --rm --device /dev/kvm -v "$PWD:/repo:ro" -e KARIBAKO_UNSIGNED_ARCHIVE_SHA256="$digest" fedora:41 /bin/sh -eu -c '
             dnf install -y --setopt=install_weak_deps=False shadow-utils python3
             useradd -m tester
             sh /repo/install.sh --user tester --asset-directory /repo/build/linux-amd64

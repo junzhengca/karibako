@@ -19,6 +19,7 @@ esac
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 download() { curl -fsSL --retry 3 --max-time 300 -o "$2" "$1"; }
 
+root=$(cd "$(dirname "$0")" && pwd)/sigstore-trusted-root.jsonl
 mkdir -p "$2"
 cd "$2"
 mkdir apks
@@ -29,6 +30,17 @@ done
 awk -v name="$archive" 'NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ || $2 != name {exit 1}
     END {if (NR != 1) exit 1}' "$archive.sha256" || { echo "invalid release checksum" >&2; exit 1; }
 sha256 -c "$archive.sha256"
+# Same signature check as install.sh. Only releases published before signing may skip it.
+case "$tag" in
+    v0.1.0-preview.1|v0.1-alpha|v0.2-beta) echo "$tag predates release signing; verified its .sha256 only" >&2 ;;
+    *)
+        download "https://github.com/junzhengca/karibako/releases/download/$tag/karibako.sigstore.json" karibako.sigstore.json
+        gh attestation verify "$archive" --bundle karibako.sigstore.json --custom-trusted-root "$root" \
+            --repo junzhengca/karibako --source-ref "refs/tags/$tag" \
+            --cert-identity "https://github.com/junzhengca/karibako/.github/workflows/release.yml@refs/tags/$tag" \
+            --cert-oidc-issuer https://token.actions.githubusercontent.com --deny-self-hosted-runners
+        ;;
+esac
 for file in karibako guestbridge apks.sha256; do
     tar -xzOf "$archive" "$file" > "$file"
     [ -s "$file" ] || { echo "empty release file: $file" >&2; exit 1; }
