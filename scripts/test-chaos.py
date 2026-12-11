@@ -63,7 +63,7 @@ def chaos(cli, image, seed, rounds, only):
         return {p for p in fixture.rglob(".*") if not {"staging.git", "locks"} & set(p.parts)}
 
     def consistent():
-        names = [row["name"] for row in json.loads(run("list", "--json"))]
+        names = [row["name"] for row in json.loads(run("list", "--json"))["items"]]
         for name in names:
             run("inspect", name)
         assert (state / "instances/base/disk.qcow2").is_file(), "base sandbox disk lost"
@@ -89,7 +89,7 @@ def chaos(cli, image, seed, rounds, only):
         assert done(), f"{argv} left no result"
 
     def exists(name):
-        return lambda: name in [row["name"] for row in json.loads(run("list", "--json"))]
+        return lambda: name in [row["name"] for row in json.loads(run("list", "--json"))["items"]]
 
     def head(name):
         return run("exec", name, "--", "git", "rev-parse", "HEAD")
@@ -110,7 +110,7 @@ def chaos(cli, image, seed, rounds, only):
         for _ in range(3):
             if not exists(name)():
                 return True
-            result, = json.loads(run("cleanup", "apply", selection))
+            result, = json.loads(run("cleanup", "apply", selection))["items"]
             if result["removed"]:
                 return True
             print(f"  cleanup reported: {result['reason']}", flush=True)
@@ -215,7 +215,7 @@ def chaos(cli, image, seed, rounds, only):
         run("start", "base")
         assert head("base") == base_head
         run("destroy", "base", "--discard")
-        assert json.loads(run("list", "--json")) == []
+        assert json.loads(run("list", "--json"))["items"] == []
     except BaseException:
         if current:
             only_arg = f" --only {current[0]}"
@@ -223,7 +223,7 @@ def chaos(cli, image, seed, rounds, only):
                   f" --seed {seed} --rounds {current[1] + 1}{only_arg}", flush=True)
             if log.exists():
                 print("Killed command output:\n" + log.read_text(), flush=True)
-        for row in json.loads(attempt("list", "--json").stdout or "[]"):
+        for row in json.loads(attempt("list", "--json").stdout or '{"items": []}')["items"]:
             attempt("stop", row["name"], "--force")
         print(f"Chaos fixture retained at {fixture}", flush=True)
         raise

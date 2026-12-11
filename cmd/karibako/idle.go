@@ -8,10 +8,11 @@ import (
 	"io"
 	"time"
 
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/vm"
 )
 
-func runIdle(s vm.Store, sp vm.Spec, args []string, out io.Writer) error {
+func runIdle(s vm.Store, sp vm.Spec, args []string, out io.Writer, asJSON bool) error {
 	if len(args) > 1 {
 		return errors.New("usage: idle NAME [DURATION|off]")
 	}
@@ -27,12 +28,15 @@ func runIdle(s vm.Store, sp vm.Spec, args []string, out io.Writer) error {
 			var err error
 			after, err = time.ParseDuration(args[0])
 			if err != nil || after <= 0 {
-				return errors.New("idle stop requires a positive duration such as 30m, or off")
+				return clierr.With(errors.New("idle stop requires a positive duration such as 30m, or off"), clierr.InvalidInput)
 			}
 		}
 		if err := s.SetIdleStop(sp, after); err != nil {
 			return err
 		}
+	}
+	if asJSON {
+		return printJSON(out, map[string]any{"name": sp.Name, "idle_stop_seconds": int64(after.Seconds()), "applies_on_next_start": after != 0 && !s.IdleStopSupported(sp)})
 	}
 	if after == 0 {
 		_, err := fmt.Fprintln(out, "Idle stop is off")

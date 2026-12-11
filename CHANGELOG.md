@@ -8,6 +8,8 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 
 ### Added
 
+- New `--error-format json` error codes: `timeout`, `guest_unreachable`, `quota_exceeded`, `integrity_mismatch`, `invalid_input`, and `unsupported_platform`. The [CLI reference](docs/cli.md#exit-status-and-errors) lists every code.
+- Every command that reports state or results accepts `--json` and prints one JSON document, following the [JSON output contract](docs/json-output.md). New `--json` support includes `create`, `recreate`, `idle`, `wait`, `verify-export`, `check offline`, `inspect-checkpoint`, `compare-checkpoints`, and `destroy --check`.
 - `karibako config validate` checks a project manifest offline.
 - `karibako task NAME --list` lists a sandbox's saved background runs, and `--follow RUN_ID` streams a background run's output.
 - `--lock-timeout` waits for a busy sandbox lock instead of failing immediately.
@@ -20,6 +22,7 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 
 ### Changed
 
+- **Breaking for scripts:** every JSON document on stdout now has a top-level `schema_version`, and commands that printed a bare JSON array, such as `list --json`, `exports`, `forward --list`, and `cleanup apply`, now print `{"schema_version": 1, "items": [...]}`. Read `items` instead of the top-level array. Saved `cleanup preview` selections from earlier versions still apply.
 - New data homes on Linux and macOS are created outside the OS cache directory, in `${XDG_DATA_HOME:-~/.local/share}/karibako` and `~/Library/Application Support/Karibako/data`. An existing home in the cache directory stays selected, and no data moves.
 - Instance records carry a `state_version` and migrate on upgrade. Records from v0.2-beta and earlier stay readable, and v0.2-beta can still read migrated records.
 - The supervisor and guest bridge negotiate a [guest bridge protocol](docs/guest-bridge-protocol.md) version at boot. Sandboxes from v0.2-beta use the legacy path without conversion.

@@ -133,7 +133,7 @@ device_type = {json.dumps(device_type)}
         assert ids[0] not in devices() and ids[1] in devices(), ids
         print(f"{names[0]}: destroy removed only its assigned simulator", flush=True)
         kb("destroy", names[1])
-        assert not set(ids) & set(devices()) and json.loads(kb("list", "--json")) == [], ids
+        assert not set(ids) & set(devices()) and json.loads(kb("list", "--json"))["items"] == [], ids
         if template:
             assert devices()[template]["state"] == "Shutdown", "destroy changed the template"
     finally:

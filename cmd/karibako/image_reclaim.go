@@ -13,12 +13,13 @@ import (
 )
 
 func imageReclaim(ctx context.Context, s vm.Store, args []string, out io.Writer) error {
+	args, _ = cutJSONFlag(args)
 	if len(args) == 1 && args[0] == "preview" {
 		selection, err := s.PreviewImageReclaim(ctx)
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, selection)
+		return printJSON(out, selection)
 	}
 	if len(args) == 2 && args[0] == "apply" {
 		file, err := os.Open(args[1])
@@ -42,7 +43,7 @@ func imageReclaim(ctx context.Context, s vm.Store, args []string, out io.Writer)
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, results)
+		return printJSON(out, results)
 	}
 	return errors.New("usage: image reclaim preview | image reclaim apply SELECTION.json")
 }

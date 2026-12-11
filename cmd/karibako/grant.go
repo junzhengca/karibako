@@ -25,7 +25,7 @@ func serviceCLI(s vm.Store, args []string, out, errout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, report)
+		return printJSON(out, report)
 	}
 	const usage = "usage: service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]"
 	if len(args) < 2 || args[0] != "grant" {
@@ -56,11 +56,11 @@ func serviceCLI(s vm.Store, args []string, out, errout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, review)
+		return printJSON(out, review)
 	}
 	edit, err := project.ReviewGrant(s.Home, o)
 	if err != nil {
 		return err
 	}
-	return jsonOut(out, edit.Review)
+	return printJSON(out, edit.Review)
 }

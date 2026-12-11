@@ -18,6 +18,7 @@ import (
 
 	"github.com/junzhengca/karibako/internal/assets"
 	"github.com/junzhengca/karibako/internal/broker"
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -132,7 +133,7 @@ func (c *Config) validate(portable bool) error {
 			return errors.New("Linux image provisioning settings are only for Linux guests")
 		}
 		if hostOS != "windows" && !portable {
-			return errors.New("Windows guest VMs are only supported on Windows hosts")
+			return clierr.With(errors.New("Windows guest VMs are only supported on Windows hosts"), clierr.UnsupportedPlatform)
 		}
 		if portable && c.Guest.ImageAlias != "" {
 			if c.Guest.Image != "" || c.Guest.SHA256 != "" {

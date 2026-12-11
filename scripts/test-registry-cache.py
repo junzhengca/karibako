@@ -106,7 +106,7 @@ sha256 = "{pack_hash}"
                 guest("wget", "-T", "3", "-qO-", f"http://127.0.0.1:{server.server_port}/simple/demo-pkg/", status=1)
                 assert requests == before, requests
             finally:
-                listed = json.loads(cli("list", "--json"))
+                listed = json.loads(cli("list", "--json"))["items"]
                 if listed:
                     cli("destroy", "registry", "--discard")
                 server.shutdown()

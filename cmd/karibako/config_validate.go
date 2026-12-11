@@ -39,7 +39,7 @@ func configCLI(args []string, out io.Writer) error {
 		if diagnostics == nil {
 			diagnostics = []project.Diagnostic{}
 		}
-		err = jsonOut(out, struct {
+		err = printJSON(out, struct {
 			File        string               `json:"file"`
 			Valid       bool                 `json:"valid"`
 			Diagnostics []project.Diagnostic `json:"diagnostics"`

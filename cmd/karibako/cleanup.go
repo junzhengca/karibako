@@ -67,7 +67,7 @@ func cleanupPreview(s vm.Store, args []string, out, errout io.Writer) error {
 			selection.Sandboxes = append(selection.Sandboxes, *candidate)
 		}
 	}
-	return jsonOut(out, selection)
+	return printJSON(out, selection)
 }
 
 func previewCleanupCandidate(s vm.Store, name, repo string, labels map[string]string, cutoff time.Time) (*cleanupCandidate, error) {
