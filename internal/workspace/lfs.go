@@ -209,7 +209,7 @@ func lfsObjectDirectory(repo string) (string, error) {
 }
 
 func writeLFSArchive(out io.Writer, cache string, selected []lfsFile) error {
-	tw := tar.NewWriter(&quota{out, maxTransfer})
+	tw := tar.NewWriter(&quota{out, importLimits.TransferBytes()})
 	root, err := os.OpenRoot(cache)
 	if err != nil {
 		return fmt.Errorf("LFS file %q requires cached object %s: %w", selected[0].name, selected[0].OID, err)

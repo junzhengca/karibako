@@ -134,7 +134,7 @@ var commands = []commandHelp{
 		"Verify an offline kit against its SHA-256 and import its contents into the selected KARIBAKO_HOME. The digest proves integrity, not authorship: kits are unsigned.",
 		[]commandFlag{flagHelp("sha256", "DIGEST", "", "expected SHA-256 of the kit archive")}},
 	{"plan", []string{"plan [--policy FILE] [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]"},
-		"Print as JSON what create would do: guest, resources, image, imported workspace, tasks, setup, and services. Starts no VM. Use --write-lock FILE to save the resolved inputs for create, run, or replay --lock.",
+		"Print as JSON what create would do: guest, resources, image, imported workspace, tasks, setup, and services. Starts no VM. Measures the workspace import and fails when it exceeds the resolved [limits]. Use --write-lock FILE to save the resolved inputs for create, run, or replay --lock.",
 		sandboxFlags(false, true, nil, (&projectLockFlags{}).register)},
 	{"create", []string{"create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]"},
 		"Create and boot a sandbox named NAME. It imports a committed Git ref from --repo, a snapshot of a directory, or an empty repository, then runs the project's setup.",

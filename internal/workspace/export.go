@@ -17,6 +17,7 @@ import (
 	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/durable"
 	"github.com/junzhengca/karibako/internal/gitformat"
+	"github.com/junzhengca/karibako/internal/project"
 )
 
 var instanceName = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,31}$")
@@ -285,7 +286,7 @@ func verifyArtifacts(dir, want string) error {
 }
 
 func verifiedArtifactTree(dir, want string) (tree, error) {
-	t, err := snapshotTree(filepath.Join(dir, "artifacts"), io.Discard)
+	t, err := snapshotTree(filepath.Join(dir, "artifacts"), io.Discard, project.DefaultLimits)
 	if err != nil {
 		return nil, err
 	}

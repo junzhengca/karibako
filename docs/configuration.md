@@ -6,7 +6,7 @@ Karibako reads three TOML files. It rejects unknown keys in each of them.
 | --- | --- | --- | --- |
 | `karibako.toml` | Checkout root, or the file passed with `--config` | Guest image, resources, hooks, tasks, profiles, forwards, packs, and service requests | [karibako.schema.json](schemas/karibako.schema.json) |
 | `config.toml` | `KARIBAKO_HOME`, outside every checkout | Host service grants | [config.schema.json](schemas/config.schema.json) |
-| `limits.toml` | `KARIBAKO_HOME` | Shared memory budget | [limits.schema.json](schemas/limits.schema.json) |
+| `limits.toml` | `KARIBAKO_HOME` | Shared memory budget and workspace limit maximums | [limits.schema.json](schemas/limits.schema.json) |
 
 Windows image aliases in `KARIBAKO_HOME/windows-images.toml` are described in [Windows guests](windows-guests.md). Pack recipes (`pack.toml`) are described in [Extensions](extensions.md). [Data home](data-home.md) lists everything else in `KARIBAKO_HOME`.
 
@@ -304,6 +304,59 @@ Setup commands in order, each an argv array. A failing hook leaves the sandbox r
 
 ```toml
 setup = [["sh", "scripts/prepare.sh"]]
+```
+
+### `limits`
+
+Workspace import limits. `karibako plan` measures the import against them. Values above the default need a matching maximum in the host's `limits.toml`.
+
+- Type: table
+- Default: unset
+- Allowed values: any table
+- Stability: stable in 1.x
+
+```toml
+[limits]
+transfer_mib = 1024
+```
+
+### `limits.entries`
+
+Most files and directories in a snapshot import. Up to `max_entries` in `limits.toml`.
+
+- Type: integer
+- Default: `10000`
+- Allowed values: at least 1
+- Stability: stable in 1.x
+
+```toml
+entries = 50000
+```
+
+### `limits.expanded_mib`
+
+Largest total file size of a snapshot or of approved untracked files, in MiB. Up to `max_expanded_mib` in `limits.toml`.
+
+- Type: integer
+- Default: `512`
+- Allowed values: at least 1
+- Stability: stable in 1.x
+
+```toml
+expanded_mib = 2048
+```
+
+### `limits.transfer_mib`
+
+Largest Git pack, snapshot archive, LFS archive, or bundle sent to the guest, in MiB. Up to `max_transfer_mib` in `limits.toml`.
+
+- Type: integer
+- Default: `256`
+- Allowed values: at least 1
+- Stability: stable in 1.x
+
+```toml
+transfer_mib = 1024
 ```
 
 ### `packs`
@@ -920,6 +973,45 @@ ssh_host = "karibako-build-mac"
 ## Host `limits.toml`
 
 <!-- reference:limits.toml -->
+### `max_entries`
+
+Highest `limits.entries` a project may request. Values below the default have no effect.
+
+- Type: integer
+- Default: `10000`
+- Allowed values: at least 0
+- Stability: stable in 1.x
+
+```toml
+max_entries = 100000
+```
+
+### `max_expanded_mib`
+
+Highest `limits.expanded_mib` a project may request. Values below the default have no effect.
+
+- Type: integer
+- Default: `512`
+- Allowed values: at least 0
+- Stability: stable in 1.x
+
+```toml
+max_expanded_mib = 4096
+```
+
+### `max_transfer_mib`
+
+Highest `limits.transfer_mib` a project may request. Values below the default have no effect.
+
+- Type: integer
+- Default: `256`
+- Allowed values: at least 0
+- Stability: stable in 1.x
+
+```toml
+max_transfer_mib = 2048
+```
+
 ### `memory_budget_mib`
 
 Cap on the total configured memory of starting and running sandboxes in this `KARIBAKO_HOME`. `0` means unlimited.

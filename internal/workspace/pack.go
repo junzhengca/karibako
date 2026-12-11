@@ -14,6 +14,10 @@ import (
 // beyond that limit. Check inflated sizes and delta target sizes before
 // handing untrusted bytes to the host's Git implementation.
 func checkPack(r io.Reader, format gitformat.Format) error {
+	return checkPackWithin(r, format, maxExpanded)
+}
+
+func checkPackWithin(r io.Reader, format gitformat.Format, limit uint64) error {
 	hashBytes := int64(format.Size())
 	if hashBytes == 0 {
 		return errors.New("unsupported Git pack object format")
@@ -68,7 +72,7 @@ func checkPack(r io.Reader, format gitformat.Format) error {
 		default:
 			return errors.New("invalid Git object type")
 		}
-		if size > maxExpanded-inflated {
+		if size > limit-inflated {
 			return errors.New("Git pack expands beyond quota")
 		}
 		inflated += size
@@ -83,7 +87,7 @@ func checkPack(r io.Reader, format gitformat.Format) error {
 				full, err = deltaSize(lr)
 			}
 		}
-		if err == nil && full > maxExpanded-resolved {
+		if err == nil && full > limit-resolved {
 			err = errors.New("Git delta expands beyond quota")
 		}
 		if err == nil {

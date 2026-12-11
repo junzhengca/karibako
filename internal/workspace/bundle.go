@@ -30,7 +30,7 @@ func PrepareBundle(path, ref string) (*BundleSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxTransfer {
+	if !info.Mode().IsRegular() || info.Size() > importLimits.TransferBytes() {
 		return nil, errors.New("Git bundle must be a regular file within the workspace transfer limit")
 	}
 	input, err := os.Open(path)
@@ -57,7 +57,7 @@ func PrepareBundle(path, ref string) (*BundleSource, error) {
 		return nil, err
 	}
 	defer bundle.Close()
-	if _, err := io.Copy(&quota{bundle, maxTransfer}, input); err != nil {
+	if _, err := io.Copy(&quota{bundle, importLimits.TransferBytes()}, input); err != nil {
 		return nil, err
 	}
 	heads, err := hostQuery(dir, "bundle", "list-heads", bundle.Name())
@@ -91,7 +91,7 @@ func PrepareBundle(path, ref string) (*BundleSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkPack(bundle, format); err != nil {
+	if err := checkPackWithin(bundle, format, uint64(importLimits.ExpandedBytes())); err != nil {
 		return nil, fmt.Errorf("invalid Git bundle pack: %w", err)
 	}
 	if _, err := bundle.Seek(offset, io.SeekStart); err != nil {

@@ -130,6 +130,28 @@
       },
       "type": "object"
     },
+    "limits": {
+      "additionalProperties": false,
+      "description": "Workspace import limits. `karibako plan` measures the import against them. Values above the default need a matching maximum in the host's `limits.toml`.",
+      "properties": {
+        "entries": {
+          "description": "Most files and directories in a snapshot import. Up to `max_entries` in `limits.toml`. Default: `10000`.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "expanded_mib": {
+          "description": "Largest total file size of a snapshot or of approved untracked files, in MiB. Up to `max_expanded_mib` in `limits.toml`. Default: `512`.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "transfer_mib": {
+          "description": "Largest Git pack, snapshot archive, LFS archive, or bundle sent to the guest, in MiB. Up to `max_transfer_mib` in `limits.toml`. Default: `256`.",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "packs": {
       "description": "Experimental. Installed guest packs to deliver, pinned by recipe digest.",
       "items": {

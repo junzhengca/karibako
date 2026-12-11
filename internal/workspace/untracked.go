@@ -63,7 +63,7 @@ func OpenApprovedFiles(repo string, names []string) (_ ApprovedFiles, err error)
 		}
 	}()
 	seen := map[string]bool{}
-	remaining := int64(maxExpanded)
+	remaining := importLimits.ExpandedBytes()
 	for _, name := range names {
 		if err := ValidateApprovedPath(name); err != nil {
 			return nil, err
