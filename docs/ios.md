@@ -86,7 +86,7 @@ Run `karibako export ios-test --artifacts` on the host. The usual Karibako expor
 
 ## Integration test
 
-The [iOS Simulator lifecycle workflow](../.github/workflows/ios.yml) uses Xcode and hardware-accelerated QEMU on a GitHub-hosted Intel Mac. It starts two real Karibako Linux guests and runs XCTest concurrently. One uses a local worker and one connects to a worker over a pinned SSH connection on the runner. The test verifies distinct simulator state and exported artifacts and checks that destroying one sandbox leaves the other device intact.
+The [iOS Simulator lifecycle workflow](../.github/workflows/ios.yml) uses Xcode and hardware-accelerated QEMU on a GitHub-hosted Intel Mac. It starts two real Karibako Linux guests and runs XCTest in each, one sandbox at a time, because concurrent guest boots and Xcode builds starve the hosted runner. One uses a local worker and one connects to a worker over a pinned SSH connection on the runner. The test verifies distinct simulator state and exported artifacts and checks that destroying one sandbox leaves the other device intact.
 
 To run the same harness on an Intel Mac with HVF, QEMU, Xcode 16.4 and iOS 18.5 installed:
 
