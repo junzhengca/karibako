@@ -3,6 +3,12 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "properties": {
+    "max_artifacts_mib": {
+      "description": "Cap on the `/artifacts` size each export copies into this `KARIBAKO_HOME`. A project's `limits.artifacts_mib` can lower it but not raise it. Default: `256`.",
+      "maximum": 256,
+      "minimum": 1,
+      "type": "integer"
+    },
     "max_entries": {
       "description": "Highest `limits.entries` a project may request. Values below the default have no effect. Default: `10000`.",
       "minimum": 0,

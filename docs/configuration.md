@@ -6,7 +6,7 @@ Karibako reads three TOML files. It rejects unknown keys in each of them.
 | --- | --- | --- | --- |
 | `karibako.toml` | Checkout root, or the file passed with `--config` | Guest image, resources, hooks, tasks, profiles, forwards, packs, and service requests | [karibako.schema.json](schemas/karibako.schema.json) |
 | `config.toml` | `KARIBAKO_HOME`, outside every checkout | Host service grants | [config.schema.json](schemas/config.schema.json) |
-| `limits.toml` | `KARIBAKO_HOME` | Shared memory budget and workspace limit maximums | [limits.schema.json](schemas/limits.schema.json) |
+| `limits.toml` | `KARIBAKO_HOME` | Shared memory budget, workspace limit maximums, and artifact export cap | [limits.schema.json](schemas/limits.schema.json) |
 
 Windows image aliases in `KARIBAKO_HOME/windows-images.toml` are described in [Windows guests](windows-guests.md). Pack recipes (`pack.toml`) are described in [Extensions](extensions.md). [Data home](data-home.md) lists everything else in `KARIBAKO_HOME`.
 
@@ -308,7 +308,7 @@ setup = [["sh", "scripts/prepare.sh"]]
 
 ### `limits`
 
-Workspace import limits. `karibako plan` measures the import against them. Values above the default need a matching maximum in the host's `limits.toml`.
+Workspace import limits and the export artifact quota. `karibako plan` measures the import against the import limits. Import values above the default need a matching maximum in the host's `limits.toml`.
 
 - Type: table
 - Default: unset
@@ -318,6 +318,19 @@ Workspace import limits. `karibako plan` measures the import against them. Value
 ```toml
 [limits]
 transfer_mib = 1024
+```
+
+### `limits.artifacts_mib`
+
+Largest `/artifacts` directory, in MiB, that `karibako export` copies to the host. Export measures the directory in the guest first and refuses a larger one. Values above the host's `max_artifacts_mib` are capped to it.
+
+- Type: integer
+- Default: the host's `max_artifacts_mib`
+- Allowed values: 1 to 256
+- Stability: stable in 1.x
+
+```toml
+artifacts_mib = 64
 ```
 
 ### `limits.entries`
@@ -973,6 +986,19 @@ ssh_host = "karibako-build-mac"
 ## Host `limits.toml`
 
 <!-- reference:limits.toml -->
+### `max_artifacts_mib`
+
+Cap on the `/artifacts` size each export copies into this `KARIBAKO_HOME`. A project's `limits.artifacts_mib` can lower it but not raise it.
+
+- Type: integer
+- Default: `256`
+- Allowed values: 1 to 256
+- Stability: stable in 1.x
+
+```toml
+max_artifacts_mib = 128
+```
+
 ### `max_entries`
 
 Highest `limits.entries` a project may request. Values below the default have no effect.

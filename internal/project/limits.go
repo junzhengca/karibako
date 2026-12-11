@@ -27,7 +27,7 @@ type WorkspaceLimits struct {
 // artifact archive regardless of the quota.
 const MaxArtifactsMiB = DefaultTransferMiB
 
-var DefaultLimits = WorkspaceLimits{DefaultTransferMiB, DefaultExpandedMiB, DefaultEntries}
+var DefaultLimits = WorkspaceLimits{TransferMiB: DefaultTransferMiB, ExpandedMiB: DefaultExpandedMiB, Entries: DefaultEntries}
 
 func (l WorkspaceLimits) TransferBytes() int64 { return int64(l.TransferMiB) << 20 }
 func (l WorkspaceLimits) ExpandedBytes() int64 { return int64(l.ExpandedMiB) << 20 }

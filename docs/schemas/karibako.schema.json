@@ -132,8 +132,14 @@
     },
     "limits": {
       "additionalProperties": false,
-      "description": "Workspace import limits. `karibako plan` measures the import against them. Values above the default need a matching maximum in the host's `limits.toml`.",
+      "description": "Workspace import limits and the export artifact quota. `karibako plan` measures the import against the import limits. Import values above the default need a matching maximum in the host's `limits.toml`.",
       "properties": {
+        "artifacts_mib": {
+          "description": "Largest `/artifacts` directory, in MiB, that `karibako export` copies to the host. Export measures the directory in the guest first and refuses a larger one. Values above the host's `max_artifacts_mib` are capped to it. Default: the host's `max_artifacts_mib`.",
+          "maximum": 256,
+          "minimum": 1,
+          "type": "integer"
+        },
         "entries": {
           "description": "Most files and directories in a snapshot import. Up to `max_entries` in `limits.toml`. Default: `10000`.",
           "minimum": 1,
