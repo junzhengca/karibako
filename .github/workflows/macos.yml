@@ -86,7 +86,8 @@ jobs:
     if: needs.changes.outputs.macos == 'true'
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
-    timeout-minutes: ${{ matrix.arch == 'amd64' && needs.changes.outputs.lifecycle == 'true' && 42 || 35 }}
+    # Intel full runs take 25-42 minutes; the step limits below catch a frozen runner sooner.
+    timeout-minutes: ${{ matrix.arch == 'amd64' && needs.changes.outputs.lifecycle == 'true' && 60 || 35 }}
     strategy:
       fail-fast: false
       matrix:
