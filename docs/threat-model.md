@@ -45,12 +45,12 @@ To report a vulnerability, follow [SECURITY.md](../SECURITY.md). Do not open a p
 - QEMU starts with `-nodefaults -no-user-config -nic none -display none`. QEMU adds none of its default devices, and the guest has no network device. Karibako attaches only the disk, the read-only `seed.iso`, UEFI firmware when needed, a serial console written to a file, and the control port (`machineArgs` in [`internal/vm/supervisor.go`](../internal/vm/supervisor.go)).
 - Each sandbox boots a private `qcow2` overlay on a checksum-verified base image. Each sandbox gets fresh Ed25519 SSH client and host keys, plus a separate `service.key` when it has grants.
 - QEMU's lifetime is tied to its supervisor: a Job Object on Windows, `Pdeathsig` on Linux, and a `kqueue` guard on macOS. The [architecture guides](architecture-linux.md) describe each host.
+- `qemu-img` `info`, `check`, `rebase` and `convert` run with a deadline, a CPU-time limit and a 4 GiB address-space limit: `ulimit` on Linux and macOS, a Job Object on Windows ([`internal/vm/qemu_img.go`](../internal/vm/qemu_img.go)). A run that hits a limit fails with an error naming it. macOS has no address-space limit.
 
 **Residual risk**
 
 - QEMU runs as the host user, with that user's full file access. A device-emulation escape can read other sandboxes' SSH identities, `service.key` files and `runtime.json` tokens, and the user's own files. Confinement is tracked per host: Linux [#378](https://github.com/junzhengca/karibako/issues/378), macOS [#379](https://github.com/junzhengca/karibako/issues/379), and Windows [#380](https://github.com/junzhengca/karibako/issues/380).
 - Linux QEMU runs without its seccomp filter ([#377](https://github.com/junzhengca/karibako/issues/377)).
-- `qemu-img` inspects images from `import-archive`, restore, and `--image` without resource limits ([#382](https://github.com/junzhengca/karibako/issues/382)).
 - Karibako uses the QEMU installed on the host and does not refuse old builds ([#383](https://github.com/junzhengca/karibako/issues/383)) or track upstream fixes for QEMU and the pinned base images ([#384](https://github.com/junzhengca/karibako/issues/384)).
 - Overlays are stored unencrypted under `KARIBAKO_HOME` ([#415](https://github.com/junzhengca/karibako/issues/415)).
 
