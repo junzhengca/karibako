@@ -1,0 +1,95 @@
+# Changelog
+
+Notable user-visible changes to Karibako. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow the [versions and compatibility policy](docs/compatibility.md). Each release's section becomes its draft release notes.
+
+Add an entry under **Unreleased** in the same pull request as a change to the CLI, the guest bridge, or the installers. Use the headings Added, Changed, Deprecated, Removed, Fixed, and Security. Say what changes for users and whether they need to act. Pull requests without a user-visible change, such as tests, CI, or documentation, can use the `no changelog` label instead.
+
+## [Unreleased]
+
+### Added
+
+- `karibako config validate` checks a project manifest offline.
+- `karibako task NAME --list` lists a sandbox's saved background runs, and `--follow RUN_ID` streams a background run's output.
+- `--lock-timeout` waits for a busy sandbox lock instead of failing immediately.
+- `--help` prints usage and flags for every command. A generated [CLI reference](docs/cli.md), a [configuration reference](docs/configuration.md), and JSON Schemas for the configuration files are published on the documentation site.
+- `karibako version --json` reports build metadata.
+- `karibako plan` reports the workspace import limits, which are now configurable.
+- A guide and examples for [driving Karibako from an agent harness](docs/agent-harness.md), a [threat model](docs/threat-model.md), a [security policy](SECURITY.md) with private vulnerability reporting, a [data home guide](docs/data-home.md) with backup and restore, a [versions and compatibility policy](docs/compatibility.md), and an [upgrade guide](docs/upgrade.md) from v0.2-beta.
+- A project website and searchable documentation on GitHub Pages, with an [install page](docs/install.md) that gives per-OS commands and how to verify a download.
+- Each release publishes signed copies of `install.sh` and `install.ps1` pinned to that release.
+
+### Changed
+
+- New data homes on Linux and macOS are created outside the OS cache directory, in `${XDG_DATA_HOME:-~/.local/share}/karibako` and `~/Library/Application Support/Karibako/data`. An existing home in the cache directory stays selected, and no data moves.
+- Instance records carry a `state_version` and migrate on upgrade. Records from v0.2-beta and earlier stay readable, and v0.2-beta can still read migrated records.
+- The supervisor and guest bridge negotiate a [guest bridge protocol](docs/guest-bridge-protocol.md) version at boot. Sandboxes from v0.2-beta use the legacy path without conversion.
+- Transfer files are spooled inside `KARIBAKO_HOME` instead of the system temporary directory.
+- A full host disk is reported as a `disk_full` error, and a running guest whose disk cannot grow is paused until space is free.
+- Console, supervisor, and Android emulator logs are capped at 16 MiB.
+- Cancelled guest commands escalate from SIGINT to SIGKILL. SIGTERM and SIGHUP cancel commands the same way as Ctrl+C.
+- The service broker replies 503 when it is saturated.
+- Karibako refuses QEMU builds older than its supported minimum.
+- Release tags follow SemVer from 1.0 on.
+
+### Fixed
+
+- CLI commands fail promptly when the guest stops responding.
+- Atomic renames sync their parent directory, so an interrupted write cannot lose a record after a power failure.
+
+### Security
+
+- Release archives are signed with a Sigstore artifact attestation from the release workflow, and both installers verify the signature before running release code. The unsigned v0.2-beta archives stay pinned by digest. To install a local unsigned build, set `KARIBAKO_UNSIGNED_ARCHIVE_SHA256` to its digest.
+- `--snapshot` and `--include` imports stop before boot when a file looks like a secret, such as `.env` files, private keys, or cloud credentials. Exclude the file or approve it with `--allow-secret PATH`. `karibako plan` reports the findings under `secret_findings`.
+- Linux QEMU runs under its seccomp sandbox, and the QEMU control channel no longer listens on loopback TCP.
+- Service grants block link-local and cloud metadata endpoints.
+- Files under `KARIBAKO_HOME` get owner-only permissions.
+- The Android emulator runs with a minimal environment, and Karibako checks that the ADB device port belongs to the emulator.
+- `qemu-img` runs on untrusted images are bounded in time and memory.
+- Support bundles are tested to never include secrets.
+- Release bundles are built with Go 1.27.5 for GO-2026-7052.
+- `review-packet verify`, `verify-archive`, and `kit import` state that verification proves integrity only, not origin, and the verify commands add `"signed": false` to their JSON.
+
+## [v0.2-beta] - 2026-12-04
+
+### Added
+
+- Parallel task matrices across commits with bounded workers, fail-fast scheduling, and stable sharding of test cases. Retry unsuccessful cells against their recorded commits, summarize JUnit results, and compare outcomes and timings across runs.
+- `karibako init` creates a project manifest. Profiles, team policy, and locks pin the commit, guest image, pack recipes and components, and task settings. Replay a recorded command in a fresh sandbox, or run it twice and compare artifact digests.
+- Checkpoints, restore into separate sandboxes with fresh identities, and archive and import of a stopped sandbox on a compatible host.
+- Offline verification of review packets, build provenance lookup by artifact digest, and SHA-256 Git workspaces.
+- Image reclaim preview, compaction of stopped overlays, and growth of Linux ext4 root disks.
+- Offline project kits, and verification of pack contents and setup receipts.
+- Service grant review before applying, expirations, request budgets, aggregate usage, and explicit project forwards.
+- A disposable-sandbox check of a prepared Windows image's capabilities, a sandbox browser, Bash and PowerShell completion, redacted support bundles, and stable JSON errors.
+- `karibako install versions`, and `--select VERSION` or `-SelectVersion VERSION` in the installers to switch to a retained compatible CLI.
+
+### Changed
+
+- New task and pack setup records use versioned formats. An older CLI may refuse to resume newer setup progress after a rollback.
+
+## [v0.1-alpha] - 2026-12-03
+
+### Added
+
+- Native Linux and macOS hosts, configurable Linux guest images, and Windows guests on Windows x64.
+- Isolated Android emulator and checkout-granted iOS Simulator workflows.
+- Import of workspace changes, offline Git bundles, pinned submodules, and local Git LFS objects. Export of commits, patches, and artifacts with receipts that can be reviewed without a running sandbox.
+- Task dependencies, and background tasks with cancellation and deadlines.
+- Tool packs and read-only package caches shared through scoped host grants.
+- Disk use inspection, cleanup preview, opt-in memory budgets, and idle shutdown.
+- `--check` and `-Check` in the public installers to inspect the existing data home before activation.
+
+### Security
+
+- Windows base images are pinned by SHA-256. A stopped Windows sandbox from a development build that recorded no digest needs its original SHA-256 on the first restart.
+
+## [v0.1.0-preview.1] - 2026-12-01
+
+### Added
+
+- First preview: run a coding task in its own Linux VM and return Git commits and build artifacts to the host, on Windows 11 x64 with WHPX and Alpine 3.23 under WSL2 with nested KVM.
+
+[Unreleased]: https://github.com/junzhengca/karibako/compare/v0.2-beta...HEAD
+[v0.2-beta]: https://github.com/junzhengca/karibako/compare/v0.1-alpha...v0.2-beta
+[v0.1-alpha]: https://github.com/junzhengca/karibako/compare/v0.1.0-preview.1...v0.1-alpha
+[v0.1.0-preview.1]: https://github.com/junzhengca/karibako/releases/tag/v0.1.0-preview.1

@@ -9,6 +9,7 @@ on:
     # The `name:` of every workflow ci-ok.py aggregates; scripts/test-ci-paths.py keeps this list complete.
     workflows:
       - Android emulator lifecycle
+      - Changelog
       - Fuzz
       - iOS Simulator lifecycle
       - Linux build

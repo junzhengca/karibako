@@ -88,6 +88,7 @@ Rerunning the public installer is the normal upgrade path. For installer, state-
 Target `main` and keep the diff focused on the issue you claimed.
 
 - Describe what changes for the user. Use `Closes #<issue-number>` with the GitHub issue number so merging the PR closes the ticket.
+- Add a line under **Unreleased** in [`CHANGELOG.md`](CHANGELOG.md) when users will notice the change, under Added, Changed, Deprecated, Removed, Fixed, or Security. The [Changelog workflow](.github/workflows/changelog.yml) fails a pull request that changes `cmd/`, `internal/`, or the installers without an entry. If users see no change, for example a test or refactoring, ask a maintainer to add the `no changelog` label instead.
 - Show how you verified it. For a CLI change, include the command, host and guest, and the result that satisfies the acceptance criteria. For a guide change, name the steps or links you checked.
 - If you need someone with different hardware to confirm a result, say which host and command would help.
 
