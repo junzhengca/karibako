@@ -1,6 +1,5 @@
 """Run the iOS workflow through two real macOS-hosted Karibako guests."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -118,17 +117,19 @@ device_type = {json.dumps(device_type)}
 
     before = set(devices())
     try:
-        with ThreadPoolExecutor(2) as pool:
-            ids = list(pool.map(create, names))
-            assert len(set(ids)) == 2 and not set(ids) & before, ids
-            assert set(ids) <= set(devices()), ids
-            print(f"Allocated two independent iOS Simulator devices: {ids}", flush=True)
-            # Cold boots compete for CoreSimulator resources on hosted Intel Macs.
-            for name, device in zip(names, ids, strict=True):
-                assert guest(name, "wget", "-T", "1200", "-qO-", "--post-data=",
-                             "http://127.0.0.1:9580/boot") == device
-                print(f"{name}: assigned simulator booted", flush=True)
-            list(pool.map(test, names))
+        # One sandbox at a time: two guest boots, simulator clones or Xcode builds at once
+        # starve the 4-vCPU hosted Intel Mac (guest soft lockups, SSH handshake timeouts,
+        # missing destinations and frozen runners). The first sandbox stays running.
+        ids = []
+        for name in names:
+            ids.append(create(name))
+            assert guest(name, "wget", "-T", "1200", "-qO-", "--post-data=",
+                         "http://127.0.0.1:9580/boot") == ids[-1]
+            print(f"{name}: assigned simulator booted", flush=True)
+            test(name)
+        assert len(set(ids)) == 2 and not set(ids) & before, ids
+        assert set(ids) <= set(devices()), ids
+        print(f"Two running sandboxes kept independent iOS Simulator devices: {ids}", flush=True)
         kb("destroy", names[0])
         assert ids[0] not in devices() and ids[1] in devices(), ids
         print(f"{names[0]}: destroy removed only its assigned simulator", flush=True)
@@ -147,7 +148,7 @@ device_type = {json.dumps(device_type)}
                         print(f"{name} {log}:\n{contents}", flush=True)
                         (evidence / f"{name}-{log}").write_text(contents)
                 run(cli, "destroy", name, "--discard", check=False)
-    print("PASS: two Linux guests, concurrent iOS tests, separate state, exports and simulator deletion")
+    print("PASS: two running Linux guests, iOS tests, separate state, exports and simulator deletion")
 
 
 if __name__ == "__main__":
