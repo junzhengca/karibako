@@ -45,9 +45,19 @@ karibako doctor
 
 The installer verifies the release archive before it runs any code from it. It checks the archive's SHA-256, downloads a GitHub CLI pinned by SHA-256, and checks the archive's [Sigstore signature](releases.md#release-signatures) from the release workflow at the release tag. A missing or failing signature stops the installer and leaves the current CLI active. The v0.2-beta archives predate signing, so the installer pins their SHA-256 digests instead.
 
-The installer script itself is downloaded from `main` and is not signed yet. Read it before you run it, or download it from a [release tag](https://github.com/junzhengca/karibako/releases) instead of `main`.
+The install command downloads the installer from `main`, which pins the newest published release. Releases after v0.2-beta also attach `install.sh` and `install.ps1`, pinned to that release and signed like its archives. To check one before running it, download it with `karibako.sigstore.json` from the same release and verify it with the [GitHub CLI](https://cli.github.com/). Replace `TAG` with the release tag:
 
-To check an archive yourself, download it from the release with `karibako.sigstore.json` and `sigstore-trusted-root.jsonl`, and verify it with the [GitHub CLI](https://cli.github.com/). Replace `TAG` with the release tag and the archive with the one for your platform:
+```sh
+base=https://github.com/junzhengca/karibako/releases/download/TAG
+curl -fsSLO "$base/install.sh" && curl -fsSLO "$base/karibako.sigstore.json"
+gh attestation verify install.sh --bundle karibako.sigstore.json --repo junzhengca/karibako \
+  --cert-identity https://github.com/junzhengca/karibako/.github/workflows/release.yml@refs/tags/TAG
+sh install.sh
+```
+
+On Windows, verify `install.ps1` from the same release with the same command, then run `.\install.ps1`. Do not run an installer that fails this check.
+
+To check an archive without the installer, download it from the release with `karibako.sigstore.json` and `sigstore-trusted-root.jsonl`, and verify it with the [GitHub CLI](https://cli.github.com/). Replace `TAG` with the release tag and the archive with the one for your platform:
 
 ```sh
 gh attestation verify karibako-linux-amd64.tar.gz \
