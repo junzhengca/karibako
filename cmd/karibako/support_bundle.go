@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -20,8 +19,6 @@ import (
 )
 
 const maxSupportLog = 64 << 10
-
-var supportQEMUVersion = regexp.MustCompile(`^QEMU emulator version ([0-9]+\.[0-9]+(?:\.[0-9]+)?)`)
 
 // Preserve fixed diagnostic events, never text copied from a guest or process.
 var supportEvents = []string{
@@ -104,10 +101,6 @@ func supportHostReport(spec vm.Spec, running bool) ([]byte, error) {
 	for _, finding := range d.Findings {
 		checks = append(checks, finding.Check)
 	}
-	qemu := ""
-	if matches := supportQEMUVersion.FindStringSubmatch(d.QEMUVersion); matches != nil {
-		qemu = matches[1]
-	}
 	return json.MarshalIndent(struct {
 		Host        string    `json:"host"`
 		Guest       string    `json:"guest"`
@@ -120,7 +113,7 @@ func supportHostReport(spec vm.Spec, running bool) ([]byte, error) {
 		Checks      []string  `json:"failed_checks"`
 		Build       buildInfo `json:"build"`
 	}{d.Host, spec.EffectiveGuestOS() + "/" + vm.GuestArch, vm.Accelerator, d.WHPX || d.HVF || d.KVM,
-		d.UEFI, running, version, qemu, checks, currentBuildInfo()}, "", "  ")
+		d.UEFI, running, version, d.QEMUParsedVersion, checks, currentBuildInfo()}, "", "  ")
 }
 
 func supportLog(root *os.Root, name string) ([]byte, error) {

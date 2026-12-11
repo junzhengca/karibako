@@ -272,6 +272,15 @@ func (s Store) SuperviseWithMemoryTicket(name, memoryTicket, version string) err
 	if err != nil {
 		return err
 	}
+	versionCtx, cancelVersion := context.WithTimeout(context.Background(), 10*time.Second)
+	ver, err := qemuVersionLine(versionCtx, q)
+	cancelVersion()
+	if err != nil {
+		return fmt.Errorf("run %s --version: %w", q, err)
+	}
+	if _, _, err := checkQEMUVersion(ver); err != nil {
+		return fmt.Errorf("%w. %s", err, qemuVersionRemedy())
+	}
 	var uefiCode string
 	if sp.EffectiveFirmware() == project.FirmwareUEFI {
 		uefiCode, err = sandboxUEFICode(dir)

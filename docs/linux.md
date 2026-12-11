@@ -60,6 +60,8 @@ karibako doctor --json --boot-test
 
 Doctor reports each failed check and a suggested host fix. Use `doctor --json` for structured findings. For a UEFI guest on x86-64, add `--firmware uefi` to check the firmware files. The boot test exercises the default Alpine guest. Doctor also reports files or directories under `KARIBAKO_HOME` that other local users can access; Karibako creates its state owner-only and tightens a home left by an older release the first time it opens it.
 
+Karibako requires QEMU 8.2.0 or newer on Linux. Ubuntu 24.04 ships 8.2.2. `doctor` reports a `qemu-version` problem and `start` refuses an older build. `doctor --json` includes the parsed release as `qemu_parsed_version`. A `warnings` entry names the advisory when an upstream release has a known guest-reachable flaw. Distribution packages such as Ubuntu's and Fedora's backport fixes without changing the release, so Karibako does not warn for them.
+
 
 Keep the built `karibako`, `guestbridge`, and `apks/` together. For a custom QEMU installation, set `KARIBAKO_QEMU_DIR` to the directory containing both `qemu-system-x86_64` and `qemu-img`.
 

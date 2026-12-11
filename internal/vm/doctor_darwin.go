@@ -14,6 +14,9 @@ const (
 	executableSuffix = ""
 )
 
+// minimumQEMU is the oldest QEMU release Karibako starts. Homebrew ships current QEMU; 8.2 matches the oldest qualified host.
+var minimumQEMU = [3]int{8, 2, 0}
+
 type acceleratorStatus struct {
 	WHPX bool `json:"-"`
 	KVM  bool `json:"-"`

@@ -14,6 +14,9 @@ const (
 	executableSuffix = ".exe"
 )
 
+// minimumQEMU is the oldest QEMU release Karibako starts. The pinned Windows build is 11.1.0; 8.2 matches the oldest qualified host.
+var minimumQEMU = [3]int{8, 2, 0}
+
 var errWindowsOnArm = errors.New("Windows on Arm is unsupported by the Windows x64 Karibako build")
 
 func describeHypervisorProblem(err error) (check, detail, remedy string) {

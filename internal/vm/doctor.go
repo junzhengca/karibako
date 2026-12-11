@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,10 +25,13 @@ type Diagnostics struct {
 	Guest       string `json:"guest"`
 	QEMU        string `json:"qemu,omitempty"`
 	QEMUVersion string `json:"qemu_version,omitempty"`
-	UEFI        bool   `json:"uefi,omitempty"`
+	// QEMUParsedVersion is the upstream release read from QEMUVersion.
+	QEMUParsedVersion string `json:"qemu_parsed_version,omitempty"`
+	UEFI              bool   `json:"uefi,omitempty"`
 	acceleratorStatus
 	Problems []string  `json:"problems"`
 	Findings []Finding `json:"findings"`
+	Warnings []Finding `json:"warnings"`
 }
 
 type Finding struct {
@@ -52,6 +57,55 @@ func qemuRemedy() string {
 	default:
 		return "Install qemu-system-x86 and qemu-utils on Ubuntu, or qemu-system-x86-core and qemu-img on Fedora. Check KARIBAKO_QEMU_DIR."
 	}
+}
+
+var qemuVersionPattern = regexp.MustCompile(`^QEMU emulator version ([0-9]+)\.([0-9]+)(?:\.([0-9]+))?\s*(.*)$`)
+
+// qemuAdvisories lists upstream releases with device-emulation flaws reachable from a guest.
+var qemuAdvisories = []struct {
+	from, fixed [3]int
+	advisory    string
+}{
+	{[3]int{8, 2, 0}, [3]int{8, 2, 3}, "CVE-2024-3446 (virtio device DMA reentrancy double free)"},
+}
+
+func formatQEMUVersion(v [3]int) string { return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2]) }
+
+func qemuVersionRemedy() string {
+	return "Upgrade QEMU to " + formatQEMUVersion(minimumQEMU) + " or newer. " + qemuRemedy()
+}
+
+// checkQEMUVersion parses the first line of qemu --version, refuses releases older
+// than this host's minimum, and returns advisories that affect the release.
+func checkQEMUVersion(line string) (version string, advisories []string, err error) {
+	m := qemuVersionPattern.FindStringSubmatch(line)
+	if m == nil {
+		return "", nil, fmt.Errorf("cannot read the QEMU release from %q", line)
+	}
+	var v [3]int
+	for i := range v {
+		v[i], _ = strconv.Atoi(m[i+1]) // A missing patch number reads as 0.
+	}
+	version = formatQEMUVersion(v)
+	if slices.Compare(v[:], minimumQEMU[:]) < 0 {
+		err = fmt.Errorf("QEMU %s is older than the supported minimum %s", version, formatQEMUVersion(minimumQEMU))
+	}
+	// Distribution packages such as "(Debian 1:8.2.2+ds-0ubuntu1.4)" backport fixes
+	// without changing the upstream release; upstream builds print nothing or "(v...)".
+	if strings.HasPrefix(m[4], "(") && !strings.HasPrefix(m[4], "(v") {
+		return version, nil, err
+	}
+	for _, a := range qemuAdvisories {
+		if slices.Compare(v[:], a.from[:]) >= 0 && slices.Compare(v[:], a.fixed[:]) < 0 {
+			advisories = append(advisories, fmt.Sprintf("QEMU %s is affected by %s, fixed in %s", version, a.advisory, formatQEMUVersion(a.fixed)))
+		}
+	}
+	return version, advisories, err
+}
+
+func qemuVersionLine(ctx context.Context, q string) (string, error) {
+	out, err := exec.CommandContext(ctx, q, "--version").Output()
+	return strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0]), err
 }
 
 func uefiRemedy() string {
@@ -103,7 +157,7 @@ func Doctor() Diagnostics {
 
 // DoctorForFirmware checks host support for the requested Linux boot firmware.
 func DoctorForFirmware(firmware string) Diagnostics {
-	d := Diagnostics{Host: Host, Guest: "linux/" + GuestArch, Problems: []string{}, Findings: []Finding{}}
+	d := Diagnostics{Host: Host, Guest: "linux/" + GuestArch, Problems: []string{}, Findings: []Finding{}, Warnings: []Finding{}}
 	hypervisorErr := probeHypervisor()
 	if hypervisorErr != nil {
 		check, detail, remedy := describeHypervisorProblem(hypervisorErr)
@@ -116,11 +170,19 @@ func DoctorForFirmware(firmware string) Diagnostics {
 		d.add("qemu", err.Error(), qemuRemedy())
 	} else {
 		d.QEMU = q
-		ver, err := exec.CommandContext(ctx, q, "--version").Output()
+		ver, err := qemuVersionLine(ctx, q)
 		if err != nil {
 			d.add("qemu", fmt.Sprintf("run %s --version: %v", q, err), qemuRemedy())
 		} else {
-			d.QEMUVersion = strings.TrimSpace(strings.SplitN(string(ver), "\n", 2)[0])
+			d.QEMUVersion = ver
+			parsed, advisories, err := checkQEMUVersion(ver)
+			d.QEMUParsedVersion = parsed
+			if err != nil {
+				d.add("qemu-version", err.Error(), qemuVersionRemedy())
+			}
+			for _, advisory := range advisories {
+				d.Warnings = append(d.Warnings, Finding{Check: "qemu-advisory", Detail: advisory, Remedy: qemuRemedy()})
+			}
 			out, err := exec.CommandContext(ctx, q, "-accel", "help").Output()
 			if err != nil {
 				d.add("qemu-accelerator", fmt.Sprintf("query QEMU accelerators: %v", err), qemuRemedy())

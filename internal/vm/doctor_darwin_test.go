@@ -18,7 +18,7 @@ func TestDoctorRejectsQEMUWithoutHVF(t *testing.T) {
 	qemu := filepath.Join(dir, qemuSystemBinary)
 	script := `#!/bin/sh
 case "$*" in
-  --version) echo "QEMU test build" ;;
+  --version) echo "QEMU emulator version 10.1.2" ;;
   "-accel help") echo tcg ;;
   *) exit 1 ;;
 esac
@@ -27,7 +27,7 @@ esac
 		t.Fatal(err)
 	}
 	d := Doctor()
-	if d.Host != "darwin/"+runtime.GOARCH || d.Guest != "linux/"+GuestArch || d.QEMU != qemu || d.QEMUVersion != "QEMU test build" {
+	if d.Host != "darwin/"+runtime.GOARCH || d.Guest != "linux/"+GuestArch || d.QEMU != qemu || d.QEMUVersion != "QEMU emulator version 10.1.2" || d.QEMUParsedVersion != "10.1.2" {
 		t.Fatalf("unexpected QEMU diagnostics: %+v", d)
 	}
 	if d.HVF {
