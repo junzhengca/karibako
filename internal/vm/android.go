@@ -30,6 +30,35 @@ func (e *androidEmulator) connect() (net.Conn, error) {
 	}
 }
 
+// androidPortConflict marks the supervisor error that start classifies as port_conflict.
+const androidPortConflict = "Android ADB device port is held by another process"
+
+// checkAndroidPort waits until the emulator listens on its device port and
+// fails if any listener on that port belongs to a process outside the
+// emulator, so the guest's ADB traffic never reaches a process that took the
+// port after Karibako released its reservation.
+func checkAndroidPort(port int, owned func(pid int) bool) error {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		pids, err := androidPortOwners(port)
+		if err != nil {
+			return fmt.Errorf("check Android ADB device port %d: %w", port, err)
+		}
+		for _, pid := range pids {
+			if pid <= 0 || !owned(pid) {
+				return fmt.Errorf("%s (port %d, PID %d)", androidPortConflict, port, pid)
+			}
+		}
+		if len(pids) > 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("Android emulator is not listening on its ADB device port %d", port)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func androidListener() (*net.TCPListener, error) {
 	return net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 }
@@ -168,7 +197,7 @@ func startAndroid(dir, image string) (*androidEmulator, error) {
 		"ADB_VENDOR_KEYS=", "ANDROID_ADB_SERVER_ADDRESS=127.0.0.1", "ANDROID_ADB_SERVER_PORT="+notificationPort)
 	console.Close()
 	device.Close()
-	kill, err := startAndroidProcess(cmd)
+	kill, owned, err := startAndroidProcess(cmd)
 	if err != nil {
 		notifications.Close()
 		log.Close()
@@ -196,10 +225,13 @@ func startAndroid(dir, image string) (*androidEmulator, error) {
 		_ = ready.SetReadDeadline(time.Now().Add(3 * time.Second))
 		data, readErr := io.ReadAll(io.LimitReader(ready, 16))
 		if readErr == nil && strings.TrimSpace(string(data)) == strconv.Itoa(consolePort) {
-			fmt.Fprintf(log, "Karibako ADB device port: %d\n", devicePort)
-			return emulator, nil
+			if err = checkAndroidPort(devicePort, owned); err == nil {
+				fmt.Fprintf(log, "Karibako ADB device port: %d\n", devicePort)
+				return emulator, nil
+			}
+		} else {
+			err = errors.New("emulator did not report its reserved console port")
 		}
-		err = errors.New("emulator did not report its reserved console port")
 	}
 	emulator.stop()
 	return nil, fmt.Errorf("Android emulator failed to start: %w; see %s", err, filepath.Join(dir, "android.log"))

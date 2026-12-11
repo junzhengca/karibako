@@ -463,6 +463,9 @@ func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probe
 			if missingOverlayBacking(ctx, dir) {
 				startErr = clierr.With(startErr, clierr.MissingBase)
 			}
+			if strings.Contains(string(detail), androidPortConflict) {
+				startErr = clierr.With(startErr, clierr.PortConflict)
+			}
 			return startErr
 		case <-ctx.Done():
 			err := fmt.Errorf("boot %s: %w (%v); see %s", sp.Name, ctx.Err(), last, console)

@@ -12,6 +12,7 @@ const (
 	DirtyDestroy      Code = "dirty_destroy"
 	IncompatibleState Code = "incompatible_state"
 	DiskFull          Code = "disk_full"
+	PortConflict      Code = "port_conflict"
 	CommandFailed     Code = "command_failed"
 	GuestUnresponsive Code = "guest_unresponsive"
 )

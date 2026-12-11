@@ -15,7 +15,11 @@ import (
 
 var privateStoreDirs = []string{"", "instances", "locks"}
 
-func startAndroidProcess(*exec.Cmd) (func(), error) {
+func startAndroidProcess(*exec.Cmd) (func(), func(int) bool, error) {
+	return nil, nil, errors.New("Android emulators require an x64 Windows or Linux host")
+}
+
+func androidPortOwners(int) ([]int, error) {
 	return nil, errors.New("Android emulators require an x64 Windows or Linux host")
 }
 
