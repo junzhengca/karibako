@@ -26,6 +26,8 @@ theme:
         name: Switch to light theme
   features:
     - content.code.copy
+    # Selecting a tab selects the same label in every tab group and is remembered across pages.
+    - content.tabs.link
     - content.action.edit
     - navigation.sections
     - search.highlight
@@ -36,6 +38,10 @@ extra_javascript:
 markdown_extensions:
   # md_in_html renders the Markdown inside the home page's centered hero.
   - md_in_html
+  # Per-OS tabs on the install page.
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
 hooks:
   - hooks.py
 plugins:
@@ -55,6 +61,7 @@ validation:
 nav:
   - Get started:
       - index.md
+      - install.md
       - cli.md
       - upgrade.md
   - Hosts:

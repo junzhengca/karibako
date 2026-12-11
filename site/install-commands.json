@@ -1,0 +1,13 @@
+{
+  "powershell": [
+    "$setup = Join-Path $env:TEMP 'karibako-install.ps1'",
+    "Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/junzhengca/karibako/main/install.ps1 -OutFile $setup -ErrorAction Stop",
+    "& $setup"
+  ],
+  "shell": [
+    "curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh"
+  ],
+  "wget": [
+    "wget -O karibako-install.sh https://raw.githubusercontent.com/junzhengca/karibako/main/install.sh && sh karibako-install.sh"
+  ]
+}

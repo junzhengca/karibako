@@ -52,7 +52,7 @@ def required(*paths):
 filtered = {name: paths for name, paths in ci["workflows"]().items() if paths}
 always = {Path(name).stem for name in ci["workflows"]()} - {Path(name).stem for name in filtered}
 assert {"android", "ios", "linux", "macos", "pages", "release", "windows"} <= {Path(name).stem for name in filtered}
-assert required("README.md") == always
+assert required("README.md") == always | {"pages"}
 assert required("docs/releases.md") == always | {"pages"}
 assert required("install.sh") == always | {"checks", "linux", "macos"}
 assert required("install.ps1", "internal/vm/doctor_windows_amd64.go") == always | {"checks", "windows"}
