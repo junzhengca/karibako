@@ -17,6 +17,7 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 - A guide and examples for [driving Karibako from an agent harness](docs/agent-harness.md), a [threat model](docs/threat-model.md), a [security policy](SECURITY.md) with private vulnerability reporting, a [data home guide](docs/data-home.md) with backup and restore, a [versions and compatibility policy](docs/compatibility.md), and an [upgrade guide](docs/upgrade.md) from v0.2-beta.
 - A project website and searchable documentation on GitHub Pages, with an [install page](docs/install.md) that gives per-OS commands and how to verify a download.
 - Each release publishes signed copies of `install.sh` and `install.ps1` pinned to that release.
+- `karibako doctor --repair` removes staging directories, transfer spools, and stale lock notes that killed commands left in the data home. Add `--dry-run` to list each item with its size and reason first. Items still used by a busy sandbox are kept.
 
 ### Changed
 
