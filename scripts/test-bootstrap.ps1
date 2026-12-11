@@ -8,6 +8,16 @@ $release = [regex]::Match((Get-Content -Raw -LiteralPath $bootstrap), '(?m)^\s*\
 if (!$release.Success) { throw 'The public Windows bootstrap is missing its release pin.' }
 . $bootstrap
 
+# Each tag sorts before the next one, including the tags from before SemVer.
+$tags = 'v0.1-alpha', 'v0.1.0-preview.1', 'v0.2-beta', 'v1.0.0-alpha', 'v1.0.0-alpha.1', 'v1.0.0-alpha.beta',
+    'v1.0.0-beta', 'v1.0.0-beta.2', 'v1.0.0-beta.11', 'v1.0.0-rc.1', 'v1.0.0', 'v1.0.1', 'v1.10.0'
+for ($i = 1; $i -lt $tags.Count; $i++) {
+    if ((Compare-KaribakoVersion $tags[$i - 1] $tags[$i]) -ne -1 -or (Compare-KaribakoVersion $tags[$i] $tags[$i - 1]) -ne 1) {
+        throw "Expected $($tags[$i - 1]) < $($tags[$i])."
+    }
+}
+if ((Compare-KaribakoVersion 'v0.1' 'v0.1.0') -ne 0 -or $null -ne (Compare-KaribakoVersion 'v1.0.0' 'dev')) { throw 'Unexpected version equality.' }
+
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $fixture = New-Item -Type Directory -Path (Join-Path $tempRoot ('karibako-bootstrap-test-' + [guid]::NewGuid()))
 $originalPath = $env:Path

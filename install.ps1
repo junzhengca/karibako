@@ -97,6 +97,33 @@ function Install-WindowsComponent([string]$Name, [string[]]$Options) {
     if ($process.ExitCode -ne 0) { throw "Windows could not enable $Name (DISM exit $($process.ExitCode)). See %WINDIR%\Logs\DISM\dism.log." }
 }
 
+# Returns -1, 0 or 1 by SemVer precedence, or $null unless both are release tags.
+# Pre-1.0 tags such as v0.2-beta omit the patch number, which counts as 0.
+function Compare-KaribakoVersion([string]$Left, [string]$Right) {
+    $pattern = '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$'
+    $a = [regex]::Match($Left, $pattern)
+    $b = [regex]::Match($Right, $pattern)
+    if (!$a.Success -or !$b.Success) { return $null }
+    foreach ($i in 1..3) {
+        $order = ([decimal]('0' + $a.Groups[$i].Value)).CompareTo([decimal]('0' + $b.Groups[$i].Value))
+        if ($order) { return $order }
+    }
+    $p = $a.Groups[4].Value
+    $q = $b.Groups[4].Value
+    if (!$p -or !$q) { return ([int][bool]!$p).CompareTo([int][bool]!$q) }
+    $p = $p.Split('.')
+    $q = $q.Split('.')
+    for ($i = 0; $i -lt [Math]::Min($p.Count, $q.Count); $i++) {
+        $pn = $p[$i] -match '^[0-9]+$'
+        $qn = $q[$i] -match '^[0-9]+$'
+        if ($pn -and $qn) { $order = ([decimal]$p[$i]).CompareTo([decimal]$q[$i]) }
+        elseif ($pn -or $qn) { $order = ([int]$qn).CompareTo([int]$pn) }
+        else { $order = [Math]::Sign([string]::CompareOrdinal($p[$i], $q[$i])) }
+        if ($order) { return $order }
+    }
+    return $p.Count.CompareTo($q.Count)
+}
+
 function Invoke-KaribakoCompatibility([string]$Cli, [string]$ActiveVersion, [string]$Tag, [string]$ArchiveHash, [switch]$Check) {
     $candidateVersion = & $Cli version
     if ($LASTEXITCODE -ne 0 -or $candidateVersion -cne $Tag) { throw "Expected Karibako $Tag, got '$candidateVersion'." }
@@ -236,6 +263,7 @@ function Install-Karibako([string]$AssetDirectory, [switch]$Check, [string]$Sele
             $activeVersion = & $activeCli version
             if ($LASTEXITCODE -ne 0) { $activeVersion = 'unknown' }
         }
+        if ((Compare-KaribakoVersion $tag $activeVersion) -eq -1) { Write-Warning "Karibako $tag is older than the active $activeVersion." }
         if (!$Check) {
             try { $history = New-KaribakoInstallHistory $root $tag $activeVersion }
             catch { Write-Warning 'Could not start Karibako installer history.' }

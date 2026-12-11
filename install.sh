@@ -47,6 +47,35 @@ finish_install_history() {
 die() { echo "karibako setup: $*" >&2; exit 1; }
 usage() { echo "Usage: sh install.sh [--check] [--select VERSION | --asset-directory DIR] [--user REGULAR_ACCOUNT]"; }
 shquote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+# Print -1, 0 or 1 by SemVer precedence, or nothing unless both are release tags.
+# Pre-1.0 tags such as v0.2-beta omit the patch number, which counts as 0.
+semver_compare() {
+    LC_ALL=C awk -v a="$1" -v b="$2" '
+        function parse(tag, v,   i, n, c) {
+            if (tag !~ /^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)([.](0|[1-9][0-9]*))?(-[0-9A-Za-z-]+([.][0-9A-Za-z-]+)*)?$/) return 0
+            i = index(tag, "-")
+            v["pre"] = i ? substr(tag, i + 1) : ""
+            n = split(i ? substr(tag, 2, i - 2) : substr(tag, 2), c, ".")
+            v[1] = c[1] + 0; v[2] = c[2] + 0; v[3] = n > 2 ? c[3] + 0 : 0
+            return 1
+        }
+        function cmp(x, y) { return x < y ? -1 : x > y }
+        BEGIN {
+            if (!parse(a, x) || !parse(b, y)) exit
+            for (i = 1; i <= 3; i++) if (x[i] != y[i]) { print cmp(x[i], y[i]); exit }
+            if (x["pre"] == "" || y["pre"] == "") { print cmp(x["pre"] == "", y["pre"] == ""); exit }
+            n = split(x["pre"], p, "."); m = split(y["pre"], q, ".")
+            for (i = 1; i <= n && i <= m; i++) {
+                if (p[i] == q[i]) continue
+                pn = p[i] ~ /^[0-9]+$/; qn = q[i] ~ /^[0-9]+$/
+                if (pn && qn) print cmp(p[i] + 0, q[i] + 0)
+                else if (pn || qn) print cmp(qn, pn)
+                else print cmp(p[i] "", q[i] "")
+                exit
+            }
+            print cmp(n, m)
+        }'
+}
 download() {
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL --max-time 120 -o "$2" "$1"
@@ -84,6 +113,9 @@ fetch_release_archive() {
     if [ -n "$active" ] && [ "$(head -n 1 "$active/.karibako-release")" = "$release" ] &&
         [ "$(sed -n '2p' "$active/.karibako-release")" != "$digest" ]; then
         die "a different archive is already installed for $release"
+    fi
+    if [ -n "$active" ] && [ "$(semver_compare "$release" "$(head -n 1 "$active/.karibako-release")")" = -1 ]; then
+        echo "karibako setup: $release is older than the active $(head -n 1 "$active/.karibako-release")" >&2
     fi
 }
 
