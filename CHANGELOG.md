@@ -17,6 +17,7 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 - A guide and examples for [driving Karibako from an agent harness](docs/agent-harness.md), a [threat model](docs/threat-model.md), a [security policy](SECURITY.md) with private vulnerability reporting, a [data home guide](docs/data-home.md) with backup and restore, a [versions and compatibility policy](docs/compatibility.md), and an [upgrade guide](docs/upgrade.md) from v0.2-beta.
 - A project website and searchable documentation on GitHub Pages, with an [install page](docs/install.md) that gives per-OS commands and how to verify a download.
 - Each release publishes signed copies of `install.sh` and `install.ps1` pinned to that release.
+- `karibako export` measures `/artifacts` in the guest and checks free space in `KARIBAKO_HOME` before copying, and refuses oversized artifacts without leaving a partial export. Projects can lower the 256 MiB artifact quota with `[limits] artifacts_mib`, and hosts can cap it with `max_artifacts_mib` in `limits.toml`.
 
 ### Changed
 
