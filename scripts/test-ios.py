@@ -115,6 +115,14 @@ device_type = {json.dumps(device_type)}
         assert (output / "simulator.log").stat().st_size > 0, f"{name} simulator log"
         print(f"{name}: one XCTest passed and artifacts exported", flush=True)
 
+    def settle(limit=4 * (os.cpu_count() or 4), wait=300):
+        # Simulator boots leave the hosted Intel runner I/O-bound (load averages in the
+        # hundreds) for minutes, and a simulator clone then misses the worker's setup limit.
+        deadline = time.monotonic() + wait
+        while (load := os.getloadavg()[0]) > limit and time.monotonic() < deadline:
+            time.sleep(10)
+        print(f"Host load average {load:.0f} (limit {limit})", flush=True)
+
     before = set(devices())
     try:
         # One sandbox at a time: two guest boots, simulator clones or Xcode builds at once
@@ -122,6 +130,7 @@ device_type = {json.dumps(device_type)}
         # missing destinations and frozen runners). The first sandbox stays running.
         ids = []
         for name in names:
+            settle()
             ids.append(create(name))
             assert guest(name, "wget", "-T", "1200", "-qO-", "--post-data=",
                          "http://127.0.0.1:9580/boot") == ids[-1]

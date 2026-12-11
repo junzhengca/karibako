@@ -75,6 +75,8 @@ jobs:
         timeout-minutes: 5
         run: |
           test "$(sysctl -n kern.hv_support)" = 1
+          # Spotlight indexes every simulator clone and Xcode build, adding to the disk load.
+          sudo mdutil -a -i off
           xcodebuild -version
           xcrun simctl list runtimes --json | python3 -c '
           import json, os, sys
