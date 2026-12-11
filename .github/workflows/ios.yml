@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
       - name: Test iOS selection
         run: go test scripts/ios-checks.go scripts/ios-checks_test.go
@@ -69,7 +69,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
       - name: Check HVF, Xcode and iOS runtime
         run: |
           test "$(sysctl -n kern.hv_support)" = 1

@@ -91,9 +91,9 @@ python3 scripts/test-sandbox-linux.py "$(command -v karibako)" "$base"
 python3 scripts/test-services.py "$(command -v karibako)" "$base"
 ```
 
-To also compile and run Go code inside the offline guest, use Python 3.11 or later and pass the official Go 1.27.4 Linux amd64 archive to the service test. The test checks the archive's pinned SHA-256 before importing it. [Go archive and checksums](https://go.dev/dl/#go1.27.4)
+To also compile and run Go code inside the offline guest, use Python 3.11 or later and pass the official Go 1.27.5 Linux amd64 archive to the service test. The test checks the archive's pinned SHA-256 before importing it. [Go archive and checksums](https://go.dev/dl/#go1.27.5)
 
 ```sh
-wget -O "$HOME/go1.27.4.linux-amd64.tar.gz" https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
-python3 scripts/test-services.py "$(command -v karibako)" "$base" --go-archive "$HOME/go1.27.4.linux-amd64.tar.gz"
+wget -O "$HOME/go1.27.5.linux-amd64.tar.gz" https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+python3 scripts/test-services.py "$(command -v karibako)" "$base" --go-archive "$HOME/go1.27.5.linux-amd64.tar.gz"
 ```
