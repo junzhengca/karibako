@@ -58,6 +58,9 @@ jobs:
     needs: ios-selection
     if: ${{ !cancelled() && (needs.ios-selection.result != 'success' || needs.ios-selection.outputs.hvf != 'false') }}
     runs-on: macos-15-intel
+    permissions:
+      contents: read
+      checks: write
     # The step limits below fire first and leave time for the diagnostics step.
     timeout-minutes: 60
     env:
@@ -71,6 +74,21 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
+      - name: Start debug heartbeat
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          check=$(gh api "repos/$GITHUB_REPOSITORY/check-runs" -f name=ios-heartbeat -f head_sha="$GITHUB_SHA" -f status=in_progress --jq .id)
+          touch "$RUNNER_TEMP/ios-test.log"
+          nohup sh -c '
+          while :; do
+            { date -u; uptime; sysctl vm.swapusage; memory_pressure -Q; df -h / /System/Volumes/Data;
+              top -l 2 -o cpu -n 10 -stats pid,command,cpu,mem,state | tail -n 11;
+              echo "-- test"; tail -n 8 "$RUNNER_TEMP/ios-test.log"; echo; } >> "$RUNNER_TEMP/hb.txt" 2>&1
+            tail -c 60000 "$RUNNER_TEMP/hb.txt" | python3 -c "import json,sys;json.dump({\"output\":{\"title\":\"heartbeat\",\"summary\":\"host stats\",\"text\":sys.stdin.read()}},sys.stdout)" |
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/'"$check"'" --input - >/dev/null 2>>"$RUNNER_TEMP/hb.err"
+            sleep 40
+          done' >/dev/null 2>&1 &
       - name: Check HVF, Xcode and iOS runtime
         timeout-minutes: 5
         run: |
@@ -142,7 +160,8 @@ jobs:
         run: |
           set --
           if test -n "$SSH_WORKER"; then set -- --ssh-host "$SSH_WORKER"; fi
-          python3 scripts/test-ios.py build/darwin-amd64/karibako "$RUNNER_TEMP/ios-results" "$@"
+          set -o pipefail
+          python3 -u scripts/test-ios.py build/darwin-amd64/karibako "$RUNNER_TEMP/ios-results" "$@" 2>&1 | tee "$RUNNER_TEMP/ios-test.log"
       # A timed-out step is killed before test-ios.py can print its logs.
       - name: Print host, simulator and guest diagnostics
         if: failure()
