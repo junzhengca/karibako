@@ -54,11 +54,12 @@ always = {Path(name).stem for name in ci["workflows"]()} - {Path(name).stem for 
 assert {"android", "ios", "linux", "macos", "pages", "release", "windows"} <= {Path(name).stem for name in filtered}
 assert required("README.md") == always | {"pages"}
 assert required("docs/releases.md") == always | {"pages"}
-assert required("install.sh") == always | {"checks", "linux", "macos"}
-assert required("install.ps1", "internal/vm/doctor_windows_amd64.go") == always | {"checks", "windows"}
-assert required("internal/ios/worker_darwin.go") == always | {"checks", "ios", "macos"}
+assert required("install.sh") == always | {"changelog", "checks", "linux", "macos"}
+assert required("install.ps1", "internal/vm/doctor_windows_amd64.go") == always | {"changelog", "checks", "windows"}
+assert required("internal/ios/worker_darwin.go") == always | {"changelog", "checks", "ios", "macos"}
 assert required(".github/workflows/release.yml") == always | {"release"}
-assert required("internal/broker/registry.go") >= always | {"fuzz", "linux"}
+assert required("internal/broker/registry.go") >= always | {"changelog", "fuzz", "linux"}
+assert required("CHANGELOG.md", "scripts/changelog.py") == always | {"changelog"}
 assert "fuzz" not in required("internal/seed/windows.go")
 
 # ci-ok evaluates once per event: the newest run of each required workflow decides the status.
