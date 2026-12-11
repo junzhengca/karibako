@@ -153,6 +153,20 @@ What the installer does:
 
 Use `karibako install versions` to see the executable found on PATH, the active managed installation, and live supervisor versions in the selected `KARIBAKO_HOME`. Its `data_home_source` shows why that home was selected: `KARIBAKO_HOME` (set in the environment), `default`, or `legacy_cache` (a home that an earlier release created in the OS cache directory). If another directory shadows the installer, the report names it. Legacy supervisor paths may be unavailable when the host restricts process inspection.
 
+### Verify the installer
+
+The commands above download the installer from `main`, which pins the newest published release. Releases after v0.2-beta also attach `install.sh` and `install.ps1`, pinned to that release and signed like its archives, so a later change to `main` cannot alter them. To check one before running it, download it with `karibako.sigstore.json` from the same release and verify it with the [GitHub CLI](https://cli.github.com/). Replace `TAG` with the release tag:
+
+```sh
+base=https://github.com/junzhengca/karibako/releases/download/TAG
+curl -fsSLO "$base/install.sh" && curl -fsSLO "$base/karibako.sigstore.json"
+gh attestation verify install.sh --bundle karibako.sigstore.json --repo junzhengca/karibako \
+  --cert-identity https://github.com/junzhengca/karibako/.github/workflows/release.yml@refs/tags/TAG
+sh install.sh
+```
+
+On Windows, download `install.ps1` from the same release, run the same `gh attestation verify` command on it, then run `.\install.ps1`. Do not run an installer that fails this check. The installer then verifies the release archive it downloads against the same signature. See [release signatures](docs/releases.md#release-signatures).
+
 ## Quickstart: your first sandbox
 
 These examples use the default Alpine Linux guest. For Windows, see the [base-image setup and PowerShell quickstart](docs/windows-guests.md#configure-a-project-for-windows-guests).
