@@ -95,7 +95,8 @@ jobs:
           prerelease=
           case "$VERSION" in *-*) prerelease=--prerelease ;; esac
           gh release create "$VERSION" --draft $prerelease --target "$GITHUB_SHA" \
-            --title "Karibako $VERSION" --generate-notes $ASSETS
+            --title "Karibako $VERSION" --generate-notes $ASSETS \
+            --notes "Upgrading from an earlier release? Read the [upgrade guide](https://junzhengca.github.io/karibako/upgrade/) before you rerun the installer."
           uploaded=$(gh api "repos/$GH_REPO/releases" --paginate \
             --jq ".[] | select(.draft and .tag_name == \"$VERSION\") | .assets[].name" | LC_ALL=C sort)
           diff -u <(printf '%s\n' $ASSETS | LC_ALL=C sort) <(printf '%s\n' "$uploaded")

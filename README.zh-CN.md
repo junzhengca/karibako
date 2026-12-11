@@ -147,7 +147,7 @@ curl -fsSL -o karibako-install.sh https://raw.githubusercontent.com/junzhengca/k
 - 下载并校验预编译 CLI，配置 QEMU 与宿主机依赖，拉取固定校验和的 Alpine 基础镜像，并启动一台一次性虚拟机完成真实启动校验后，才切换当前生效的 `karibako`。
 - Windows 与 Linux 涉及系统配置变更时可能请求管理员权限；macOS 全程以普通用户安装（无需 `sudo`，缺少 QEMU 时自动通过 Homebrew 安装）。如果 Windows 提示重启或 Linux 提示重新登录，请按提示操作后再次运行同一条安装命令。
 - 在只有 root Shell 的精简 Alpine WSL2 发行版中，请运行 `sh karibako-install.sh --user YOUR_LINUX_USERNAME` 指定你的普通用户。
-- **升级方法：** 直接重新运行上述同一条安装命令即可。Karibako 会完整保留现有沙箱、导出结果、工具包以及自定义 `KARIBAKO_HOME`。离线安装与源码构建请参考上方的平台指南。
+- **升级方法：** 直接重新运行上述同一条安装命令即可。Karibako 会完整保留现有沙箱、导出结果、工具包以及自定义 `KARIBAKO_HOME`。从 v0.2-beta 升级前，请阅读[升级指南](docs/upgrade.md)（英文），了解变更内容、如何用 `--check` 预先检查以及如何用 `--select` 回退。离线安装与源码构建请参考上方的平台指南。
 
 运行 `karibako install versions` 可查看 PATH 找到的程序、当前激活的受管理安装，以及所选 `KARIBAKO_HOME` 中仍在运行的监控进程版本。如果其他目录遮蔽了受管理的安装，报告会列出该目录。宿主机限制进程检查时，旧版监控进程的路径可能无法读取。
 

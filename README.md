@@ -149,7 +149,7 @@ What the installer does:
 - Downloads and verifies the prebuilt CLI, sets up QEMU and host tools, pulls the pinned Alpine guest image, and boots a disposable VM to verify everything works before switching your active `karibako`.
 - System changes on Windows and Linux may prompt for administrator access; macOS installs per-user without `sudo` (installing QEMU via Homebrew if missing). If Windows asks for a restart or Linux asks for a fresh login, follow the prompt and rerun the same command.
 - In a minimal Alpine WSL2 distro with only a root shell, run `sh karibako-install.sh --user YOUR_LINUX_USERNAME`.
-- **Upgrading:** Rerun the exact same command. Karibako keeps your existing sandboxes, exports, packs, and `KARIBAKO_HOME` intact. See the platform guides above for offline installs or source builds.
+- **Upgrading:** Rerun the exact same command. Karibako keeps your existing sandboxes, exports, packs, and `KARIBAKO_HOME` intact. Before upgrading from v0.2-beta, read the [upgrade guide](docs/upgrade.md) for what changes, how to check first with `--check`, and how to roll back with `--select`. See the platform guides above for offline installs or source builds.
 
 Use `karibako install versions` to see the executable found on PATH, the active managed installation, and live supervisor versions in the selected `KARIBAKO_HOME`. Its `data_home_source` shows why that home was selected: `KARIBAKO_HOME` (set in the environment), `default`, or `legacy_cache` (a home that an earlier release created in the OS cache directory). If another directory shadows the installer, the report names it. Legacy supervisor paths may be unavailable when the host restricts process inspection.
 
