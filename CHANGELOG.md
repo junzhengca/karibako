@@ -18,6 +18,7 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 - A project website and searchable documentation on GitHub Pages, with an [install page](docs/install.md) that gives per-OS commands and how to verify a download.
 - Each release publishes signed copies of `install.sh` and `install.ps1` pinned to that release.
 - `karibako export` measures `/artifacts` in the guest and checks free space in `KARIBAKO_HOME` before copying, and refuses oversized artifacts without leaving a partial export. Projects can lower the 256 MiB artifact quota with `[limits] artifacts_mib`, and hosts can cap it with `max_artifacts_mib` in `limits.toml`.
+- `karibako doctor --repair` removes staging directories, transfer spools, and stale lock notes that killed commands left in the data home. Add `--dry-run` to list each item with its size and reason first. Items still used by a busy sandbox are kept.
 
 ### Changed
 

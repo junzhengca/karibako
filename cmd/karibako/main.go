@@ -95,6 +95,39 @@ func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
 	defer cancel()
 	return s.Stop(ctx, sp, force)
 }
+func doctorRepair(s vm.Store, dryRun, asJSON bool, out io.Writer) error {
+	items := s.Repair(!dryRun)
+	if asJSON {
+		if err := jsonOut(out, struct {
+			DryRun bool        `json:"dry_run"`
+			Items  []vm.Orphan `json:"items"`
+		}{dryRun, items}); err != nil {
+			return err
+		}
+	} else if len(items) == 0 {
+		fmt.Fprintln(out, "Nothing to repair in", s.Home)
+	}
+	var failed []string
+	for _, item := range items {
+		action := "removed"
+		switch {
+		case item.Error != "":
+			action = "failed"
+			failed = append(failed, item.Path+": "+item.Error)
+		case item.InUse:
+			action = "in use, kept"
+		case dryRun:
+			action = "would remove"
+		}
+		if !asJSON {
+			fmt.Fprintf(out, "%s %s (%d bytes): %s\n", action, item.Path, item.Bytes, item.Reason)
+		}
+	}
+	if len(failed) > 0 {
+		return errors.New("could not repair " + strings.Join(failed, "; "))
+	}
+	return nil
+}
 func discardInterrupted(s vm.Store, sp vm.Spec) error {
 	if err := halt(context.Background(), s, sp, true); err != nil {
 		return err
@@ -806,11 +839,19 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		asJSON := fs.Bool("json", false, "JSON output")
 		bootTest := fs.Bool("boot-test", false, "exercise the default Alpine guest")
 		firmware := fs.String("firmware", project.DefaultConfig(project.GuestLinux).Guest.Firmware, "guest firmware")
+		repair := fs.Bool("repair", false, "remove data that interrupted commands left behind")
+		dryRun := fs.Bool("dry-run", false, "with --repair, only list what would be removed")
 		if err = fs.Parse(a); err != nil {
 			return err
 		}
 		if fs.NArg() > 0 {
 			return errors.New("unexpected doctor argument")
+		}
+		if *repair {
+			return doctorRepair(s, *dryRun, *asJSON, out)
+		}
+		if *dryRun {
+			return errors.New("--dry-run needs --repair")
 		}
 		if *firmware != project.FirmwareUEFI && (*firmware != project.FirmwareBIOS || vm.GuestArch == "arm64") {
 			return fmt.Errorf("unsupported Linux guest firmware %q on %s", *firmware, vm.Host)
