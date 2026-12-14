@@ -59,7 +59,7 @@ jobs:
     if: ${{ !cancelled() && (needs.ios-selection.result != 'success' || needs.ios-selection.outputs.hvf != 'false') }}
     runs-on: macos-15-intel
     # The step limits below fire first and leave time for the diagnostics step.
-    timeout-minutes: 60
+    timeout-minutes: 80
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-18-5
@@ -124,10 +124,17 @@ jobs:
         timeout-minutes: 10
         run: sh scripts/build-macos.sh --arch amd64
       - name: Initialize a clean simulator template before starting the guests
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: |
           template=$(xcrun simctl create Karibako-CI-Template "$IOS_DEVICE_TYPE" "$IOS_RUNTIME")
           xcrun simctl bootstatus "$template" -b
+          # Let first-boot work finish in the template (bounded) so its clones boot lighter.
+          for _ in $(seq 36); do
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            echo "load average $load"
+            [ "$load" -le 16 ] && break
+            sleep 10
+          done
           xcrun simctl shutdown "$template"
           echo "IOS_TEMPLATE=$template" >> "$GITHUB_ENV"
       - name: Start the pinned SSH worker
@@ -136,7 +143,8 @@ jobs:
         run: sh scripts/ios-test/start-ssh-worker.sh build/darwin-amd64/karibako
       - name: Run two real sandbox builds on iOS Simulator
         if: "!cancelled() && steps.ssh-worker.outcome != 'skipped'"
-        timeout-minutes: 32
+        # test-ios.py fails with diagnostics after 40 minutes, before this limit.
+        timeout-minutes: 46
         env:
           SSH_WORKER: ${{ steps.ssh-worker.outcome == 'success' && 'karibako-ios-ci' || '' }}
         run: |

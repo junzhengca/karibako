@@ -9,7 +9,9 @@ import tempfile
 import time
 
 
-def smoke(cli, evidence, ssh_host):
+def smoke(cli, evidence, ssh_host, budget):
+    # Fail with logs before the workflow's step limit kills the job without them.
+    deadline = time.monotonic() + budget
     cli = cli.resolve(strict=True)
     fixture = Path(tempfile.mkdtemp(prefix="karibako-ios-")).resolve()
     source = Path(__file__).resolve().parent / "ios-test"
@@ -21,8 +23,13 @@ def smoke(cli, evidence, ssh_host):
     names = ("ios-one", "ios-two")
 
     def run(*args, timeout=1250, check=True):
-        result = subprocess.run(args, cwd=repo, env=env, capture_output=True,
-                                encoding="utf-8", errors="replace", timeout=timeout)
+        timeout = min(timeout, deadline - time.monotonic())
+        try:
+            result = subprocess.run(args, cwd=repo, env=env, capture_output=True,
+                                    encoding="utf-8", errors="replace", timeout=max(timeout, 1))
+        except subprocess.TimeoutExpired as exc:
+            output = [o.decode(errors="replace") if isinstance(o, bytes) else o or "" for o in (exc.stdout, exc.stderr)]
+            raise RuntimeError(f"{args}: timed out after {exc.timeout:.0f}s\n" + "\n".join(output)) from None
         if check and result.returncode:
             raise RuntimeError(f"{args}: {result.returncode}\n{result.stdout[-12000:]}\n{result.stderr[-12000:]}")
         return result.stdout.strip()
@@ -30,15 +37,37 @@ def smoke(cli, evidence, ssh_host):
     def kb(*args):
         return run(cli, *args)
 
-    def guest(name, *args):
+    def guest(name, *args, timeout=300):
         for attempt in range(3):
+            started = time.monotonic()
             try:
-                return kb("exec", name, "--", *args)
+                return run(cli, "exec", name, "--", *args, timeout=timeout)
             except RuntimeError as exc:
-                # A failed handshake means the guest command was never started.
-                if attempt == 2 or "karibako: ssh: handshake failed:" not in str(exc):
+                # A failed handshake or an 8-second connect timeout means the guest command
+                # never started: the guest's vCPU was starved, so retry once the host calms down.
+                transport = "karibako: ssh: handshake failed:" in str(exc) or (
+                    str(exc).rstrip().endswith("karibako: context deadline exceeded")
+                    and time.monotonic() - started < 30)
+                if attempt == 2 or not transport:
                     raise
-                time.sleep(5)
+                print(f"{name}: retrying exec after a transport error", flush=True)
+                settle(wait=120)
+
+    def diagnose(*args, timeout=30):
+        try:
+            result = subprocess.run(args, env=env, capture_output=True, encoding="utf-8",
+                                    errors="replace", timeout=timeout)
+            return result.stdout + result.stderr
+        except subprocess.TimeoutExpired:
+            return "timed out\n"
+
+    def settle(limit=4 * (os.cpu_count() or 4), wait=300):
+        # Simulator boots leave the hosted Intel runner I/O-bound (load averages in the
+        # hundreds) for minutes; guests started or used then soft-lock and miss deadlines.
+        stop = min(time.monotonic() + wait, deadline - 600)
+        while (load := os.getloadavg()[0]) > limit and time.monotonic() < stop:
+            time.sleep(10)
+        print(f"Host load average {load:.0f} (limit {limit})", flush=True)
 
     def devices():
         result = json.loads(run("xcrun", "simctl", "list", "devices", "--json"))
@@ -83,13 +112,13 @@ device_type = {json.dumps(device_type)}
             tar -czf /tmp/ios-input.tar.gz ProbeTests.swift SimulatorProbe.xcodeproj
             base64 /tmp/ios-input.tar.gz > /tmp/ios-input.base64
             mkdir -p /artifacts/ios
-            wget -T 1200 -qO /tmp/ios-output.tar.gz --post-file=/tmp/ios-input.base64 \
+            wget -T 900 -qO /tmp/ios-output.tar.gz --post-file=/tmp/ios-input.base64 \
                 --header='Content-Type: application/base64' \
                 --header='X-Karibako-Project: SimulatorProbe.xcodeproj' \
                 http://127.0.0.1:9580/test/SimulatorProbe
             tar -xzf /tmp/ios-output.tar.gz -C /artifacts/ios
             git restore ProbeTests.swift
-        ''', "ios-test", name)
+        ''', "ios-test", name, timeout=960)
         try:
             export = Path(kb("export", name, "--artifacts"))
         except RuntimeError:
@@ -115,27 +144,22 @@ device_type = {json.dumps(device_type)}
         assert (output / "simulator.log").stat().st_size > 0, f"{name} simulator log"
         print(f"{name}: one XCTest passed and artifacts exported", flush=True)
 
-    def settle(limit=4 * (os.cpu_count() or 4), wait=300):
-        # Simulator boots leave the hosted Intel runner I/O-bound (load averages in the
-        # hundreds) for minutes, and a simulator clone then misses the worker's setup limit.
-        deadline = time.monotonic() + wait
-        while (load := os.getloadavg()[0]) > limit and time.monotonic() < deadline:
-            time.sleep(10)
-        print(f"Host load average {load:.0f} (limit {limit})", flush=True)
-
     before = set(devices())
     try:
         # One sandbox at a time: two guest boots, simulator clones or Xcode builds at once
         # starve the 4-vCPU hosted Intel Mac (guest soft lockups, SSH handshake timeouts,
-        # missing destinations and frozen runners). The first sandbox stays running.
+        # missing destinations and frozen runners). The first sandbox stays running, but
+        # its simulator is shut down so only one simulator loads the host at a time.
         ids = []
         for name in names:
             settle()
             ids.append(create(name))
-            assert guest(name, "wget", "-T", "1200", "-qO-", "--post-data=",
-                         "http://127.0.0.1:9580/boot") == ids[-1]
+            assert guest(name, "wget", "-T", "600", "-qO-", "--post-data=",
+                         "http://127.0.0.1:9580/boot", timeout=660) == ids[-1]
             print(f"{name}: assigned simulator booted", flush=True)
+            settle()
             test(name)
+            run("xcrun", "simctl", "shutdown", ids[-1])
         assert len(set(ids)) == 2 and not set(ids) & before, ids
         assert set(ids) <= set(devices()), ids
         print(f"Two running sandboxes kept independent iOS Simulator devices: {ids}", flush=True)
@@ -146,6 +170,14 @@ device_type = {json.dumps(device_type)}
         assert not set(ids) & set(devices()) and json.loads(kb("list", "--json")) == [], ids
         if template:
             assert devices()[template]["state"] == "Shutdown", "destroy changed the template"
+    except BaseException:
+        print("Host processes:\n" + "".join(
+            line for line in diagnose("ps", "-axo", "pid,stat,etime,%cpu,rss,command").splitlines(True)
+            if any(word in line for word in ("qemu", "karibako", "simctl", "xcodebuild", "launchd_sim", "PID"))), flush=True)
+        for name in names:
+            if (home / "instances" / name).exists():
+                print(f"{name} guest processes:\n{diagnose(cli, 'exec', name, '--', 'ps', '-o', 'pid,stat,time,args')}", flush=True)
+        raise
     finally:
         for name in names:
             instance = home / "instances" / name
@@ -156,7 +188,7 @@ device_type = {json.dumps(device_type)}
                         contents = path.read_text(errors="replace")[-8000:]
                         print(f"{name} {log}:\n{contents}", flush=True)
                         (evidence / f"{name}-{log}").write_text(contents)
-                run(cli, "destroy", name, "--discard", check=False)
+                diagnose(cli, "destroy", name, "--discard", timeout=180)
     print("PASS: two running Linux guests, iOS tests, separate state, exports and simulator deletion")
 
 
@@ -165,5 +197,6 @@ if __name__ == "__main__":
     parser.add_argument("karibako", type=Path)
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--ssh-host", help="use this pinned Mac worker for the second sandbox")
+    parser.add_argument("--budget", type=float, default=2400, help="seconds before the run fails with diagnostics")
     args = parser.parse_args()
-    smoke(args.karibako, args.evidence, args.ssh_host)
+    smoke(args.karibako, args.evidence, args.ssh_host, args.budget)
