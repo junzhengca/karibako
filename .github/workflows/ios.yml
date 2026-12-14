@@ -58,7 +58,8 @@ jobs:
     needs: ios-selection
     if: ${{ !cancelled() && (needs.ios-selection.result != 'success' || needs.ios-selection.outputs.hvf != 'false') }}
     runs-on: macos-15-intel
-    timeout-minutes: 50
+    # The step limits below fire first and leave time for the diagnostics step.
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-18-5
@@ -71,18 +72,57 @@ jobs:
         with:
           go-version: '1.27.5'
       - name: Check HVF, Xcode and iOS runtime
+        timeout-minutes: 5
         run: |
           test "$(sysctl -n kern.hv_support)" = 1
+          # Spotlight indexes every simulator clone and Xcode build, adding to the disk load.
+          sudo mdutil -a -i off
           xcodebuild -version
           xcrun simctl list runtimes --json | python3 -c '
           import json, os, sys
           assert any(r["isAvailable"] and r["identifier"] == os.environ["IOS_RUNTIME"]
                      for r in json.load(sys.stdin)["runtimes"])
           '
-      - name: Build Karibako and install QEMU
+      # Homebrew's Intel QEMU bottle comes and goes, and without it brew compiles QEMU
+      # for ~47 minutes. Use the MacPorts QEMU that macos.yml caches under the same key.
+      - name: Restore Intel QEMU
+        id: qemu-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/macports-qemu.tar
+          key: macports-qemu-macos15-x86_64-v1
+      - name: Install QEMU
+        timeout-minutes: 10
+        env:
+          MACPORTS_PKG: https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg
+          MACPORTS_SHA256: 87b2e87ed7adc4aca947b42eb7ff991614cc0edfccb486237f2bbc75f28aae63
+          QEMU_TAR: ${{ runner.temp }}/macports-qemu.tar
         run: |
-          brew install qemu
-          sh scripts/build-macos.sh --arch amd64
+          if [ -f "$QEMU_TAR" ]; then
+            sudo tar -xpf "$QEMU_TAR" -C /
+          else
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/macports.pkg" "$MACPORTS_PKG"
+            echo "$MACPORTS_SHA256  $RUNNER_TEMP/macports.pkg" | shasum -a 256 -c
+            sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
+            sudo /opt/local/bin/port -q sync
+            # Binary archives only: fail fast rather than compile anything here.
+            sudo /opt/local/bin/port -N -b install qemu
+            sudo tar -cpf "$QEMU_TAR" -C / --exclude opt/local/var/macports/sources \
+              --exclude opt/local/var/macports/software --exclude opt/local/var/macports/build opt/local
+            sudo chown "$(id -u)" "$QEMU_TAR"
+          fi
+          echo "KARIBAKO_QEMU_DIR=/opt/local/bin" >> "$GITHUB_ENV"
+          /opt/local/bin/qemu-system-x86_64 --version
+          /opt/local/bin/qemu-img --version
+      - name: Save Intel QEMU
+        if: steps.qemu-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/macports-qemu.tar
+          key: macports-qemu-macos15-x86_64-v1
+      - name: Build Karibako
+        timeout-minutes: 10
+        run: sh scripts/build-macos.sh --arch amd64
       - name: Initialize a clean simulator template before starting the guests
         timeout-minutes: 12
         run: |
@@ -96,13 +136,31 @@ jobs:
         run: sh scripts/ios-test/start-ssh-worker.sh build/darwin-amd64/karibako
       - name: Run two real sandbox builds on iOS Simulator
         if: "!cancelled() && steps.ssh-worker.outcome != 'skipped'"
-        timeout-minutes: 35
+        timeout-minutes: 32
         env:
           SSH_WORKER: ${{ steps.ssh-worker.outcome == 'success' && 'karibako-ios-ci' || '' }}
         run: |
           set --
           if test -n "$SSH_WORKER"; then set -- --ssh-host "$SSH_WORKER"; fi
           python3 scripts/test-ios.py build/darwin-amd64/karibako "$RUNNER_TEMP/ios-results" "$@"
+      # A timed-out step is killed before test-ios.py can print its logs.
+      - name: Print host, simulator and guest diagnostics
+        if: failure()
+        timeout-minutes: 3
+        run: |
+          set +e
+          echo "::group::Host load"
+          uptime; sysctl vm.swapusage; vm_stat; top -l 1 -o cpu -n 15 -stats pid,command,cpu,mem
+          echo "::endgroup::"
+          echo "::group::Simulators"
+          xcrun simctl list devices
+          echo "::endgroup::"
+          for log in "${TMPDIR:-/tmp}"/karibako-ios-*/state/instances/*/*.log "$RUNNER_TEMP"/ios-ssh.*/sshd.log; do
+            [ -f "$log" ] || continue
+            echo "::group::$log"
+            sudo -n tail -n 150 "$log"
+            echo "::endgroup::"
+          done
       - name: Upload exported XCTest results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
