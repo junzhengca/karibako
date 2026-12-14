@@ -35,6 +35,7 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 ### Fixed
 
 - CLI commands fail promptly when the guest stops responding.
+- An export or snapshot whose guest archive exceeds the 256 MiB transfer limit fails within seconds instead of hanging, even when `/artifacts` measured under the artifact quota.
 - Atomic renames sync their parent directory, so an interrupted write cannot lose a record after a power failure.
 
 ### Security

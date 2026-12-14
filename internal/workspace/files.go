@@ -257,6 +257,10 @@ func guestTreeFor(run Remote, stateDir, dest, guestOS string) (tree, error) {
 		args = []string{"sh", "-c", artifactScript}
 	}
 	if err := execute(run, args, nil, &quota{f, maxTransfer}); err != nil {
+		if errors.Is(err, errTransferLimit) {
+			// The quota check measured disk usage, which sparse files and archive headers can exceed.
+			return nil, fmt.Errorf("the %s archive exceeds the %d MiB transfer limit; remove files from it and retry: %w", artifactsDir(guestOS), maxTransfer>>20, err)
+		}
 		return nil, err
 	}
 	size, err := f.Seek(0, io.SeekEnd)
