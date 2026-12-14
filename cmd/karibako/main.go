@@ -105,7 +105,7 @@ func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
 func doctorRepair(s vm.Store, dryRun, asJSON bool, out io.Writer) error {
 	items := s.Repair(!dryRun)
 	if asJSON {
-		if err := jsonOut(out, struct {
+		if err := printJSON(out, struct {
 			DryRun bool        `json:"dry_run"`
 			Items  []vm.Orphan `json:"items"`
 		}{dryRun, items}); err != nil {
