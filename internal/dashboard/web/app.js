@@ -5,7 +5,9 @@ async function api(path) {
   const response = await fetch("/api/v1/" + path, { headers: { Accept: "application/json" } });
   const body = await response.json();
   if (!response.ok) {
-    throw new Error(body.message || response.statusText);
+    const error = new Error(body.message || response.statusText);
+    error.status = response.status;
+    throw error;
   }
   return body;
 }
@@ -84,6 +86,10 @@ function render() {
       cell.textContent = text;
       row.append(cell);
     }
+    const link = document.createElement("a");
+    link.href = detailHash(box.name);
+    link.textContent = box.name;
+    row.firstChild.replaceChildren(link);
     return row;
   });
   document.querySelector("#sandboxes tbody").replaceChildren(...rows);
@@ -103,6 +109,109 @@ async function refresh() {
   setTimeout(refresh, pollMilliseconds);
 }
 
+function detailHash(name) {
+  return "#/sandboxes/" + encodeURIComponent(name);
+}
+
+// The detail page reads saved state only, so viewing a stopped sandbox never starts it.
+const detailOnlyFields = ["schema_version", "boot_stage", "overlay_allocated_bytes", "latest_verified_export", "ssh_config", "unavailable"];
+let detail = null;
+
+function fill(list, entries) {
+  list.replaceChildren(...entries.flatMap(([term, value]) => {
+    const dt = document.createElement("dt");
+    const dd = document.createElement("dd");
+    dt.textContent = term;
+    dd.textContent = typeof value === "string" ? value : JSON.stringify(value);
+    return [dt, dd];
+  }));
+}
+
+function showDetail(box) {
+  const missing = box.unavailable || {};
+  const or = (field, text) => (field in missing ? `unavailable: ${missing[field]}` : text);
+  fill(document.getElementById("detail-summary"), [
+    ["State", box.running ? "running" : "stopped"],
+    ["Boot stage", box.boot_stage],
+    ["Instance ID", box.id],
+    ["Imported commit", box.initial_head || (box.imported ? "unknown" : "not imported")],
+    ["Resources", `${box.cpus} vCPU, ${box.memory_mib} MiB` + (box.disk_gib ? `, ${box.disk_gib} GiB disk limit` : "")],
+    ["Overlay disk usage", or("overlay_allocated_bytes", `${(box.overlay_allocated_bytes / 1048576).toFixed(1)} MiB allocated`)],
+    ["Latest verified export", or("latest_verified_export", box.latest_verified_export || "none")],
+  ]);
+  fill(document.getElementById("detail-inspect"), Object.entries(box).filter(([key]) => !detailOnlyFields.includes(key)));
+  document.getElementById("copy-ssh").disabled = !box.ssh_config;
+}
+
+async function loadDetail(name) {
+  const hash = location.hash;
+  const status = document.getElementById("detail-status");
+  const found = document.getElementById("detail-found");
+  const gone = document.getElementById("detail-missing");
+  document.getElementById("detail-name").textContent = name;
+  status.textContent = "Loading…";
+  try {
+    detail = await api("sandboxes/" + encodeURIComponent(name));
+    if (location.hash !== hash) {
+      return;
+    }
+    showDetail(detail);
+    found.hidden = false;
+    gone.hidden = true;
+    status.textContent = `Updated ${new Date().toLocaleTimeString()}.`;
+  } catch (error) {
+    if (location.hash !== hash) {
+      return;
+    }
+    found.hidden = true;
+    if (error.status !== 404) {
+      status.textContent = `Cannot read ${name}: ${error.message}`;
+      return;
+    }
+    const path = `sandboxes/${encodeURIComponent(name)}/exports`;
+    document.getElementById("detail-exports-json").href = "/api/v1/" + path;
+    status.textContent = "Not found.";
+    gone.hidden = false;
+    try {
+      const exports = (await api(path)).items;
+      document.getElementById("detail-exports").replaceChildren(...exports.map((generation) => {
+        const item = document.createElement("li");
+        item.textContent = `${generation.id} (instance ${generation.instance_id}` + (generation.head ? `, HEAD ${generation.head.slice(0, 12)})` : ")");
+        return item;
+      }));
+      if (exports.length === 0) {
+        document.getElementById("detail-exports").replaceChildren(Object.assign(document.createElement("li"), { textContent: "None." }));
+      }
+    } catch (exportsError) {
+      status.textContent = `Not found. Cannot read its exports: ${exportsError.message}`;
+    }
+  }
+}
+
+async function copy(text, what) {
+  const status = document.getElementById("detail-status");
+  try {
+    await navigator.clipboard.writeText(text);
+    status.textContent = `Copied the ${what}.`;
+  } catch (error) {
+    status.textContent = `Cannot copy the ${what}: ${error.message}`;
+  }
+}
+
+function route() {
+  const match = location.hash.match(/^#\/sandboxes\/([^/]+)$/);
+  document.getElementById("fleet").hidden = Boolean(match);
+  document.getElementById("detail").hidden = !match;
+  if (match) {
+    loadDetail(decodeURIComponent(match[1]));
+  }
+}
+
+document.getElementById("detail-refresh").addEventListener("click", route);
+document.getElementById("copy-id").addEventListener("click", () => copy(detail.id, "instance ID"));
+document.getElementById("copy-ssh").addEventListener("click", () => copy(detail.ssh_config, "SSH config"));
+window.addEventListener("hashchange", route);
+route();
 document.getElementById("filters").addEventListener("input", render);
 document.getElementById("filters").addEventListener("submit", (event) => event.preventDefault());
 refresh();

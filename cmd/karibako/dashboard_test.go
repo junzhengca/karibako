@@ -5,6 +5,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -150,5 +152,70 @@ func TestDashboardSandboxesMatchListJSON(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
 		t.Fatalf("listing changed the stopped sandbox: %v %v", entries, err)
+	}
+}
+
+func TestDashboardSandboxDetailMatchesInspectJSON(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	t.Setenv("KARIBAKO_HOME", home)
+	api := dashboardAPI()
+	get := func(path string, want int) map[string]any {
+		t.Helper()
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/"+path, nil))
+		var body map[string]any
+		if response.Code != want || json.Unmarshal(response.Body.Bytes(), &body) != nil {
+			t.Fatalf("GET %s = %d %s, want %d", path, response.Code, response.Body, want)
+		}
+		return body
+	}
+	dir := filepath.Join(home, "instances", "stopped-box")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	record := `{"name":"stopped-box","id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cpus":2,"memory_mib":2048,"imported":true,"repo":"/src/app","initial_head":"0123456789abcdef","labels":{"ticket":"335"},"forwards":{"8080":80},"created_at":"2026-01-02T03:04:05Z"}`
+	if err := os.WriteFile(filepath.Join(dir, "instance.json"), []byte(record), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var inspect strings.Builder
+	if err := cli(t.Context(), []string{"inspect", "stopped-box", "--json"}, nil, &inspect, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var want map[string]any
+	if err := json.Unmarshal([]byte(inspect.String()), &want); err != nil {
+		t.Fatal(err)
+	}
+	detail := get("sandboxes/stopped-box", http.StatusOK)
+	for key, value := range want {
+		if !reflect.DeepEqual(detail[key], value) {
+			t.Errorf("detail %s = %v, inspect --json has %v", key, detail[key], value)
+		}
+	}
+	unavailable, _ := detail["unavailable"].(map[string]any)
+	if detail["boot_stage"] != "stopped" || detail["latest_verified_export"] != "" || unavailable["overlay_allocated_bytes"] == nil ||
+		!strings.HasPrefix(detail["ssh_config"].(string), "Host karibako-stopped-box-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+		t.Fatalf("detail = %v", detail)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("viewing changed the stopped sandbox: %v %v", entries, err)
+	}
+
+	receipt := []byte(`{"head":"","artifacts_sha256":"unverified","instance_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}`)
+	sum := sha256.Sum256(receipt)
+	generation := filepath.Join(home, "exports", "gone-box", hex.EncodeToString(sum[:]))
+	if err := os.MkdirAll(generation, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(generation, "receipt.json"), receipt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"gone-box", "Not_A_Name"} {
+		if missing := get("sandboxes/"+name, http.StatusNotFound); missing["code"] != string(clierr.UnknownInstance) {
+			t.Fatalf("missing %s = %v", name, missing)
+		}
+	}
+	exports, _ := get("sandboxes/gone-box/exports", http.StatusOK)["items"].([]any)
+	if len(exports) != 1 || exports[0].(map[string]any)["id"] != hex.EncodeToString(sum[:]) {
+		t.Fatalf("surviving exports = %v", exports)
 	}
 }
