@@ -14,6 +14,42 @@ async function api(path) {
 
 const pollMilliseconds = 3000;
 let sandboxes = [];
+let activeName = "";
+
+// Screen readers hear only real changes: a sandbox appearing, disappearing, or changing state.
+function announceChanges(previous, current) {
+  if (!previous) {
+    return;
+  }
+  const before = new Map(previous.map((box) => [box.name, box]));
+  const messages = [];
+  for (const box of current) {
+    const old = before.get(box.name);
+    before.delete(box.name);
+    if (!old) {
+      messages.push(`${box.name} was created.`);
+    } else if (old.running !== box.running) {
+      messages.push(`${box.name} is now ${box.running ? "running" : "stopped"}.`);
+    } else if (old.boot_stage !== box.boot_stage && box.boot_stage) {
+      messages.push(`${box.name} boot stage: ${box.boot_stage}.`);
+    }
+  }
+  for (const name of before.keys()) {
+    messages.push(`${name} was removed.`);
+  }
+  if (messages.length) {
+    const entry = document.createElement("span");
+    entry.textContent = messages.join(" ") + " ";
+    document.getElementById("changes").replaceChildren(entry);
+  }
+}
+
+function setStatus(text) {
+  const status = document.getElementById("status");
+  if (status.textContent !== text) {
+    status.textContent = text;
+  }
+}
 
 function age(created) {
   if (!created) {
@@ -70,10 +106,22 @@ function updateRepos() {
 }
 
 function render() {
-  const rows = sandboxes.filter(matches).map((box) => {
+  const tbody = document.querySelector("#sandboxes tbody");
+  const hadFocus = tbody.contains(document.activeElement);
+  const shown = sandboxes.filter(matches);
+  if (!shown.some((box) => box.name === activeName)) {
+    activeName = shown.length ? shown[0].name : "";
+  }
+  const rows = shown.map((box) => {
     const row = document.createElement("tr");
+    row.dataset.name = box.name;
+    // Roving tabindex: Tab reaches one row, arrow keys move between rows.
+    row.tabIndex = box.name === activeName ? 0 : -1;
+    const name = document.createElement("th");
+    name.scope = "row";
+    name.textContent = box.name;
+    row.append(name);
     for (const text of [
-      box.name,
       box.running ? "running" : "stopped",
       box.boot_stage,
       labelText(box.labels),
@@ -89,22 +137,107 @@ function render() {
     const link = document.createElement("a");
     link.href = detailHash(box.name);
     link.textContent = box.name;
+    // The row is the tab stop; Enter on it follows this link.
+    link.tabIndex = -1;
     row.firstChild.replaceChildren(link);
     return row;
   });
-  document.querySelector("#sandboxes tbody").replaceChildren(...rows);
+  // Leave unchanged rows alone so focus and screen reader position survive polling.
+  if (tbody.innerHTML !== rows.map((row) => row.outerHTML).join("")) {
+    tbody.replaceChildren(...rows);
+    if (hadFocus && rows.length) {
+      tbody.querySelector("tr[tabindex='0']").focus();
+    }
+  }
   document.getElementById("empty").hidden = rows.length !== 0;
+  if (sandboxes.length || rows.length) {
+    setStatus(`Showing ${rows.length} of ${sandboxes.length} sandboxes.`);
+  }
 }
 
+// Disabling or replacing the focused control drops focus to the body; put it back.
+function keepFocus(element) {
+  if ((document.activeElement === document.body || !document.activeElement) && element && element.isConnected && !element.closest("[hidden]")) {
+    element.focus();
+  }
+}
+
+function focusRow(row) {
+  if (!row) {
+    return;
+  }
+  for (const other of row.parentElement.children) {
+    other.tabIndex = -1;
+  }
+  row.tabIndex = 0;
+  activeName = row.dataset.name;
+  row.focus();
+}
+
+function moveInTable(event) {
+  const row = event.target.closest("tbody tr");
+  if (!row) {
+    return;
+  }
+  const next = {
+    ArrowDown: row.nextElementSibling,
+    ArrowUp: row.previousElementSibling,
+    Home: row.parentElement.firstElementChild,
+    End: row.parentElement.lastElementChild,
+  }[event.key];
+  if (event.key === "Enter" && event.target === row) {
+    event.preventDefault();
+    row.querySelector("a").click();
+  } else if (next !== undefined) {
+    event.preventDefault();
+    focusRow(next);
+  }
+}
+
+function typing(target) {
+  return target.matches("input, select, textarea") || target.isContentEditable;
+}
+
+function shortcuts(event) {
+  if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) {
+    return;
+  }
+  if (event.key === "?") {
+    event.preventDefault();
+    document.getElementById("shortcuts").showModal();
+  } else if (event.key === "/") {
+    event.preventDefault();
+    if (document.getElementById("fleet").hidden) {
+      location.hash = "";
+      route();
+    }
+    document.getElementById("search").focus();
+  }
+}
+
+function applyTheme(theme) {
+  if (theme) {
+    document.documentElement.dataset.theme = theme;
+  } else {
+    delete document.documentElement.dataset.theme;
+  }
+}
+
+let loaded = null;
+
 async function refresh() {
-  const status = document.getElementById("status");
   try {
-    sandboxes = (await api("sandboxes")).items;
-    status.textContent = `${sandboxes.length} sandboxes, updated ${new Date().toLocaleTimeString()}.`;
+    const items = (await api("sandboxes")).items;
+    announceChanges(loaded, items);
+    loaded = sandboxes = items;
+    document.getElementById("updated").textContent = `Updated ${new Date().toLocaleTimeString()}.`;
     updateRepos();
     render();
+    if (!sandboxes.length) {
+      setStatus("No sandboxes yet.");
+    }
   } catch (error) {
-    status.textContent = `Cannot reach the Karibako CLI: ${error.message}`;
+    setStatus(`Cannot reach the Karibako CLI: ${error.message}`);
   }
   setTimeout(refresh, pollMilliseconds);
 }
@@ -153,10 +286,11 @@ async function forwardRequest(method, path) {
   }
 }
 
-function forwardButton(text, action) {
+function forwardButton(text, action, subject) {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = text;
+  button.setAttribute("aria-label", `${text} ${subject}`);
   button.addEventListener("click", async () => {
     button.disabled = true;
     const status = document.getElementById("forwards-status");
@@ -165,7 +299,9 @@ function forwardButton(text, action) {
     } catch (error) {
       status.textContent = `${text} failed: ${error.message}`;
     }
-    loadForwards(detail, true);
+    await loadForwards(detail, true);
+    // The clicked button was replaced; keep keyboard focus in the section.
+    keepFocus(document.getElementById("forwards-heading"));
   });
   return button;
 }
@@ -196,10 +332,11 @@ async function loadForwards(box, keepStatus) {
     link.target = "_blank";
     link.rel = "noopener";
     link.textContent = `127.0.0.1:${forward.host_port}`;
+    link.append(Object.assign(document.createElement("span"), { className: "visually-hidden", textContent: " (opens in a new tab)" }));
     const stop = forwardButton("Stop", async () => {
       await forwardRequest("DELETE", `${path}/${encodeURIComponent(forward.id)}`);
       return `Stopped ${forward.name}.`;
-    });
+    }, forward.name);
     for (const content of [forward.name, link, String(forward.guest_port), stop]) {
       const cell = document.createElement("td");
       cell.append(content);
@@ -214,7 +351,7 @@ async function loadForwards(box, keepStatus) {
     const start = forwardButton("Start", async () => {
       await forwardRequest("POST", `${path}/project/${encodeURIComponent(label)}`);
       return `Started ${label}.`;
-    });
+    }, label);
     start.disabled = !box.running || active.some((forward) => forward.name === label);
     item.append(`${label} (guest port ${port}) `, start);
     return item;
@@ -278,6 +415,7 @@ function showExports(list, viewer, name, exports) {
     const open = textElement("button", generation.id.slice(0, 12));
     open.type = "button";
     open.title = `Review export ${generation.id}`;
+    open.setAttribute("aria-label", `Review export ${generation.id.slice(0, 12)}`);
     open.addEventListener("click", () => openGeneration(viewer, name, generation.id));
     item.append(open, ` instance ${generation.instance_id}` + (generation.head ? `, HEAD ${generation.head.slice(0, 12)}` : "") +
       `, commits: ${generation.commits ? "yes" : "no"}, artifacts: ${generation.artifacts ? "yes" : "no"}`);
@@ -317,6 +455,7 @@ async function openGeneration(viewer, name, id) {
   }
   if (generation.error) {
     viewer.replaceChildren(textElement("p", `Cannot read export ${id}: ${generation.error.message}`));
+    focusViewer(viewer);
     return;
   }
   const summary = document.createElement("dl");
@@ -349,6 +488,14 @@ async function openGeneration(viewer, name, id) {
   } else {
     viewer.append(textElement("p", "This generation has no commits to review."));
   }
+  focusViewer(viewer);
+}
+
+// Move keyboard and screen reader focus to the result the user asked to open.
+function focusViewer(viewer) {
+  const first = viewer.firstElementChild;
+  first.tabIndex = -1;
+  first.focus();
 }
 
 async function copy(text, what) {
@@ -376,6 +523,7 @@ async function lifecycle(action, pending, form) {
   const name = detail.name;
   const status = document.getElementById("lifecycle-status");
   const buttons = document.querySelectorAll("#lifecycle button");
+  const focused = document.activeElement;
   buttons.forEach((button) => { button.disabled = true; });
   status.textContent = pending;
   try {
@@ -388,6 +536,7 @@ async function lifecycle(action, pending, form) {
   } finally {
     buttons.forEach((button) => { button.disabled = false; });
     document.getElementById("destroy-discard-confirm").disabled = document.getElementById("destroy-name").value !== name;
+    keepFocus(focused);
     if (location.hash === detailHash(name)) {
       route();
     }
@@ -410,6 +559,7 @@ async function checkDestroy() {
   document.getElementById("destroy-name").value = "";
   document.getElementById("destroy-discard-confirm").disabled = true;
   guard.hidden = false;
+  document.getElementById(lost.length ? "destroy-export" : "destroy-confirm").focus();
 }
 
 async function destroy(form) {
@@ -427,7 +577,10 @@ document.getElementById("destroy-export").addEventListener("click", async () => 
   }
 });
 document.getElementById("destroy-confirm").addEventListener("click", () => destroy());
-document.getElementById("destroy-cancel").addEventListener("click", () => { document.getElementById("destroy-guard").hidden = true; });
+document.getElementById("destroy-cancel").addEventListener("click", () => {
+  document.getElementById("destroy-guard").hidden = true;
+  document.getElementById("lifecycle-destroy").focus();
+});
 document.getElementById("destroy-name").addEventListener("input", (event) => {
   document.getElementById("destroy-discard-confirm").disabled = event.target.value !== detail.name;
 });
@@ -441,6 +594,7 @@ function route() {
   const match = location.hash.match(/^#\/sandboxes\/([^/]+)$/);
   document.getElementById("fleet").hidden = Boolean(match);
   document.getElementById("detail").hidden = !match;
+  document.title = (match ? decodeURIComponent(match[1]) + " – " : "") + "Karibako dashboard";
   if (match) {
     loadDetail(decodeURIComponent(match[1]));
   }
@@ -449,10 +603,44 @@ function route() {
 document.getElementById("detail-refresh").addEventListener("click", route);
 document.getElementById("copy-id").addEventListener("click", () => copy(detail.id, "instance ID"));
 document.getElementById("copy-ssh").addEventListener("click", () => copy(detail.ssh_config, "SSH config"));
-window.addEventListener("hashchange", route);
+// After a route change, move focus into the new view unless it is already there.
+window.addEventListener("hashchange", () => {
+  route();
+  const fleet = document.getElementById("fleet");
+  const view = fleet.hidden ? document.getElementById("detail") : fleet;
+  if (!view.contains(document.activeElement)) {
+    const target = fleet.hidden ? document.getElementById("detail-name") : fleet.querySelector("tbody tr[tabindex='0']");
+    (target || document.getElementById("sandboxes-heading")).focus();
+  }
+});
 route();
 document.getElementById("filters").addEventListener("input", render);
 document.getElementById("filters").addEventListener("submit", (event) => event.preventDefault());
+// Enter in a text filter moves to the first matching sandbox.
+document.getElementById("filters").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.target.matches("input")) {
+    event.preventDefault();
+    focusRow(document.querySelector("#sandboxes tbody tr"));
+  }
+});
+document.querySelector("#sandboxes tbody").addEventListener("keydown", moveInTable);
+document.addEventListener("keydown", shortcuts);
+document.getElementById("show-shortcuts").addEventListener("click", () => document.getElementById("shortcuts").showModal());
+const theme = document.getElementById("theme");
+try {
+  theme.value = localStorage.getItem("karibako-theme") || "";
+} catch {
+  // Storage can be unavailable; the system scheme still applies.
+}
+applyTheme(theme.value);
+theme.addEventListener("change", () => {
+  applyTheme(theme.value);
+  try {
+    localStorage.setItem("karibako-theme", theme.value);
+  } catch {
+    // The choice lasts for this page only.
+  }
+});
 refresh();
 
 // The logs section follows one log of the open sandbox. The server strips terminal escapes,
