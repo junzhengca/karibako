@@ -1,0 +1,43 @@
+{
+  "$id": "https://junzhengca.github.io/karibako/schemas/v1/list.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "items": {
+      "items": {
+        "properties": {
+          "imported": {
+            "type": "boolean"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "running",
+          "imported"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "schema_version",
+    "items"
+  ],
+  "title": "Output of karibako list --json",
+  "type": "object"
+}

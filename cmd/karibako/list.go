@@ -58,13 +58,7 @@ func listSandboxes(s vm.Store, args []string, out, errout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	type row struct {
-		Name     string            `json:"name"`
-		Running  bool              `json:"running"`
-		Imported bool              `json:"imported"`
-		Labels   map[string]string `json:"labels,omitempty"`
-	}
-	rows := []row{}
+	rows := []listRow{}
 	for _, e := range entries {
 		if !e.IsDir() || !vm.ValidName(e.Name()) {
 			continue
@@ -80,7 +74,7 @@ func listSandboxes(s vm.Store, args []string, out, errout io.Writer) error {
 		if (*state == "running" && !running) || (*state == "stopped" && running) {
 			continue
 		}
-		rows = append(rows, row{sp.Name, running, sp.Imported, sp.Labels})
+		rows = append(rows, listRow{sp.Name, running, sp.Imported, sp.Labels})
 	}
 	if *asJSON {
 		return printJSON(out, rows)
@@ -94,6 +88,14 @@ func listSandboxes(s vm.Store, args []string, out, errout io.Writer) error {
 		fmt.Fprintln(out)
 	}
 	return nil
+}
+
+// listRow is one item of `list --json`; docs/schemas/v1/list.schema.json is generated from it.
+type listRow struct {
+	Name     string            `json:"name"`
+	Running  bool              `json:"running"`
+	Imported bool              `json:"imported"`
+	Labels   map[string]string `json:"labels,omitempty"`
 }
 
 func resolveRepoFilter(repo string) (string, error) {

@@ -15,6 +15,7 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 - `--lock-timeout` waits for a busy sandbox lock instead of failing immediately.
 - `--help` prints usage and flags for every command. A generated [CLI reference](docs/cli.md), a [configuration reference](docs/configuration.md), and JSON Schemas for the configuration files are published on the documentation site.
 - `karibako version --json` reports build metadata.
+- [JSON Schemas](docs/json-output.md#json-schemas) for `list`, `inspect`, and `export --json` output, matrix manifests, run receipts, `karibako.lock.json`, and the `--error-format=json` error record.
 - `karibako plan` reports the workspace import limits, which are now configurable.
 - A guide and examples for [driving Karibako from an agent harness](docs/agent-harness.md), a [threat model](docs/threat-model.md), a [security policy](SECURITY.md) with private vulnerability reporting, a [data home guide](docs/data-home.md) with backup and restore, a [versions and compatibility policy](docs/compatibility.md), and an [upgrade guide](docs/upgrade.md) from v0.2-beta.
 - A project website and searchable documentation on GitHub Pages, with an [install page](docs/install.md) that gives per-OS commands and how to verify a download.

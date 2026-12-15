@@ -1,0 +1,28 @@
+{
+  "$id": "https://junzhengca.github.io/karibako/schemas/v1/error.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "bytes_needed": {
+      "type": "integer"
+    },
+    "code": {
+      "type": "string"
+    },
+    "exit_code": {
+      "type": "integer"
+    },
+    "message": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "message",
+    "exit_code"
+  ],
+  "title": "Karibako error record (--error-format=json)",
+  "type": "object"
+}

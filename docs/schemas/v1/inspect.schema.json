@@ -1,0 +1,171 @@
+{
+  "$id": "https://junzhengca.github.io/karibako/schemas/v1/inspect.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "artifacts_mib": {
+      "type": "integer"
+    },
+    "config_path": {
+      "type": "string"
+    },
+    "cpus": {
+      "type": "integer"
+    },
+    "disk_gib": {
+      "type": "integer"
+    },
+    "firmware": {
+      "type": "string"
+    },
+    "forwards": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "type": "object"
+    },
+    "guest_init": {
+      "type": "string"
+    },
+    "guest_os": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "imported": {
+      "type": "boolean"
+    },
+    "initial_head": {
+      "type": "string"
+    },
+    "labels": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "memory_mib": {
+      "type": "integer"
+    },
+    "name": {
+      "type": "string"
+    },
+    "repo": {
+      "type": "string"
+    },
+    "running": {
+      "type": "boolean"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "services": {
+      "items": {
+        "properties": {
+          "allow_link_local": {
+            "type": "boolean"
+          },
+          "device_type": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "request_budget": {
+            "properties": {
+              "limit": {
+                "type": "integer"
+              },
+              "window": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "window"
+            ],
+            "type": "object"
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "simulator_template": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "port",
+          "methods",
+          "endpoint"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "state_version": {
+      "type": "integer"
+    },
+    "task_needs": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "type": "object"
+    },
+    "tasks": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "type": "object"
+    },
+    "workspace_paths": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "running",
+    "name",
+    "id",
+    "cpus",
+    "memory_mib",
+    "imported"
+  ],
+  "title": "Output of karibako inspect NAME",
+  "type": "object"
+}
