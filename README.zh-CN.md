@@ -188,6 +188,8 @@ karibako shell fix-parser
 
 支持 OpenSSH 的编辑器可以使用 `karibako ssh-config NAME` 生成的连接配置。将输出保存为 SSH 配置文件，在编辑器中选择其中的 `Host` 别名，再打开 Linux 客户机的 `/workspace` 或 Windows 客户机的 `C:\workspace`。重新创建同名沙箱后，请生成新的配置。
 
+报告状态或结果的命令接受 `--json`，在标准输出打印一个带有顶层 `schema_version` 的 JSON 文档。1.x 兼容规则见 [JSON 输出说明](docs/json-output.md)。
+
 自动化脚本可以使用 `karibako --error-format=json COMMAND`。命令失败时，标准错误的最后一行是包含 `code`、`message` 和 `exit_code` 的 JSON，进程退出码与默认模式相同。根据 `code` 判断失败原因，使用 `message` 向用户显示详情。退出码、稳定错误码以及每个命令的参数见 [CLI 参考](docs/cli.md#exit-status-and-errors)。
 
 沙盒锁默认不等待，被占用时立即以 `busy_lock` 失败。并行自动化可以加上全局参数 `--lock-timeout DURATION`（例如 `karibako --lock-timeout 2m exec NAME -- make`），在期限内以退避方式重试获取沙盒锁。超时后命令仍以 `busy_lock` 失败，并在消息中写出持有锁的会话，例如 `exec PID 4242`。按 Ctrl-C 可停止等待。

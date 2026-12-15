@@ -45,15 +45,22 @@ func cleanupApply(ctx context.Context, s vm.Store, path string, out io.Writer) e
 		}
 		results = append(results, result)
 	}
-	return jsonOut(out, results)
+	return printJSON(out, results)
 }
 
 func readCleanupSelection(in io.Reader) (cleanupSelection, error) {
-	var selection cleanupSelection
+	var document struct {
+		cleanupSelection
+		SchemaVersion *int `json:"schema_version"` // absent in previews saved before the JSON contract
+	}
 	dec := json.NewDecoder(in)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&selection); err != nil {
-		return selection, fmt.Errorf("read cleanup selection: %w", err)
+	if err := dec.Decode(&document); err != nil {
+		return document.cleanupSelection, fmt.Errorf("read cleanup selection: %w", err)
+	}
+	selection := document.cleanupSelection
+	if document.SchemaVersion != nil && *document.SchemaVersion != jsonSchemaVersion {
+		return selection, fmt.Errorf("unsupported cleanup selection schema_version %d", *document.SchemaVersion)
 	}
 	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
 		return selection, errors.New("cleanup selection contains trailing data")

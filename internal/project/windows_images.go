@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+
+	"github.com/junzhengca/karibako/internal/clierr"
 )
 
 var windowsImageAlias = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -18,7 +20,7 @@ func (g *Guest) ResolveWindowsImage(home, repo string) error {
 		return errors.New("image aliases require a Windows guest")
 	}
 	if hostOS != "windows" {
-		return errors.New("Windows guest VMs are only supported on Windows hosts")
+		return clierr.With(errors.New("Windows guest VMs are only supported on Windows hosts"), clierr.UnsupportedPlatform)
 	}
 	if g.Image != "" || g.SHA256 != "" {
 		return errors.New("guest.image_alias cannot be combined with guest.image or guest.sha256")

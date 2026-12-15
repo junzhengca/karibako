@@ -32,6 +32,16 @@ With `--error-format json`, a failed command appends a JSON record with `code`, 
 | `port_conflict` | Another host process holds a port that a granted device service needs, such as the Android emulator's ADB device port. |
 | `command_failed` | The command failed for another reason, including a nonzero guest command exit. |
 | `guest_unresponsive` | The guest stopped answering SSH keepalives while a command ran, for example because its kernel hung or the VM was paused. Karibako reports this within 45 seconds. A guest paused because the host disk is full is reported as `disk_full` instead. Silent commands on a healthy guest are not interrupted. Sandboxes with an iOS simulator service skip this check because a busy Mac can briefly starve the guest. |
+| `timeout` | The command or a task exceeded its deadline. |
+| `guest_unreachable` | The CLI could not connect to the guest over SSH. Check that the sandbox is running. |
+| `quota_exceeded` | The host memory budget cannot start the sandbox now. Stop another sandbox or use `start --wait`. |
+| `integrity_mismatch` | A base image, checkpoint, archive, pack, or kit did not match its recorded SHA-256 digest. |
+| `invalid_input` | The arguments are invalid. The message shows the usage. |
+| `unsupported_platform` | The host cannot run the requested guest, firmware, or archive. |
+
+## JSON output
+
+Commands marked **JSON** accept `--json` and then print exactly one JSON document on standard output. Each document is an object with `"schema_version": 1`, and a command that reports a list puts it in `items`. The [JSON output contract](json-output.md) describes the 1.x compatibility rule.
 
 ## completion
 
@@ -44,6 +54,8 @@ Print a shell completion script for Bash or PowerShell. Load the output from you
 **Exit status:** 0 on success, 125 on failure.
 
 ## doctor
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako doctor [--json] [--boot-test] [--firmware bios|uefi]
@@ -79,6 +91,8 @@ Write a local diagnostic archive for a sandbox with host check codes, component 
 **Exit status:** 0 on success, 125 on failure.
 
 ## check offline
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako check offline [--repo CHECKOUT] [--config FILE]
@@ -119,6 +133,8 @@ Verify that the base image, offline provisioning packages, and pinned pack recip
 
 **Experimental:** this command may change in a 1.x release.
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako check windows-image --image FILE --image-sha256 HEX [--firmware uefi|bios] [--json]
 ```
@@ -141,6 +157,8 @@ Boot a disposable copy of a prepared Windows image and report which guest capabi
 
 ## upgrade-check
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako upgrade-check [--active-version VERSION]
 ```
@@ -156,6 +174,8 @@ Check whether this CLI can take over the sandboxes, supervisors, and data in the
 **Output:** A JSON compatibility report.
 
 ## install versions
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako install versions
@@ -243,6 +263,8 @@ Build the cached systemd base image a project needs and print its path.
 
 ## image refs
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako image refs SHA256
 ```
@@ -256,6 +278,8 @@ List the sandbox disks, checkpoints, and active supervisors that reference a cac
 ## image reclaim
 
 **Experimental:** this command may change in a 1.x release.
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako image reclaim preview
@@ -290,6 +314,8 @@ Write a starter karibako.toml with one task that runs COMMAND in the guest.
 
 ## config validate
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako config validate [--json] [FILE]
 ```
@@ -320,6 +346,8 @@ Print a pack manifest in TOML for the selected files, with sorted relative paths
 
 ## pack receipt
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako pack receipt NAME
 ```
@@ -345,6 +373,8 @@ Verify a local pack archive against its SHA-256 and install it as NAME VERSION.
 **Exit status:** 0 on success, 125 on failure.
 
 ## pack list
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako pack list
@@ -413,6 +443,8 @@ Verify an offline kit against its SHA-256 and import its contents into the selec
 
 ## plan
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako plan [--policy FILE] [--repo PATH] [--config PATH] [--ref REF] [--snapshot | --tracked-worktree | --index] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
 ```
@@ -454,6 +486,8 @@ Print as JSON what create would do: guest, resources, image, imported workspace,
 **Output:** A JSON plan.
 
 ## create
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]
@@ -582,6 +616,8 @@ Run the command from a saved run receipt again in a fresh sandbox, using the rec
 
 **Experimental:** this command may change in a 1.x release.
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako reproduce ORIGINAL.json --repo CHECKOUT --lock FILE --artifact PATH [--artifact PATH ...]
 ```
@@ -625,6 +661,8 @@ Replay a saved run twice and compare the digests of the selected artifacts. Both
 
 ## recreate
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako recreate NAME INSTANCE_ID [--offline]
 ```
@@ -648,6 +686,8 @@ Run COMMAND in a sandbox's workspace and exit with its status.
 **Exit status:** The guest command's status, or 125 when Karibako fails before the command returns.
 
 ## task
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako task NAME [--wait-port PORT --wait-timeout DURATION] TASK [ARG...]
@@ -680,6 +720,8 @@ Run a task configured in the project manifest. A background task prints a run ID
 ## matrix
 
 **Experimental:** this command may change in a 1.x release.
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N] [--fail-fast] [--cases FILE --shards N]
@@ -727,6 +769,8 @@ Run every selected task against every selected ref, each in a fresh sandbox, and
 
 **Experimental:** this command may change in a 1.x release.
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako matrix retry MATRIX.json
 ```
@@ -738,6 +782,8 @@ Run the unsuccessful cells of a matrix manifest again in fresh sandboxes, using 
 **Output:** A JSON manifest of every cell.
 
 ## forward
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako forward NAME HOST_PORT GUEST_PORT
@@ -763,6 +809,8 @@ Forward a host loopback port to a guest loopback port. Without a flag the forwar
 ## service grant
 
 **Experimental:** this command may change in a 1.x release.
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako service grant NAME --repo CHECKOUT [--endpoint URL] [--approve DIGEST] [--replace]
@@ -791,6 +839,8 @@ Review a host service grant for a checkout, then approve it with the printed dig
 
 **Experimental:** this command may change in a 1.x release.
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako service revoke INSTANCE_ID BINDING
 ```
@@ -802,6 +852,8 @@ Deny new calls through a service binding of a sandbox immediately, including aft
 ## service usage
 
 **Experimental:** this command may change in a 1.x release.
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako service usage [NAME]
@@ -835,6 +887,8 @@ Print an OpenSSH config entry for connecting an editor to a sandbox.
 
 ## export
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako export NAME [--commits] [--artifacts] [--json]
 karibako export NAME --patch
@@ -855,6 +909,8 @@ Copy new commits from /workspace and files from /artifacts into a verified expor
 
 ## verify-export
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako verify-export NAME GENERATION
 ```
@@ -866,6 +922,8 @@ Check a saved export generation: its receipt, artifacts, and pinned Git objects 
 ## provenance record
 
 **Experimental:** this command may change in a 1.x release.
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako provenance record TASK RUN.json GENERATION ARTIFACT_PATH
@@ -880,6 +938,8 @@ Record which run receipt, commit, export, and pack receipt produced an exported 
 ## provenance find
 
 **Experimental:** this command may change in a 1.x release.
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako provenance find FILE
@@ -907,6 +967,8 @@ Copy one verified artifact from an export generation to DEST.
 
 ## export-files
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako export-files NAME GENERATION
 ```
@@ -918,6 +980,8 @@ List the verified artifact paths, sizes, and SHA-256 digests of an export genera
 **Output:** A JSON list of artifacts.
 
 ## junit
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako junit NAME GENERATION PATH [NAME GENERATION PATH ...]
@@ -933,6 +997,8 @@ Summarize exported JUnit reports: passes, skips, and failures per generation, wi
 
 **Experimental:** this command may change in a 1.x release.
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako compare-junit TASK NAME GENERATION PATH [TASK NAME GENERATION PATH ...]
 ```
@@ -944,6 +1010,8 @@ Group exported JUnit results by commit, task, and test, and count how many runs 
 **Output:** A JSON comparison.
 
 ## compare-artifacts
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako compare-artifacts BEFORE_NAME BEFORE_GENERATION AFTER_NAME AFTER_GENERATION
@@ -958,6 +1026,8 @@ List artifacts added, removed, or changed between two export generations.
 ## compare-timings
 
 **Experimental:** this command may change in a 1.x release.
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako compare-timings --before FILE --after FILE [--before FILE] [--after FILE]
@@ -997,6 +1067,8 @@ Check out an exported commit in a new Git worktree at DEST, or remove such a wor
 
 ## exports
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako exports NAME [--instance-id ID]
 ```
@@ -1023,6 +1095,8 @@ Show each patch of two exports from the same imported revision and the paths bot
 
 ## inspect-checkpoint
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako inspect-checkpoint CHECKPOINT
 ```
@@ -1032,6 +1106,8 @@ Show a checkpoint's recorded sandbox, backing image, and firmware files.
 **Exit status:** 0 on success, 125 on failure.
 
 ## compare-checkpoints
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako compare-checkpoints LEFT RIGHT
@@ -1044,6 +1120,8 @@ Compare the recorded settings of two checkpoints.
 ## review-packet create
 
 **Experimental:** this command may change in a 1.x release.
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako review-packet create NAME GENERATION FILE [--artifact PATH ...]
@@ -1062,6 +1140,8 @@ Write a ZIP with an export's patch, its receipt, selected artifacts, and a SHA-2
 ## review-packet verify
 
 **Experimental:** this command may change in a 1.x release.
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako review-packet verify FILE
@@ -1105,6 +1185,8 @@ Boot a stopped sandbox.
 
 ## destroy
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako destroy NAME [--discard | --check]
 ```
@@ -1130,6 +1212,8 @@ Save a copy of a stopped sandbox's disk as a named checkpoint.
 
 ## restore
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako restore CHECKPOINT NAME
 ```
@@ -1142,6 +1226,8 @@ Create a new stopped sandbox from a checkpoint, with a fresh instance ID and SSH
 
 ## compact
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako compact NAME
 ```
@@ -1153,6 +1239,8 @@ Reduce the host disk use of a stopped sandbox.
 **Output:** A JSON result.
 
 ## grow
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako grow NAME SIZE_GIB
@@ -1181,6 +1269,8 @@ Continue a failed setup at the failed command.
 
 ## idle
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako idle NAME [DURATION|off]
 ```
@@ -1190,6 +1280,8 @@ Show, set, or disable the idle time after which a sandbox shuts down gracefully.
 **Exit status:** 0 on success, 125 on failure.
 
 ## list
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako list [--json] [--repo PATH] [--label KEY=VALUE] [--state running|stopped]
@@ -1209,6 +1301,8 @@ List sandboxes. Filters combine.
 **Output:** A table, or JSON with `--json`.
 
 ## inspect
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako inspect NAME [--json]
@@ -1242,6 +1336,8 @@ Print a sandbox's console, supervisor, or Android log.
 
 ## wait
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako wait NAME --id INSTANCE_ID --state ready|stopped --timeout DURATION
 ```
@@ -1257,6 +1353,8 @@ Wait until a sandbox instance is ready for commands or has released its disk.
 **Exit status:** 0 on success, 125 on failure.
 
 ## disk-usage
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako disk-usage
@@ -1282,6 +1380,8 @@ Browse local sandboxes interactively and inspect their resources and latest expo
 
 ## cleanup preview
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]
 ```
@@ -1300,6 +1400,8 @@ Write a JSON selection of sandboxes whose disks have not changed for the given t
 
 ## cleanup apply
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako cleanup apply SELECTION.json
 ```
@@ -1311,6 +1413,8 @@ Destroy the sandboxes in a cleanup selection that still match it.
 **Output:** A JSON result for each selected sandbox.
 
 ## version
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako version [--json]
@@ -1336,6 +1440,8 @@ Package a stopped sandbox's disk and firmware into a portable archive.
 
 ## verify-archive
 
+**JSON:** accepts `--json` and prints one versioned document.
+
 ```sh
 karibako verify-archive FILE
 ```
@@ -1347,6 +1453,8 @@ Check a sandbox archive and its required base image, and print its manifest with
 **Output:** The JSON archive manifest.
 
 ## import-archive
+
+**JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
 karibako import-archive FILE NAME

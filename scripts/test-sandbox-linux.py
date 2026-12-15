@@ -178,7 +178,7 @@ def smoke(binary, image, cpus=None, sequential=False, distro="alpine", qualifica
             doctor = json.loads(cli("doctor", "--json", "--boot-test"))
             accel_ok = doctor.get("hvf") if sys.platform == "darwin" else doctor.get("kvm")
             assert accel_ok and doctor["boot_test"] == "passed" and not doctor["problems"], doctor
-            assert json.loads(cli("list", "--json")) == [], "doctor left its probe behind"
+            assert json.loads(cli("list", "--json"))["items"] == [], "doctor left its probe behind"
             print("Passed non-root hypervisor diagnostics and guest boot", flush=True)
 
         repo.mkdir()
@@ -224,7 +224,7 @@ bystander-check = {bystander_argv}
         stages = re.findall(rb"^sandbox [a-z0-9-]+ \[[^\]]+\]: completed (.+)$",
                             result.stderr, re.MULTILINE)
         assert stages == [b"image verification", b"VM launch", b"bridge readiness", b"SSH", b"import", b"setup"], result.stderr
-        task, = json.loads(cli("list", "--json"))
+        task, = json.loads(cli("list", "--json"))["items"]
         assert task["running"] and task["imported"]
         receipt = json.loads(receipt_path.read_text())
         inspected = json.loads(cli("inspect", task["name"]))
@@ -376,7 +376,7 @@ bystander-check = {bystander_argv}
 
             verify_fresh("two")
             assert boots["one"] != boots["two"], "guests share a boot ID"
-            rows = json.loads(cli("list", "--json"))
+            rows = json.loads(cli("list", "--json"))["items"]
             assert {r["name"] for r in rows if r["imported"]} == {"one", "two"}, rows
             assert {r["name"] for r in rows if r["running"]} == {"two"}, rows
             assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
@@ -389,7 +389,7 @@ bystander-check = {bystander_argv}
                 verify_fresh(name)
             run_id, task_result = verify_background_task()
             assert boots["one"] != boots["two"], "guests share a boot ID"
-            rows = json.loads(cli("list", "--json"))
+            rows = json.loads(cli("list", "--json"))["items"]
             assert {r["name"] for r in rows if r["running"] and r["imported"]} == {"one", "two"}, rows
             assert not (disks / "one/disk.qcow2").samefile(disks / "two/disk.qcow2")
 
@@ -527,7 +527,7 @@ exit 1""", "echo", echo)
         assert b"artifacts: saved artifacts differ from receipt" in failed.stderr, failed.stderr
         if not sequential:
             cli("destroy", "two")
-        assert json.loads(cli("list", "--json")) == [] and not any(disks.iterdir())
+        assert json.loads(cli("list", "--json"))["items"] == [] and not any(disks.iterdir())
     except BaseException:
         print(f"Retaining fixture for diagnosis: {fixture}", file=sys.stderr)
         for record in (home / "instances").glob("*/instance.json"):

@@ -90,7 +90,7 @@ func TestUnknownCommandFailsAndHelpNamesLifecycle(t *testing.T) {
 	if err := cli(context.Background(), []string{"help"}, nil, &out, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"create", "exec", "export", "destroy NAME [--discard | --check]"} {
+	for _, s := range []string{"create", "exec", "export", "destroy NAME [--discard | --check"} {
 		if !bytes.Contains(out.Bytes(), []byte(s)) {
 			t.Errorf("missing %s", s)
 		}
@@ -268,7 +268,7 @@ func TestVersionJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{
-		"version": version, "commit": "unknown", "build_date": "unknown", "go_version": runtime.Version(),
+		"schema_version": float64(jsonSchemaVersion), "version": version, "commit": "unknown", "build_date": "unknown", "go_version": runtime.Version(),
 		"os": runtime.GOOS, "arch": runtime.GOARCH, "state_version": float64(vm.StateVersion), "protocol_version": float64(vm.ProtocolVersion),
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/assets"
+	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/ios"
 	"github.com/junzhengca/karibako/internal/project"
 	"github.com/junzhengca/karibako/internal/vm"
@@ -61,6 +62,12 @@ func main() {
 // unsignedNotice warns that a passing verify proves integrity only: anyone can build a package that verifies.
 const unsignedNotice = "unsigned: origin not verified"
 
+func inspection(s vm.Store, sp vm.Spec) any {
+	return struct {
+		vm.Spec
+		Running bool `json:"running"`
+	}{sp, s.Running(sp)}
+}
 func jsonOut(w io.Writer, value any) error {
 	e := json.NewEncoder(w)
 	e.SetIndent("", "  ")
@@ -98,7 +105,7 @@ func halt(ctx context.Context, s vm.Store, sp vm.Spec, force bool) error {
 func doctorRepair(s vm.Store, dryRun, asJSON bool, out io.Writer) error {
 	items := s.Repair(!dryRun)
 	if asJSON {
-		if err := jsonOut(out, struct {
+		if err := printJSON(out, struct {
 			DryRun bool        `json:"dry_run"`
 			Items  []vm.Orphan `json:"items"`
 		}{dryRun, items}); err != nil {
@@ -607,6 +614,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if help := findHelp(op, a); len(help) > 0 && wantsHelp(op, a) {
 		return writeHelp(out, help)
 	}
+	asJSON := false
+	if jsonCommands[op] {
+		a, asJSON = cutJSONFlag(a)
+	}
 	if op == "completion" {
 		return completionScript(a, out)
 	}
@@ -617,8 +628,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return browseSandboxes(a, in, out)
 	}
 	if op == "version" || op == "--version" {
-		if len(a) == 1 && a[0] == "--json" {
-			return jsonOut(out, currentBuildInfo())
+		if asJSON {
+			return printJSON(out, currentBuildInfo())
 		}
 		if len(a) != 0 {
 			return errors.New("usage: version [--json]")
@@ -667,7 +678,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		fmt.Fprintln(errout, unsignedNotice)
-		return jsonOut(out, struct {
+		return printJSON(out, struct {
 			workspace.ReviewPacketManifest
 			Signed bool `json:"signed"`
 		}{manifest, false})
@@ -736,6 +747,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err := workspace.VerifyExport(s.Home, a[0], a[1]); err != nil {
 			return fmt.Errorf("verify export %s/%s: %w", a[0], a[1], err)
 		}
+		if asJSON {
+			return printJSON(out, map[string]any{"name": a[0], "generation": a[1], "verified": true})
+		}
 		fmt.Fprintf(out, "Verified export %s/%s\n", a[0], a[1])
 		return nil
 	case "wait":
@@ -758,6 +772,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err := s.Wait(ctx, a[0], *id, *state); err != nil {
 			return err
 		}
+		if asJSON {
+			return printJSON(out, map[string]string{"state": *state, "name": a[0], "id": *id})
+		}
 		fmt.Fprintf(out, "%s %s %s\n", *state, a[0], *id)
 		return nil
 	case "compare-timings":
@@ -770,7 +787,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, changes)
+		return printJSON(out, changes)
 	case "review":
 		if len(a) != 1 {
 			return errors.New("usage: review NAME")
@@ -790,7 +807,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, files)
+		return printJSON(out, files)
 	case "fetch-artifact":
 		overwrite := len(a) == 5 && a[4] == "--overwrite"
 		if len(a) != 4 && !overwrite {
@@ -802,7 +819,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		fmt.Fprintln(out, a[3])
 		return nil
 	case "inspect-checkpoint", "compare-checkpoints":
-		return showCheckpoints(s, a, op == "compare-checkpoints", out)
+		return showCheckpoints(s, a, op == "compare-checkpoints", out, asJSON)
 	case "exports":
 		var instanceID string
 		if len(a) == 3 && a[1] == "--instance-id" && a[2] != "" {
@@ -814,7 +831,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, rows)
+		return printJSON(out, rows)
 	case "compare-exports":
 		if len(a) != 4 {
 			return errors.New("usage: compare-exports LEFT_NAME LEFT_GENERATION RIGHT_NAME RIGHT_GENERATION")
@@ -854,7 +871,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return errors.New("--dry-run needs --repair")
 		}
 		if *firmware != project.FirmwareUEFI && (*firmware != project.FirmwareBIOS || vm.GuestArch == "arm64") {
-			return fmt.Errorf("unsupported Linux guest firmware %q on %s", *firmware, vm.Host)
+			return clierr.With(fmt.Errorf("unsupported Linux guest firmware %q on %s", *firmware, vm.Host), clierr.UnsupportedPlatform)
 		}
 		d := struct {
 			vm.Diagnostics
@@ -873,7 +890,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		d.CheckHomePermissions(s.Home)
 		if *asJSON {
-			if err = jsonOut(out, d); err != nil {
+			if err = printJSON(out, d); err != nil {
 				return err
 			}
 		} else {
@@ -890,20 +907,20 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		return nil
 	case "recreate":
-		return recreate(ctx, s, a, out, errout)
+		return recreate(ctx, s, a, out, errout, asJSON)
 	case "image":
 		if len(a) > 0 && a[0] == "reclaim" {
 			return imageReclaim(ctx, s, a[1:], out)
 		}
 		if len(a) > 0 && a[0] == "refs" {
-			if len(a) != 2 {
+			if a, _ = cutJSONFlag(a); len(a) != 2 {
 				return errors.New("usage: image refs SHA256")
 			}
 			references, err := s.ImageReferences(ctx, a[1])
 			if err != nil {
 				return err
 			}
-			return jsonOut(out, references)
+			return printJSON(out, references)
 		}
 		if len(a) < 1 || (a[0] != "pull" && a[0] != "prepare") {
 			return errors.New("usage: image pull|prepare [--repo CHECKOUT] [--config FILE] [--offline]")
@@ -948,7 +965,8 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if len(a) == 0 || a[0] != "offline" {
 			return errors.New("usage: check offline [--repo CHECKOUT] [--config FILE]")
 		}
-		return checkOffline(s.Home, a[1:], out)
+		rest, asJSON := cutJSONFlag(a[1:])
+		return checkOffline(s.Home, rest, out, asJSON)
 	case "plan", "create", "run":
 		var name string
 		var cmd []string
@@ -1123,7 +1141,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			if len(o.config.Forwards) > 0 {
 				plan["forwards"] = o.config.Forwards
 			}
-			return jsonOut(out, plan)
+			return printJSON(out, plan)
 		}
 		fmt.Fprintln(errout, "sandbox", name)
 		sp, err := create(ctx, s, name, o, errout)
@@ -1137,6 +1155,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			}
 			return err
 		}
+		if asJSON {
+			return printJSON(out, inspection(s, sp))
+		}
 		fmt.Fprintln(out, sp.Name)
 		return nil
 	case "service":
@@ -1147,7 +1168,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		sp, err := s.Restore(ctx, a[0], a[1])
 		if err == nil {
-			return jsonOut(out, sp)
+			return printJSON(out, sp)
 		}
 		return err
 	case "cleanup":
@@ -1166,7 +1187,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, sp)
+		return printJSON(out, sp)
 	case "verify-archive":
 		if len(a) != 1 {
 			return errors.New("usage: verify-archive FILE")
@@ -1176,7 +1197,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		fmt.Fprintln(errout, unsignedNotice)
-		return jsonOut(out, struct {
+		return printJSON(out, struct {
 			vm.SandboxArchive
 			Signed bool `json:"signed"`
 		}{manifest, false})
@@ -1188,7 +1209,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, usage)
+		return printJSON(out, usage)
 	case "list", "ls":
 		return listSandboxes(s, a, out, errout)
 	}
@@ -1196,10 +1217,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "exec", "task", "idle", "forward", "shell", "start", "stop", "inspect", "logs", "export", "destroy", "resume-setup", "checkpoint", "compact", "grow":
 	case "archive":
 	default:
-		return fmt.Errorf("unknown command %q", op)
+		return clierr.With(fmt.Errorf("unknown command %q", op), clierr.InvalidInput)
 	}
 	if len(a) == 0 {
-		return fmt.Errorf("%s needs a sandbox name", op)
+		return clierr.With(fmt.Errorf("%s needs a sandbox name", op), clierr.InvalidInput)
 	}
 	switch op {
 	case "exec", "shell", "task", "forward", "idle":
@@ -1216,7 +1237,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	a = a[1:]
 	switch op {
 	case "idle":
-		return runIdle(s, sp, a, out)
+		return runIdle(s, sp, a, out, asJSON)
 	case "task":
 		return runTask(ctx, s, sp, a, in, out, errout)
 	case "forward":
@@ -1232,13 +1253,10 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		}
 		return s.Shell(sp)
 	case "inspect":
-		if len(a) > 1 || (len(a) == 1 && a[0] != "--json") {
+		if len(a) != 0 {
 			return errors.New("usage: inspect NAME [--json]")
 		}
-		return jsonOut(out, struct {
-			vm.Spec
-			Running bool `json:"running"`
-		}{sp, s.Running(sp)})
+		return printJSON(out, inspection(s, sp))
 	case "logs":
 		dir, _ := s.Dir(sp.Name)
 		return readLogs(ctx, dir, a, out, errout)
@@ -1270,7 +1288,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, result)
+		return printJSON(out, result)
 	case "compact":
 		if len(a) != 0 {
 			return errors.New("usage: compact NAME")
@@ -1279,7 +1297,7 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		if err != nil {
 			return err
 		}
-		return jsonOut(out, result)
+		return printJSON(out, result)
 	case "checkpoint":
 		if len(a) != 1 {
 			return errors.New("usage: checkpoint NAME CHECKPOINT")
@@ -1377,13 +1395,14 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			return err
 		}
 		if asJSON {
-			return jsonOut(out, result)
+			return printJSON(out, result)
 		}
 		fmt.Fprintln(out, filepath.Dir(result.Directory))
 		return nil
 	case "destroy":
-		if len(a) > 1 || (len(a) == 1 && a[0] != "--discard" && a[0] != "--check") {
-			return errors.New("usage: destroy NAME [--discard | --check]")
+		a, asJSON = cutJSONFlag(a)
+		if len(a) > 1 || (len(a) == 1 && a[0] != "--discard" && a[0] != "--check") || (asJSON && (len(a) == 0 || a[0] != "--check")) {
+			return errors.New("usage: destroy NAME [--discard | --check [--json]]")
 		}
 		if len(a) == 1 && a[0] == "--check" {
 			if !sp.Imported {
@@ -1393,6 +1412,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 				return fmt.Errorf("sandbox is not running; run karibako start %s before checking cleanup", sp.Name)
 			}
 			blockers, checkErr := workspace.DestroyBlockersFor(remote(ctx, s, sp), s.Home, sp.Name, sp.InitialHEAD, sp.EffectiveGuestOS(), sp.WorkspacePaths...)
+			if asJSON && checkErr == nil {
+				return printJSON(out, map[string]any{"name": sp.Name, "id": sp.ID, "can_destroy": len(blockers) == 0, "blockers": append([]string{}, blockers...)})
+			}
 			if len(blockers) > 0 {
 				fmt.Fprintf(out, "Sandbox %s has unexported work:\n", sp.Name)
 				for _, blocker := range blockers {

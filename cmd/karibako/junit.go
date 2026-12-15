@@ -74,7 +74,7 @@ func summarizeJUnit(home string, args []string, out io.Writer) error {
 			}
 		}
 	}
-	return jsonOut(out, struct {
+	return printJSON(out, struct {
 		Runs []junitRun `json:"runs"`
 	}{Runs: runs})
 }

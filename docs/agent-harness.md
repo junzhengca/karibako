@@ -21,7 +21,7 @@ Run `karibako help --json` to see every command and flag in machine-readable for
 
 ## Handle errors by code
 
-Pass `--error-format=json` before the command name. When a command fails, the last line of stderr is a JSON record with `code`, `message`, and `exit_code`. The process exits with its usual status. Base retries and cleanup decisions on `code`. Show `message` to people. The [error code table](../README.md#1-create-a-vm-and-run-commands) lists every code.
+Pass `--error-format=json` before the command name. When a command fails, the last line of stderr is a JSON record with `code`, `message`, and `exit_code`. The process exits with its usual status. Base retries and cleanup decisions on `code`. Show `message` to people. The [error code table](cli.md#exit-status-and-errors) lists every code.
 
 ```sh
 karibako --error-format=json destroy agent-17
@@ -57,7 +57,7 @@ Each running sandbox reserves its configured RAM. A Linux guest uses 1024 MiB un
 memory_budget_mib = 8192
 ```
 
-When a start would exceed the budget, the command fails with `command_failed` and a message that reports the shortfall. Use either of these approaches:
+When a start would exceed the budget, the command fails with `quota_exceeded` and a message that reports the shortfall. Use either of these approaches:
 
 - Limit the number of concurrent `create` and `run` calls in the harness to the budget divided by each sandbox's memory. If a `create` still fails for lack of memory, the sandbox record is kept with `"imported": false` in `inspect --json`. It contains no work. Remove it with `karibako destroy NAME --discard` and create it again later.
 - Stop sandboxes whose agents are idle with `karibako stop NAME`, or set `karibako idle NAME 30m`. Bring one back with `karibako start NAME --wait`. A queued start waits until the budget has room, and the earliest request that fits starts first. If a sandbox needs more memory than the whole budget, the start fails immediately.

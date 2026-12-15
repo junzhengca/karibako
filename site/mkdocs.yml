@@ -75,6 +75,8 @@ nav:
   - Mobile:
       - android.md
       - ios.md
+  - Automation:
+      - json-output.md
   - Extensions:
       - extensions.md
   - Automation:

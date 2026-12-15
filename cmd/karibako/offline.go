@@ -15,7 +15,7 @@ import (
 	"github.com/junzhengca/karibako/internal/workspace"
 )
 
-func checkOffline(home string, args []string, out io.Writer) error {
+func checkOffline(home string, args []string, out io.Writer, asJSON bool) error {
 	var problems []error
 	o, err := parseOptionsWithPackReport(args, home, func(err error) {
 		problems = append(problems, err)
@@ -52,6 +52,9 @@ func checkOffline(home string, args []string, out io.Writer) error {
 	problems = append(problems, o.config.CheckPackCompatibility(), workspace.CheckPackFiles(o.config.Files))
 	if err := errors.Join(problems...); err != nil {
 		return err
+	}
+	if asJSON {
+		return printJSON(out, map[string]bool{"ready": true})
 	}
 	_, err = fmt.Fprintln(out, "Offline inputs ready")
 	return err

@@ -51,7 +51,7 @@ def state(*names):
 
 
 def sandboxes():
-    return {box["name"]: box for box in json.loads(run("list", "--json").stdout)}
+    return {box["name"]: box for box in json.loads(run("list", "--json").stdout)["items"]}
 
 
 fixture = work / "repo"

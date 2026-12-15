@@ -44,8 +44,8 @@ func TestListSandboxFiltersCombineProjectAndLabels(t *testing.T) {
 	if err := cli(context.Background(), []string{"list", "--json", "--repo", repoA, "--label", "purpose=test", "--state", "stopped"}, nil, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	var rows []struct{ Name string }
-	if err := json.Unmarshal(out.Bytes(), &rows); err != nil || len(rows) != 1 || rows[0].Name != "selected" {
+	var list struct{ Items []struct{ Name string } }
+	if err := json.Unmarshal(out.Bytes(), &list); err != nil || len(list.Items) != 1 || list.Items[0].Name != "selected" {
 		t.Fatalf("list result %s, %v", out.Bytes(), err)
 	}
 }

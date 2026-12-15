@@ -169,7 +169,7 @@ func extractPackArchive(root *os.Root, src io.Reader, want string) (map[string]a
 		return nil, fmt.Errorf("pack archive exceeds %d bytes", MaxPackArchiveBytes)
 	}
 	if !strings.EqualFold(fmt.Sprintf("%x", hash.Sum(nil)), want) {
-		return nil, errors.New("pack archive SHA-256 mismatch")
+		return nil, clierr.With(errors.New("pack archive SHA-256 mismatch"), clierr.IntegrityMismatch)
 	}
 	return digests, nil
 }

@@ -17,7 +17,7 @@ import (
 	"github.com/junzhengca/karibako/internal/workspace"
 )
 
-func recreate(ctx context.Context, s vm.Store, args []string, out, errout io.Writer) error {
+func recreate(ctx context.Context, s vm.Store, args []string, out, errout io.Writer, asJSON bool) error {
 	if len(args) < 2 || !vm.ValidName(args[0]) {
 		return errors.New("usage: recreate NAME INSTANCE_ID [--offline]")
 	}
@@ -53,6 +53,9 @@ func recreate(ctx context.Context, s vm.Store, args []string, out, errout io.Wri
 	sp, err := create(ctx, s, name, opts, errout)
 	if err != nil {
 		return err
+	}
+	if asJSON {
+		return printJSON(out, inspection(s, sp))
 	}
 	fmt.Fprintln(out, sp.Name)
 	return nil
