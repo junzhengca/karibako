@@ -875,6 +875,20 @@ Open an interactive shell in a sandbox's workspace.
 
 **Exit status:** The shell's status.
 
+## mcp
+
+**Experimental:** this command may change in a 1.x release.
+
+```sh
+karibako mcp
+```
+
+Serve sandbox tools to an MCP client over standard input and output: create, exec, run_task, task_result, export, review, and destroy. destroy keeps its unexported-work guard and has no --discard.
+
+**Exit status:** 0 on success, 125 on failure.
+
+**Output:** JSON-RPC 2.0 messages, one per line. Tool results carry the command's standard output and the tail of its standard error, each capped at 64 KiB.
+
 ## ssh-config
 
 ```sh

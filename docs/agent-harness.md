@@ -143,3 +143,27 @@ karibako cleanup apply selection.json
 ```
 
 Apply only removes sandboxes that still match their recorded instance ID and disk timestamp, and it uses the same unexported-work check as `destroy`. Exports stay available after cleanup.
+
+## Connect an MCP client
+
+`karibako mcp` serves the same loop to any client that speaks the [Model Context Protocol](https://modelcontextprotocol.io) over standard input and output. It offers seven tools: `create` (from a host checkout path and optional ref), `exec`, `run_task`, `task_result`, `export`, `review`, and `destroy`. Each tool runs the matching CLI command. A result carries the command's standard output, which is the JSON document described in the [JSON output contract](json-output.md) for `create`, `task_result`, and `export`, and the tail of its standard error, which ends with the [JSON error record](#handle-errors-by-code) when the command fails. Each stream is capped at 64 KiB. `destroy` keeps its unexported-work guard and returns `dirty_destroy` instead of discarding work. The server has no tool for `--discard`, shells, forwards, or service grants.
+
+Claude Code reads `.mcp.json` in the project root. Cursor reads the same format from `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "karibako": { "command": "karibako", "args": ["mcp"] }
+  }
+}
+```
+
+Codex reads `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.karibako]
+command = "karibako"
+args = ["mcp"]
+```
+
+The server uses the environment it starts with, so set `KARIBAKO_HOME` in the client's server configuration when you use a data home other than the default.

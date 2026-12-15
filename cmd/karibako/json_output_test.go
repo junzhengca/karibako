@@ -94,6 +94,7 @@ func TestReportingCommandsPrintOneJSONDocument(t *testing.T) {
 		"service usage":        {{"service", "usage"}},
 		"shell":                nil,
 		"ssh-config":           nil,
+		"mcp":                  nil,
 		"export":               {{"export", "missing"}},
 		"verify-export":        {{"verify-export", "box", gen}},
 		"provenance record":    {{"provenance", "record", "test", "missing.json", gen, "out"}},

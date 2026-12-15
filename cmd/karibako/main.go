@@ -654,6 +654,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if op == "pack" {
 		return packCLI(a, out, errout)
 	}
+	if op == "mcp" {
+		if len(a) != 0 {
+			return errors.New("usage: mcp")
+		}
+		return serveMCP(ctx, in, out)
+	}
 	if op == "init" {
 		return initProject(a, out, errout)
 	}

@@ -218,6 +218,8 @@ var commands = []commandHelp{
 		"Show local broker counters for a sandbox's services, or for every sandbox when NAME is omitted.", nil},
 	{"shell", []string{"shell NAME"},
 		"Open an interactive shell in a sandbox's workspace.", nil},
+	{"mcp", []string{"mcp"},
+		"Serve sandbox tools to an MCP client over standard input and output: create, exec, run_task, task_result, export, review, and destroy. destroy keeps its unexported-work guard and has no --discard.", nil},
 	{"ssh-config", []string{"ssh-config NAME"},
 		"Print an OpenSSH config entry for connecting an editor to a sandbox.", nil},
 	{"export", []string{"export NAME [--commits] [--artifacts] [--json]", "export NAME --patch"},

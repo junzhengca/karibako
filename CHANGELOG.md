@@ -10,6 +10,7 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 
 - New `--error-format json` error codes: `timeout`, `guest_unreachable`, `quota_exceeded`, `integrity_mismatch`, `invalid_input`, and `unsupported_platform`. The [CLI reference](docs/cli.md#exit-status-and-errors) lists every code.
 - Every command that reports state or results accepts `--json` and prints one JSON document, following the [JSON output contract](docs/json-output.md). New `--json` support includes `create`, `recreate`, `idle`, `wait`, `verify-export`, `check offline`, `inspect-checkpoint`, `compare-checkpoints`, and `destroy --check`.
+- Experimental `karibako mcp` serves create, exec, task, export, review, and guarded destroy tools to MCP clients over stdio. The [agent harness guide](docs/agent-harness.md#connect-an-mcp-client) shows client configuration.
 - `karibako config validate` checks a project manifest offline.
 - `karibako task NAME --list` lists a sandbox's saved background runs, and `--follow RUN_ID` streams a background run's output.
 - `--lock-timeout` waits for a busy sandbox lock instead of failing immediately.
