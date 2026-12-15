@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,13 +32,33 @@ func TestDashboardServesAppAndAPIUntilCancelled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	url := strings.TrimSpace(line)
-	if !strings.HasPrefix(url, "http://127.0.0.1:") || !strings.HasSuffix(url, "/") {
-		t.Fatalf("printed URL %q", url)
+	launch := strings.TrimSpace(line)
+	base, _, ok := strings.Cut(launch, "session?code=")
+	if !strings.HasPrefix(launch, "http://127.0.0.1:") || !ok {
+		t.Fatalf("printed URL %q", launch)
+	}
+	if response, err := http.Get(base); err != nil || response.Body.Close() != nil || response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("GET / without a session = %v %v", response, err)
+	}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar}
+	if response, err := client.Get(launch); err != nil || response.Body.Close() != nil || response.StatusCode != http.StatusOK || response.Request.URL.String() != base {
+		t.Fatalf("GET launch URL = %v %v", response, err)
+	}
+	forged, err := http.NewRequest("POST", base+"api/v1/version", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged.Header.Set("Origin", "http://attacker.example")
+	if response, err := client.Do(forged); err != nil || response.Body.Close() != nil || response.StatusCode != http.StatusForbidden {
+		t.Fatalf("forged cross-site POST = %v %v", response, err)
 	}
 	get := func(path string) (int, string) {
 		t.Helper()
-		response, err := http.Get(url + path)
+		response, err := client.Get(base + path)
 		if err != nil {
 			t.Fatal(err)
 		}
