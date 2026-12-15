@@ -11,6 +11,7 @@
 <header><h1>Karibako</h1></header>
 <main>
 <p id="status" role="status">Connecting to the Karibako CLI…</p>
+<section id="fleet">
 <h2>Sandboxes</h2>
 <form id="filters">
 <label>Name <input id="search" type="search" placeholder="Search by name"></label>
@@ -23,6 +24,30 @@
 <tbody></tbody>
 </table>
 <p id="empty" hidden>No sandboxes match.</p>
+</section>
+<!-- Shown for #/sandboxes/NAME. Later sections (actions, logs, exports, forwards) go inside #detail-found. -->
+<section id="detail" hidden>
+<p><a href="#">All sandboxes</a></p>
+<h2 id="detail-name"></h2>
+<p id="detail-status" role="status"></p>
+<div id="detail-found" hidden>
+<p><button type="button" id="detail-refresh">Refresh</button> <button type="button" id="copy-id">Copy instance ID</button> <button type="button" id="copy-ssh">Copy SSH config</button></p>
+<section>
+<h3>Overview</h3>
+<dl id="detail-summary"></dl>
+</section>
+<section>
+<h3>Inspect</h3>
+<dl id="detail-inspect"></dl>
+</section>
+</div>
+<div id="detail-missing" hidden>
+<p>This sandbox does not exist. It may have been destroyed.</p>
+<h3>Surviving exports</h3>
+<ul id="detail-exports"></ul>
+<p><a id="detail-exports-json">Exports as JSON</a></p>
+</div>
+</section>
 </main>
 </body>
 </html>

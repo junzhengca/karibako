@@ -27,3 +27,14 @@ th, td {
   text-align: left;
   vertical-align: top;
 }
+
+#detail dl {
+  display: grid;
+  gap: 0.25rem 1rem;
+  grid-template-columns: max-content 1fr;
+}
+
+#detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

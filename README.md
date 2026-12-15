@@ -284,7 +284,7 @@ Use `karibako create NAME --repo PATH --label purpose=test` to record a sandbox 
 
 Use `karibako browse` to see local sandboxes and their boot stages. Enter a sandbox name to inspect its saved resource limits, current overlay allocation, and most recent verified export. You can inspect a stopped sandbox without starting it.
 
-Run `karibako dashboard` to open the web dashboard in your browser. It is built into the CLI, works offline, and listens only on `127.0.0.1` with a random port. The printed URL signs in one browser once; other local processes and web pages get 401 or 403. Pass `--no-open` to print the URL without opening a browser, or `--port PORT` to choose the port. Press Ctrl-C to stop it.
+Run `karibako dashboard` to open the web dashboard in your browser. It is built into the CLI, works offline, and listens only on `127.0.0.1` with a random port. The printed URL signs in one browser once; other local processes and web pages get 401 or 403. Pass `--no-open` to print the URL without opening a browser, or `--port PORT` to choose the port. Select a sandbox to see everything `inspect --json` reports, its overlay disk usage, and its most recent verified export, and to copy its instance ID or `karibako ssh-config` output with one click. Viewing a stopped sandbox does not start it, and a destroyed sandbox shows the exports it left behind. Press Ctrl-C to stop it.
 
 
 - `karibako stop fix-parser` and `karibako start fix-parser` pause and resume the VM while preserving its disk.

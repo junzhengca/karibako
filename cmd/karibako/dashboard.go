@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/dashboard"
 	"github.com/junzhengca/karibako/internal/vm"
+	"github.com/junzhengca/karibako/internal/workspace"
 )
 
 const dashboardUsage = "usage: dashboard [--port PORT] [--no-open] [--host ADDRESS] [--unsafe-allow-remote]"
@@ -65,10 +67,78 @@ func dashboardAPI() http.Handler {
 		}
 		apiJSON(w, http.StatusOK, rows)
 	})
+	mux.HandleFunc("GET /api/v1/sandboxes/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		s, err := vm.Open()
+		var detail sandboxDetail
+		if err == nil && vm.ValidName(name) {
+			detail, err = sandboxDetails(s, name)
+		}
+		if (err == nil && !vm.ValidName(name)) || clierr.Of(err) == clierr.UnknownInstance {
+			apiJSON(w, http.StatusNotFound, apiError{clierr.UnknownInstance, fmt.Sprintf("no sandbox named %q", name)})
+			return
+		}
+		if err != nil {
+			apiJSON(w, http.StatusInternalServerError, apiError{clierr.Of(err), err.Error()})
+			return
+		}
+		apiJSON(w, http.StatusOK, detail)
+	})
+	// Exports outlive their sandbox, so this answers for destroyed names too, like exports NAME --json.
+	mux.HandleFunc("GET /api/v1/sandboxes/{name}/exports", func(w http.ResponseWriter, r *http.Request) {
+		s, err := vm.Open()
+		rows := []workspace.ExportGeneration{}
+		if err == nil && vm.ValidName(r.PathValue("name")) {
+			rows, err = workspace.ListExports(s.Home, r.PathValue("name"))
+		}
+		if err != nil {
+			apiJSON(w, http.StatusInternalServerError, apiError{clierr.Of(err), err.Error()})
+			return
+		}
+		apiJSON(w, http.StatusOK, rows)
+	})
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		apiJSON(w, http.StatusNotFound, apiError{clierr.InvalidInput, "unknown API endpoint " + r.Method + " " + r.URL.Path})
 	})
 	return mux
+}
+
+// sandboxDetail is the inspect --json document plus what the detail page shows beside it.
+// Unavailable maps a field name to why it could not be read.
+type sandboxDetail struct {
+	instanceInspection
+	BootStage             string            `json:"boot_stage"`
+	OverlayAllocatedBytes int64             `json:"overlay_allocated_bytes"`
+	LatestVerifiedExport  string            `json:"latest_verified_export"`
+	SSHConfig             string            `json:"ssh_config"`
+	Unavailable           map[string]string `json:"unavailable,omitempty"`
+}
+
+// sandboxDetails reads saved state like inspect and browse do; it never starts or locks the sandbox.
+func sandboxDetails(s vm.Store, name string) (sandboxDetail, error) {
+	sp, err := s.Read(name)
+	if err != nil {
+		return sandboxDetail{}, err
+	}
+	detail := sandboxDetail{instanceInspection: inspection(s, sp), BootStage: s.BootStage(sp), Unavailable: map[string]string{}}
+	if detail.OverlayAllocatedBytes, err = s.OverlayAllocatedBytes(sp); err != nil {
+		detail.Unavailable["overlay_allocated_bytes"] = err.Error()
+	}
+	if detail.LatestVerifiedExport, err = workspace.LatestVerifiedExport(s.Home, name, sp.ID); err != nil {
+		detail.Unavailable["latest_verified_export"] = err.Error()
+	}
+	var config strings.Builder
+	if err := s.WriteSSHConfig(sp, &config); err != nil {
+		detail.Unavailable["ssh_config"] = err.Error()
+	}
+	detail.SSHConfig = config.String()
+	// A concurrent destroy and create can reuse the name while the details are read.
+	if current, err := s.Read(name); err != nil {
+		return sandboxDetail{}, err
+	} else if current.ID != sp.ID {
+		return sandboxDetail{}, clierr.With(fmt.Errorf("sandbox %s changed while it was read", name), clierr.UnknownInstance)
+	}
+	return detail, nil
 }
 
 type apiError struct {
