@@ -160,10 +160,7 @@ func TestDashboardInBrowser(t *testing.T) {
 			t.Errorf("inspect section %q lacks the forwards", inspect)
 		}
 		b.eval(t, `location.hash = "#/sandboxes/gone"`)
-		b.waitFor(t, `ui.text().includes("This sandbox does not exist.")`)
-		if text := b.eval(t, `ui.text()`).(string); !strings.Contains(text, "instance bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, HEAD abcdef012345") {
-			t.Errorf("surviving exports missing from %q", text)
-		}
+		b.waitFor(t, `ui.text().includes("This sandbox does not exist.") && ui.text().includes("instance bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, HEAD abcdef012345")`)
 	})
 
 	t.Run("logs", func(t *testing.T) {
@@ -369,11 +366,12 @@ func (b *browser) eval(t *testing.T, expression string) any {
 	return reply.Result.Value
 }
 
-// waitFor polls condition until it is true; the app loads asynchronously and polls the API.
+// waitFor polls condition until it is true. The page may still be parsing and the app loads asynchronously,
+// so a condition that throws counts as not yet true.
 func (b *browser) waitFor(t *testing.T, condition string) {
 	t.Helper()
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if b.eval(t, "Boolean("+condition+")") == true {
+		if b.eval(t, "(() => { try { return Boolean("+condition+"); } catch { return false; } })()") == true {
 			return
 		}
 	}
