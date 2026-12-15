@@ -141,6 +141,87 @@ function showDetail(box) {
   ]);
   fill(document.getElementById("detail-inspect"), Object.entries(box).filter(([key]) => !detailOnlyFields.includes(key)));
   document.getElementById("copy-ssh").disabled = !box.ssh_config;
+  loadForwards(box);
+}
+
+// Port forwards are the managed forwards of forward NAME --list, --project, and --stop.
+async function forwardRequest(method, path) {
+  const response = await fetch("/api/v1/" + path, { method, headers: { Accept: "application/json" } });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.message || response.statusText);
+  }
+}
+
+function forwardButton(text, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = text;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const status = document.getElementById("forwards-status");
+    try {
+      status.textContent = await action();
+    } catch (error) {
+      status.textContent = `${text} failed: ${error.message}`;
+    }
+    loadForwards(detail, true);
+  });
+  return button;
+}
+
+async function loadForwards(box, keepStatus) {
+  const status = document.getElementById("forwards-status");
+  const path = `sandboxes/${encodeURIComponent(box.name)}/forwards`;
+  let active = [];
+  if (!box.running) {
+    status.textContent = "Start the sandbox to forward its ports.";
+  } else {
+    try {
+      active = (await api(path)).items || [];
+      if (!keepStatus) {
+        status.textContent = active.length ? "" : "No active managed forwards.";
+      }
+    } catch (error) {
+      status.textContent = `Cannot list forwards: ${error.message}`;
+    }
+  }
+  if (detail !== box) {
+    return;
+  }
+  document.querySelector("#forwards-active tbody").replaceChildren(...active.map((forward) => {
+    const row = document.createElement("tr");
+    const link = document.createElement("a");
+    link.href = `http://127.0.0.1:${forward.host_port}/`;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = `127.0.0.1:${forward.host_port}`;
+    const stop = forwardButton("Stop", async () => {
+      await forwardRequest("DELETE", `${path}/${encodeURIComponent(forward.id)}`);
+      return `Stopped ${forward.name}.`;
+    });
+    for (const content of [forward.name, link, String(forward.guest_port), stop]) {
+      const cell = document.createElement("td");
+      cell.append(content);
+      row.append(cell);
+    }
+    return row;
+  }));
+  document.getElementById("forwards-active").hidden = active.length === 0;
+  const project = Object.entries(box.forwards || {}).sort(([a], [b]) => a.localeCompare(b));
+  document.getElementById("forwards-project").replaceChildren(...project.map(([label, port]) => {
+    const item = document.createElement("li");
+    const start = forwardButton("Start", async () => {
+      await forwardRequest("POST", `${path}/project/${encodeURIComponent(label)}`);
+      return `Started ${label}.`;
+    });
+    start.disabled = !box.running || active.some((forward) => forward.name === label);
+    item.append(`${label} (guest port ${port}) `, start);
+    return item;
+  }));
+  if (project.length === 0) {
+    document.getElementById("forwards-project").replaceChildren(Object.assign(document.createElement("li"), { textContent: "karibako.toml declares no forwards." }));
+  }
 }
 
 async function loadDetail(name) {

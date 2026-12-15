@@ -113,6 +113,7 @@ func dashboardAPI() http.Handler {
 			apiJSON(w, http.StatusBadRequest, apiError{clierr.InvalidInput, "type the sandbox name to discard its unexported work"})
 		}
 	})
+	dashboardForwards(mux)
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		apiJSON(w, http.StatusNotFound, apiError{clierr.InvalidInput, "unknown API endpoint " + r.Method + " " + r.URL.Path})
 	})
