@@ -298,8 +298,10 @@ jobs:
         # Intel exercises two software recovery boots before forwarding, export and teardown.
         # The test waits for the host load to drop before each boot, and its watchdog prints
         # host processes and guest logs and fails a minute or more before this limit.
+        # Intel guests get one vCPU: nested HVF on the hosted runner occasionally freezes the
+        # whole runner, and fewer vCPUs mean fewer nested VM exits and IPIs.
         timeout-minutes: ${{ matrix.arch == 'amd64' && 30 || 12 }}
-        run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --sequential --budget ${{ matrix.arch == 'amd64' && 1560 || 600 }}
+        run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --sequential --budget ${{ matrix.arch == 'amd64' && '1560 --cpus 1' || '600' }}
       - name: Verify image pull and doctor diagnostics without nested HVF
         if: needs.changes.outputs.vm == 'true' && steps.probe.outputs.hv != '1'
         timeout-minutes: 5
