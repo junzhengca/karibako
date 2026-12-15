@@ -1411,7 +1411,7 @@ Browse local sandboxes interactively and inspect their resources and latest expo
 karibako dashboard [--port PORT] [--no-open] [--host ADDRESS] [--unsafe-allow-remote]
 ```
 
-Serve the web dashboard on loopback, print a one-time sign-in URL, and open it in the default browser. Only that browser session can use the dashboard. It lists every sandbox with the same data as `list --json` and updates every few seconds. Selecting a sandbox shows its `inspect --json` fields, overlay disk usage, and latest verified export without starting it. Ctrl-C stops the server.
+Serve the web dashboard on loopback, print a one-time sign-in URL, and open it in the default browser. Only that browser session can use the dashboard. It lists every sandbox with the same data as `list --json` and updates every few seconds. Selecting a sandbox shows its `inspect --json` fields, overlay disk usage, and latest verified export without starting it, and starts, stops, or destroys it behind the same guard as `destroy`. Ctrl-C stops the server.
 
 | Flag | Default | Description |
 | --- | --- | --- |

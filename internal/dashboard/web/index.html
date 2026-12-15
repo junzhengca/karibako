@@ -40,6 +40,17 @@
 <h3>Inspect</h3>
 <dl id="detail-inspect"></dl>
 </section>
+<section id="lifecycle">
+<h3>Lifecycle</h3>
+<p><button type="button" id="lifecycle-start">Start</button> <button type="button" id="lifecycle-stop">Stop</button> <button type="button" id="lifecycle-destroy">Destroy…</button></p>
+<p id="lifecycle-status" role="status"></p>
+<div id="destroy-guard" hidden>
+<p id="destroy-summary"></p>
+<ul id="destroy-blockers"></ul>
+<p><button type="button" id="destroy-export">Export first</button> <button type="button" id="destroy-confirm">Destroy</button> <button type="button" id="destroy-cancel">Cancel</button></p>
+<p id="destroy-discard" hidden><label>Type the sandbox name to discard this work <input id="destroy-name" autocomplete="off" spellcheck="false"></label> <button type="button" id="destroy-discard-confirm" disabled>Discard and destroy</button></p>
+</div>
+</section>
 </div>
 <div id="detail-missing" hidden>
 <p>This sandbox does not exist. It may have been destroyed.</p>

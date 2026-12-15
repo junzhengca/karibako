@@ -198,6 +198,82 @@ async function copy(text, what) {
   }
 }
 
+// Lifecycle actions run the CLI's own start, stop, export, and guarded destroy on the server.
+async function post(path, form) {
+  const response = await fetch("/api/v1/" + path, { method: "POST", headers: { Accept: "application/json" }, body: new URLSearchParams(form || {}) });
+  const body = await response.json();
+  if (!response.ok) {
+    throw new Error(body.message || response.statusText);
+  }
+  return body;
+}
+
+// Buttons stay disabled while a request runs, so one click cannot queue a second operation.
+async function lifecycle(action, pending, form) {
+  const name = detail.name;
+  const status = document.getElementById("lifecycle-status");
+  const buttons = document.querySelectorAll("#lifecycle button");
+  buttons.forEach((button) => { button.disabled = true; });
+  status.textContent = pending;
+  try {
+    const result = await post(`sandboxes/${encodeURIComponent(name)}/${action}`, form);
+    status.textContent = `${pending.replace("…", "")}: done.`;
+    return result;
+  } catch (error) {
+    status.textContent = `${pending.replace("…", "")} failed: ${error.message}`;
+    return null;
+  } finally {
+    buttons.forEach((button) => { button.disabled = false; });
+    document.getElementById("destroy-discard-confirm").disabled = document.getElementById("destroy-name").value !== name;
+    if (location.hash === detailHash(name)) {
+      route();
+    }
+  }
+}
+
+async function checkDestroy() {
+  const guard = document.getElementById("destroy-guard");
+  guard.hidden = true;
+  const check = await lifecycle("destroy-check", "Starting the sandbox to check for unexported work…");
+  if (!check) {
+    return;
+  }
+  const lost = check.blockers || [];
+  document.getElementById("destroy-summary").textContent = lost.length ? "Destroying now would lose:" : "Nothing would be lost.";
+  document.getElementById("destroy-blockers").replaceChildren(...lost.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
+  document.getElementById("destroy-export").hidden = lost.length === 0;
+  document.getElementById("destroy-confirm").hidden = lost.length !== 0;
+  document.getElementById("destroy-discard").hidden = lost.length === 0;
+  document.getElementById("destroy-name").value = "";
+  document.getElementById("destroy-discard-confirm").disabled = true;
+  guard.hidden = false;
+}
+
+async function destroy(form) {
+  if (await lifecycle("destroy", "Destroying…", form)) {
+    location.hash = "#";
+  }
+}
+
+document.getElementById("lifecycle-start").addEventListener("click", () => lifecycle("start", "Starting…"));
+document.getElementById("lifecycle-stop").addEventListener("click", () => lifecycle("stop", "Stopping…"));
+document.getElementById("lifecycle-destroy").addEventListener("click", checkDestroy);
+document.getElementById("destroy-export").addEventListener("click", async () => {
+  if (await lifecycle("export", "Exporting…")) {
+    checkDestroy();
+  }
+});
+document.getElementById("destroy-confirm").addEventListener("click", () => destroy());
+document.getElementById("destroy-cancel").addEventListener("click", () => { document.getElementById("destroy-guard").hidden = true; });
+document.getElementById("destroy-name").addEventListener("input", (event) => {
+  document.getElementById("destroy-discard-confirm").disabled = event.target.value !== detail.name;
+});
+document.getElementById("destroy-discard-confirm").addEventListener("click", () => destroy({ discard: document.getElementById("destroy-name").value }));
+window.addEventListener("hashchange", () => {
+  document.getElementById("destroy-guard").hidden = true;
+  document.getElementById("lifecycle-status").textContent = "";
+});
+
 function route() {
   const match = location.hash.match(/^#\/sandboxes\/([^/]+)$/);
   document.getElementById("fleet").hidden = Boolean(match);

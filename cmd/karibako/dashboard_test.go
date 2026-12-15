@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/junzhengca/karibako/internal/clierr"
+	"github.com/junzhengca/karibako/internal/vm"
 )
 
 func TestDashboardServesAppAndAPIUntilCancelled(t *testing.T) {
@@ -217,5 +219,60 @@ func TestDashboardSandboxDetailMatchesInspectJSON(t *testing.T) {
 	exports, _ := get("sandboxes/gone-box/exports", http.StatusOK)["items"].([]any)
 	if len(exports) != 1 || exports[0].(map[string]any)["id"] != hex.EncodeToString(sum[:]) {
 		t.Fatalf("surviving exports = %v", exports)
+	}
+}
+
+func TestDashboardLifecycleActionsUseCLIGuardAndLocks(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	t.Setenv("KARIBAKO_HOME", home)
+	api := dashboardAPI()
+	post := func(path, body string, want int) apiError {
+		t.Helper()
+		request := httptest.NewRequest("POST", "/api/v1/sandboxes/"+path, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		var failure apiError
+		if response.Code != want || json.Unmarshal(response.Body.Bytes(), &failure) != nil {
+			t.Fatalf("POST %s = %d %s, want %d", path, response.Code, response.Body, want)
+		}
+		return failure
+	}
+	s, err := vm.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "instances", "box")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// An unimported workspace cannot be checked, so only a typed discard may destroy it.
+	record := `{"name":"box","id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cpus":2,"memory_mib":2048}`
+	if err := os.WriteFile(filepath.Join(dir, "instance.json"), []byte(record), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := post("missing/stop", "", http.StatusNotFound); got.Code != clierr.UnknownInstance {
+		t.Fatalf("stop missing = %+v", got)
+	}
+	release, err := s.SessionOperation("box", "exec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := post("box/stop", "", http.StatusConflict); got.Code != clierr.BusyLock || !strings.Contains(got.Message, fmt.Sprintf("exec PID %d", os.Getpid())) {
+		t.Fatalf("stop while busy = %+v", got)
+	}
+	release()
+	if got := post("box/destroy", "", http.StatusInternalServerError); !strings.Contains(got.Message, "workspace state unknown") {
+		t.Fatalf("guarded destroy = %+v", got)
+	}
+	if got := post("box/destroy", "discard=other", http.StatusBadRequest); got.Code != clierr.InvalidInput {
+		t.Fatalf("discard with the wrong name = %+v", got)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("refused destroy removed the sandbox: %v", err)
+	}
+	post("box/destroy", "discard=box", http.StatusOK)
+	if _, err := s.Read("box"); clierr.Of(err) != clierr.UnknownInstance {
+		t.Fatalf("sandbox after discard: %v", err)
 	}
 }

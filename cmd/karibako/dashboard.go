@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -97,6 +98,21 @@ func dashboardAPI() http.Handler {
 		}
 		apiJSON(w, http.StatusOK, rows)
 	})
+	mux.HandleFunc("POST /api/v1/sandboxes/{name}/start", lifecycleAction([]string{"start"}))
+	mux.HandleFunc("POST /api/v1/sandboxes/{name}/stop", lifecycleAction([]string{"stop"}))
+	mux.HandleFunc("POST /api/v1/sandboxes/{name}/export", lifecycleAction([]string{"export", "--json"}))
+	// The guard needs a running guest, so the check starts the sandbox first, as destroy does.
+	mux.HandleFunc("POST /api/v1/sandboxes/{name}/destroy-check", lifecycleAction([]string{"start"}, []string{"destroy", "--check", "--json"}))
+	mux.HandleFunc("POST /api/v1/sandboxes/{name}/destroy", func(w http.ResponseWriter, r *http.Request) {
+		switch r.FormValue("discard") {
+		case "":
+			lifecycleAction([]string{"destroy"})(w, r)
+		case r.PathValue("name"):
+			lifecycleAction([]string{"destroy", "--discard"})(w, r)
+		default:
+			apiJSON(w, http.StatusBadRequest, apiError{clierr.InvalidInput, "type the sandbox name to discard its unexported work"})
+		}
+	})
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		apiJSON(w, http.StatusNotFound, apiError{clierr.InvalidInput, "unknown API endpoint " + r.Method + " " + r.URL.Path})
 	})
@@ -139,6 +155,46 @@ func sandboxDetails(s vm.Store, name string) (sandboxDetail, error) {
 		return sandboxDetail{}, clierr.With(fmt.Errorf("sandbox %s changed while it was read", name), clierr.UnknownInstance)
 	}
 	return detail, nil
+}
+
+// lifecycleAction runs CLI commands in process on the sandbox named in the path, so the dashboard takes the
+// same locks, runs the same destroy guard, and reports the same errors as the CLI. A busy lock names its holder.
+func lifecycleAction(commands ...[]string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		if !vm.ValidName(name) {
+			apiJSON(w, http.StatusNotFound, apiError{clierr.UnknownInstance, fmt.Sprintf("no sandbox named %q", name)})
+			return
+		}
+		// A closed tab must not interrupt a half-finished stop or destroy.
+		ctx := context.WithoutCancel(r.Context())
+		var out bytes.Buffer
+		for _, command := range commands {
+			out.Reset()
+			if err := cli(ctx, append([]string{command[0], name}, command[1:]...), nil, &out, io.Discard); err != nil {
+				apiJSON(w, apiStatus(clierr.Of(err)), apiError{clierr.Of(err), err.Error()})
+				return
+			}
+		}
+		if out.Len() == 0 {
+			apiJSON(w, http.StatusOK, map[string]string{"name": name})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(out.Bytes())
+	}
+}
+
+func apiStatus(code clierr.Code) int {
+	switch code {
+	case clierr.UnknownInstance:
+		return http.StatusNotFound
+	case clierr.BusyLock, clierr.DirtyDestroy:
+		return http.StatusConflict
+	case clierr.InvalidInput:
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
 }
 
 type apiError struct {
