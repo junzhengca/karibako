@@ -508,8 +508,14 @@ exit 1""", "echo", echo)
             elapsed = time.monotonic() - started
         assert proc.returncode != 0 and elapsed < 10, (proc.returncode, elapsed, stderr)
         assert b"karibako-leader-" not in stderr, stderr
-        alive = guest("one", "sh", "-c", 'for p; do kill -0 "$p" 2>/dev/null && echo "$p"; done; :', "alive", *pids)
-        assert not alive, alive
+        # kill(2) returns before SIGKILL lands, and init reaps the orphaned sleep later;
+        # a zombie still answers kill -0, so poll and count state Z as gone.
+        deadline = time.monotonic() + 10
+        while alive := guest("one", "sh", "-c", 'for p; do kill -0 "$p" 2>/dev/null || continue; '
+                             'case $(cat "/proc/$p/stat" 2>/dev/null) in *") Z "*) ;; *) echo "$p" ;; esac; done; :',
+                             "alive", *pids):
+            assert time.monotonic() < deadline, alive
+            time.sleep(0.2)
 
         export = Path(os.fsdecode(cli("export", "one", "--commits", "--artifacts")))
         assert export == home / "exports/one"
