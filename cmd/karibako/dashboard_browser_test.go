@@ -25,7 +25,8 @@ import (
 
 // fixtureAPI replays the recorded documents in testdata/dashboard in place of dashboardAPI, so browser tests
 // need no VMs. It is defined only in this test file, so no CLI flag or release build can select it.
-// GET and POST /api/v1/P answer testdata/dashboard/P.json; a path with no file answers 404 like a missing sandbox.
+// GET and POST /api/v1/P answer testdata/dashboard/P.json, and P?source=S answers the text log P/S.log.
+// A path with no recording answers 404, as a missing sandbox does.
 type fixtureAPI struct {
 	mu    sync.Mutex
 	posts []string // "PATH?FORM" for every POST, in order
@@ -39,12 +40,16 @@ func (f *fixtureAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.posts = append(f.posts, path+"?"+r.PostForm.Encode())
 		f.mu.Unlock()
 	}
-	body, err := os.ReadFile(filepath.Join("testdata", "dashboard", filepath.FromSlash(path)+".json"))
+	file, kind := filepath.FromSlash(path)+".json", "application/json"
+	if source := r.URL.Query().Get("source"); source != "" {
+		file, kind = filepath.Join(filepath.FromSlash(path), source+".log"), "text/plain; charset=utf-8"
+	}
+	body, err := os.ReadFile(filepath.Join("testdata", "dashboard", file))
 	if err != nil {
-		apiJSON(w, http.StatusNotFound, apiError{clierr.UnknownInstance, "no fixture for " + path})
+		apiJSON(w, http.StatusNotFound, apiError{clierr.UnknownInstance, "no fixture for " + r.URL.String()})
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", kind)
 	_, _ = w.Write(body)
 }
 
@@ -72,6 +77,14 @@ func TestDashboardFixturesMatchAPITypes(t *testing.T) {
 		"sandboxes/gone/exports.json": &struct {
 			envelope
 			Items []workspace.ExportGeneration `json:"items"`
+		}{},
+		"sandboxes/web/exports.json": &struct {
+			envelope
+			Items []workspace.ExportGeneration `json:"items"`
+		}{},
+		"sandboxes/web/exports/" + strings.Repeat("2", 64) + ".json": &struct {
+			envelope
+			exportReviewDoc
 		}{},
 	} {
 		data, err := os.ReadFile(filepath.Join("testdata", "dashboard", path))
@@ -101,66 +114,109 @@ func TestDashboardInBrowser(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	b := startBrowser(t, auth.LaunchURL())
+
+	// Find controls the way a user does, by visible headings, labels, and button text, not by markup details.
+	b := startBrowser(t, auth.LaunchURL(), `globalThis.ui ??= {
+		text: () => document.body.innerText,
+		visible: (e) => Boolean(e) && !e.closest("[hidden]"),
+		section: (heading) => [...document.querySelectorAll("h2, h3")].find((h) => h.textContent.trim() === heading && ui.visible(h))?.closest("section"),
+		field: (label) => [...document.querySelectorAll("label")].find((l) => l.textContent.trim().startsWith(label) && ui.visible(l))?.control,
+		button: (text) => [...document.querySelectorAll("button, a")].find((e) => (e.textContent.trim() === text || e.title === text) && ui.visible(e)),
+		set: (label, value) => {
+			const field = ui.field(label);
+			field.value = value;
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+			field.dispatchEvent(new Event("change", { bubbles: true }));
+		},
+		rows: (heading) => [...ui.section(heading).querySelector("tbody").rows].map((row) => [...row.cells].map((cell) => cell.textContent).join("|")),
+		names: () => ui.rows("Sandboxes").map((row) => row.split("|")[0]).join(),
+	}`)
 
 	t.Run("fleet", func(t *testing.T) {
-		b.waitFor(t, `document.querySelectorAll("#sandboxes tbody tr").length === 3`)
-		row := b.eval(t, `[...document.querySelector("#sandboxes tbody tr").cells].map((cell) => cell.textContent).join("|")`)
-		if !strings.HasPrefix(row.(string), "web|running|ready|ticket=352|/src/web|0123456789ab|4 vCPU, 4096 MiB, 32 GiB|") {
+		b.waitFor(t, `ui.section("Sandboxes") && ui.names() === "web,api,scratch"`)
+		if row := b.eval(t, `ui.rows("Sandboxes")[0]`).(string); !strings.HasPrefix(row, "web|running|ready|ticket=352|/src/web|0123456789ab|4 vCPU, 4096 MiB, 32 GiB|") {
 			t.Fatalf("first row = %q", row)
 		}
-		b.eval(t, `document.getElementById("label").value = "ticket=180"; document.getElementById("filters").dispatchEvent(new Event("input"))`)
-		b.waitFor(t, `[...document.querySelectorAll("#sandboxes tbody tr td:first-child")].map((cell) => cell.textContent).join() === "api"`)
-		b.eval(t, `document.getElementById("label").value = ""; document.getElementById("state").value = "running"; document.getElementById("filters").dispatchEvent(new Event("input"))`)
-		b.waitFor(t, `[...document.querySelectorAll("#sandboxes tbody tr td:first-child")].map((cell) => cell.textContent).join() === "web"`)
-		b.eval(t, `document.getElementById("search").value = "nothing"; document.getElementById("filters").dispatchEvent(new Event("input"))`)
-		b.waitFor(t, `!document.getElementById("empty").hidden`)
+		b.eval(t, `ui.set("Label", "ticket=180")`)
+		b.waitFor(t, `ui.names() === "api"`)
+		b.eval(t, `ui.set("Label", ""); ui.set("State", "running")`)
+		b.waitFor(t, `ui.names() === "web"`)
+		b.eval(t, `ui.set("Name", "nothing")`)
+		b.waitFor(t, `ui.names() === "" && ui.text().includes("No sandboxes match.")`)
+		b.eval(t, `ui.set("Name", ""); ui.set("State", "")`)
+		b.waitFor(t, `ui.names() === "web,api,scratch"`)
 	})
 
 	t.Run("detail", func(t *testing.T) {
-		b.eval(t, `document.getElementById("filters").reset(); document.getElementById("filters").dispatchEvent(new Event("input"))`)
-		b.waitFor(t, `document.querySelector('#sandboxes a[href="#/sandboxes/web"]')`)
-		b.eval(t, `document.querySelector('#sandboxes a[href="#/sandboxes/web"]').click()`)
-		b.waitFor(t, `!document.getElementById("detail-found").hidden && document.getElementById("fleet").hidden`)
-		summary := b.eval(t, `document.getElementById("detail-summary").textContent`).(string)
+		b.eval(t, `ui.button("web").click()`)
+		b.waitFor(t, `ui.section("Overview") && !ui.section("Sandboxes")`)
+		summary := b.eval(t, `ui.section("Overview").innerText`).(string)
 		for _, want := range []string{"running", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "unavailable: overlay disk not found", "4 vCPU, 4096 MiB, 32 GiB disk limit"} {
 			if !strings.Contains(summary, want) {
-				t.Errorf("summary %q lacks %q", summary, want)
+				t.Errorf("overview %q lacks %q", summary, want)
 			}
 		}
-		if inspect := b.eval(t, `document.getElementById("detail-inspect").textContent`).(string); !strings.Contains(inspect, `{"8080":80}`) {
+		if inspect := b.eval(t, `ui.section("Inspect").innerText`).(string); !strings.Contains(inspect, `{"8080":80}`) {
 			t.Errorf("inspect section %q lacks the forwards", inspect)
 		}
 		b.eval(t, `location.hash = "#/sandboxes/gone"`)
-		b.waitFor(t, `!document.getElementById("detail-missing").hidden`)
-		if exports := b.eval(t, `document.getElementById("detail-exports").textContent`).(string); !strings.Contains(exports, "HEAD abcdef012345") {
-			t.Errorf("surviving exports = %q", exports)
+		b.waitFor(t, `ui.text().includes("This sandbox does not exist.")`)
+		if text := b.eval(t, `ui.text()`).(string); !strings.Contains(text, "instance bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, HEAD abcdef012345") {
+			t.Errorf("surviving exports missing from %q", text)
+		}
+	})
+
+	t.Run("logs", func(t *testing.T) {
+		b.eval(t, `location.hash = "#/sandboxes/web"`)
+		// Guest output is shown as text, so markup in a log line never becomes an element.
+		b.waitFor(t, `ui.section("Logs")?.innerText.includes("Booting Karibako guest\nkaribako-guest login: <b>not markup</b>")`)
+		if elements := b.eval(t, `ui.section("Logs").querySelectorAll("b").length`); elements != 0.0 {
+			t.Fatalf("a log line became %v elements", elements)
+		}
+		b.eval(t, `ui.set("Source", "supervisor")`)
+		b.waitFor(t, `ui.section("Logs").innerText.includes("supervisor: guest bridge ready") && !ui.section("Logs").innerText.includes("Booting")`)
+	})
+
+	t.Run("export review", func(t *testing.T) {
+		generation := strings.Repeat("2", 64)
+		b.waitFor(t, `ui.button("Review export `+generation+`")`)
+		b.eval(t, `ui.button("Review export `+generation+`").click()`)
+		b.waitFor(t, `ui.text().includes("Export 222222222222")`)
+		exports := b.eval(t, `ui.section("Exports").innerText`).(string)
+		for _, want := range []string{"verified", "Render the greeting", "-<p>Hello</p>", `+<script>document.title = "injected"</script>`} {
+			if !strings.Contains(exports, want) {
+				t.Errorf("export review %q lacks %q", exports, want)
+			}
+		}
+		// The diff is text: its script line must not run or become an element.
+		if injected := b.eval(t, `document.title === "injected" || ui.section("Exports").querySelector("script") !== null`); injected != false {
+			t.Fatal("the diff was rendered as markup")
 		}
 	})
 
 	t.Run("guarded destroy", func(t *testing.T) {
-		b.eval(t, `location.hash = "#/sandboxes/web"`)
-		b.waitFor(t, `!document.getElementById("detail-found").hidden && document.getElementById("detail-name").textContent === "web"`)
-		b.eval(t, `document.getElementById("lifecycle-destroy").click()`)
-		b.waitFor(t, `!document.getElementById("destroy-guard").hidden`)
-		if blockers := b.eval(t, `document.getElementById("destroy-blockers").children.length`); blockers != 2.0 {
-			t.Fatalf("listed %v blockers", blockers)
+		b.eval(t, `ui.button("Destroy…").click()`)
+		b.waitFor(t, `ui.text().includes("Destroying now would lose:")`)
+		lifecycle := b.eval(t, `ui.section("Lifecycle").innerText`).(string)
+		for _, want := range []string{"working tree changes.", "unexported Git commits or refs."} {
+			if !strings.Contains(lifecycle, want) {
+				t.Errorf("guard %q lacks %q", lifecycle, want)
+			}
 		}
-		if shown := b.eval(t, `[document.getElementById("destroy-confirm").hidden, document.getElementById("destroy-discard-confirm").disabled]`); fmt.Sprint(shown) != "[true true]" {
-			t.Fatalf("plain destroy hidden, discard disabled = %v", shown)
+		if shown := b.eval(t, `[Boolean(ui.button("Destroy")), ui.button("Discard and destroy").disabled]`); fmt.Sprint(shown) != "[false true]" {
+			t.Fatalf("plain destroy offered, discard disabled = %v", shown)
 		}
-		typed := `(name) => { const input = document.getElementById("destroy-name"); input.value = name; input.dispatchEvent(new Event("input")); return document.getElementById("destroy-discard-confirm").disabled; }`
-		if disabled := b.eval(t, "("+typed+`)("we")`); disabled != true {
+		if disabled := b.eval(t, `ui.set("Type the sandbox name", "we"); ui.button("Discard and destroy").disabled`); disabled != true {
 			t.Fatal("discard enabled before the full name was typed")
 		}
-		if disabled := b.eval(t, "("+typed+`)("web")`); disabled != false {
+		if disabled := b.eval(t, `ui.set("Type the sandbox name", "web"); ui.button("Discard and destroy").disabled`); disabled != false {
 			t.Fatal("discard still disabled after typing the name")
 		}
 		if got := api.posted(); !slices.Equal(got, []string{"sandboxes/web/destroy-check?"}) {
 			t.Fatalf("posted before confirming: %q", got)
 		}
-		b.eval(t, `document.getElementById("destroy-discard-confirm").click()`)
-		b.waitFor(t, `!document.getElementById("fleet").hidden && document.getElementById("detail").hidden`)
+		b.eval(t, `ui.button("Discard and destroy").click()`)
+		b.waitFor(t, `ui.section("Sandboxes") && !ui.section("Lifecycle")`)
 		if got := api.posted(); !slices.Equal(got, []string{"sandboxes/web/destroy-check?", "sandboxes/web/destroy?discard=web"}) {
 			t.Fatalf("posted %q", got)
 		}
@@ -174,11 +230,12 @@ type browser struct {
 	read    *bufio.Reader
 	id      int
 	session string
+	prelude string
 }
 
-// startBrowser opens url in headless Chrome, or skips when no browser is installed. Set KARIBAKO_TEST_BROWSER
-// to a browser command to require the tests, as CI does.
-func startBrowser(t *testing.T, url string) *browser {
+// startBrowser opens url in headless Chrome, with prelude run before every evaluation, or skips when no browser is
+// installed. Set KARIBAKO_TEST_BROWSER to a browser command to require the tests, as CI does.
+func startBrowser(t *testing.T, url, prelude string) *browser {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the DevTools pipe needs extra file descriptors, which Windows does not pass")
@@ -220,7 +277,7 @@ func startBrowser(t *testing.T, url string) *browser {
 	}
 	toChrome.Close()
 	fromChrome.Close()
-	b := &browser{send: send, receive: receive, read: bufio.NewReader(receive)}
+	b := &browser{send: send, receive: receive, read: bufio.NewReader(receive), prelude: prelude}
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
@@ -305,7 +362,7 @@ func (b *browser) eval(t *testing.T, expression string) any {
 			} `json:"exception"`
 		} `json:"exceptionDetails"`
 	}
-	b.call(t, "Runtime.evaluate", map[string]any{"expression": expression, "awaitPromise": true, "returnByValue": true}, &reply)
+	b.call(t, "Runtime.evaluate", map[string]any{"expression": b.prelude + ";\n" + expression, "awaitPromise": true, "returnByValue": true}, &reply)
 	if reply.ExceptionDetails != nil {
 		t.Fatalf("%s: %s", expression, reply.ExceptionDetails.Exception.Description)
 	}
@@ -320,5 +377,5 @@ func (b *browser) waitFor(t *testing.T, condition string) {
 			return
 		}
 	}
-	t.Fatalf("timed out waiting for %s; page %v: %v", condition, b.eval(t, `location.href`), b.eval(t, `document.documentElement.outerHTML`))
+	t.Fatalf("timed out waiting for %s; page %v: %v", condition, b.eval(t, `location.href`), b.eval(t, `document.body?.innerText`))
 }

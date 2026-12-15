@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "items": [
+    {"id": "2222222222222222222222222222222222222222222222222222222222222222", "instance_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "head": "0123456789abcdef0123", "commits": true, "artifacts": false, "object_format": "sha1"}
+  ]
+}

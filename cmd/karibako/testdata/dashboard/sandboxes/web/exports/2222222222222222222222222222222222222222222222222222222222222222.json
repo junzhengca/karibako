@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "2222222222222222222222222222222222222222222222222222222222222222",
+  "instance_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "head": "0123456789abcdef0123",
+  "commits": true,
+  "artifacts": false,
+  "object_format": "sha1",
+  "verified": true,
+  "review": "commit 0123456789abcdef0123456789abcdef01234567\n    Render the greeting\ndiff --git a/index.html b/index.html\n--- a/index.html\n+++ b/index.html\n@@ -1 +1 @@\n-<p>Hello</p>\n+<script>document.title = \"injected\"</script>\n"
+}
