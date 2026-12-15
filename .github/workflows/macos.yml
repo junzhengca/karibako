@@ -94,7 +94,7 @@ jobs:
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     # Intel full runs take 25-42 minutes; the step limits below catch a frozen runner sooner.
-    timeout-minutes: ${{ matrix.arch == 'amd64' && needs.changes.outputs.lifecycle == 'true' && 60 || 35 }}
+    timeout-minutes: ${{ matrix.arch == 'amd64' && needs.changes.outputs.lifecycle == 'true' && 70 || 35 }}
     strategy:
       fail-fast: false
       matrix:
@@ -111,6 +111,10 @@ jobs:
         if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.bundle == 'true' || needs.changes.outputs.vm == 'true'
         with:
           go-version: '1.27.5'
+      # Spotlight indexes every build, guest disk and export, adding disk load on the Intel runner.
+      - name: Turn off Spotlight indexing
+        if: matrix.arch == 'amd64'
+        run: sudo mdutil -a -i off
       - name: Test macOS packages
         if: needs.changes.outputs.packages == 'true'
         run: |
@@ -292,8 +296,10 @@ jobs:
       - name: Run HVF sandbox lifecycle test
         if: steps.probe.outputs.hv == '1' && needs.changes.outputs.lifecycle == 'true'
         # Intel exercises two software recovery boots before forwarding, export and teardown.
-        timeout-minutes: ${{ matrix.arch == 'amd64' && 23 || 12 }}
-        run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --sequential
+        # The test waits for the host load to drop before each boot, and its watchdog prints
+        # host processes and guest logs and fails a minute or more before this limit.
+        timeout-minutes: ${{ matrix.arch == 'amd64' && 30 || 12 }}
+        run: python3 scripts/test-sandbox-linux.py "$INSTALLED_CLI" "$BASE_IMAGE" --sequential --budget ${{ matrix.arch == 'amd64' && 1560 || 600 }}
       - name: Verify image pull and doctor diagnostics without nested HVF
         if: needs.changes.outputs.vm == 'true' && steps.probe.outputs.hv != '1'
         timeout-minutes: 5
