@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/junzhengca/karibako/internal/vm"
@@ -54,27 +55,9 @@ func listSandboxes(s vm.Store, args []string, out, errout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(filepath.Join(s.Home, "instances"))
+	rows, err := listRows(s, checkout, labels, *state)
 	if err != nil {
 		return err
-	}
-	rows := []listRow{}
-	for _, e := range entries {
-		if !e.IsDir() || !vm.ValidName(e.Name()) {
-			continue
-		}
-		sp, err := s.Read(e.Name())
-		if err != nil {
-			return err
-		}
-		if !matchesProject(sp, checkout, labels) {
-			continue
-		}
-		running := s.Running(sp)
-		if (*state == "running" && !running) || (*state == "stopped" && running) {
-			continue
-		}
-		rows = append(rows, listRow{sp.Name, running, sp.Imported, sp.Labels})
 	}
 	if *asJSON {
 		return printJSON(out, rows)
@@ -92,10 +75,45 @@ func listSandboxes(s vm.Store, args []string, out, errout io.Writer) error {
 
 // listRow is one item of `list --json`; docs/schemas/v1/list.schema.json is generated from it.
 type listRow struct {
-	Name     string            `json:"name"`
-	Running  bool              `json:"running"`
-	Imported bool              `json:"imported"`
-	Labels   map[string]string `json:"labels,omitempty"`
+	Name      string            `json:"name"`
+	Running   bool              `json:"running"`
+	Imported  bool              `json:"imported"`
+	Labels    map[string]string `json:"labels,omitempty"`
+	BootStage string            `json:"boot_stage"`
+	Repo      string            `json:"repo,omitempty"`
+	Commit    string            `json:"commit,omitempty"`
+	CPUs      int               `json:"cpus"`
+	MemoryMiB int               `json:"memory_mib"`
+	DiskGiB   int               `json:"disk_gib,omitempty"`
+	CreatedAt time.Time         `json:"created_at,omitzero"`
+}
+
+// listRows reads saved state only, so stopped sandboxes are reported without starting them.
+// Both list --json and the dashboard API use it.
+func listRows(s vm.Store, checkout string, labels map[string]string, state string) ([]listRow, error) {
+	entries, err := os.ReadDir(filepath.Join(s.Home, "instances"))
+	if err != nil {
+		return nil, err
+	}
+	rows := []listRow{}
+	for _, e := range entries {
+		if !e.IsDir() || !vm.ValidName(e.Name()) {
+			continue
+		}
+		sp, err := s.Read(e.Name())
+		if err != nil {
+			return nil, err
+		}
+		if !matchesProject(sp, checkout, labels) {
+			continue
+		}
+		running := s.Running(sp)
+		if (state == "running" && !running) || (state == "stopped" && running) {
+			continue
+		}
+		rows = append(rows, listRow{sp.Name, running, sp.Imported, sp.Labels, s.BootStage(sp), sp.Repo, sp.InitialHEAD, sp.CPUs, sp.MemoryMiB, sp.DiskGiB, sp.CreatedAt})
+	}
+	return rows, nil
 }
 
 func resolveRepoFilter(repo string) (string, error) {

@@ -133,7 +133,7 @@ func prepareRestoreDirectory(destination string) (string, error) {
 }
 
 func (s Store) publishRestore(ctx context.Context, stage, destination string, sp Spec, backing checkpointBacking, packs []project.PackPin) (Spec, error) {
-	sp.Name, sp.ID, sp.Services = filepath.Base(destination), newID(), nil
+	sp.Name, sp.ID, sp.Services, sp.CreatedAt = filepath.Base(destination), newID(), nil, time.Now().UTC()
 	if sp.IsWindowsGuest() {
 		if err := s.rekeyWindowsRestore(ctx, stage, sp, backing); err != nil {
 			return Spec{}, err

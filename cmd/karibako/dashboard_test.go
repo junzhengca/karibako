@@ -9,10 +9,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/junzhengca/karibako/internal/clierr"
 )
@@ -99,5 +102,53 @@ func TestDashboardRefusesRemoteAddressWithoutUnsafeFlag(t *testing.T) {
 	var stderr strings.Builder
 	if got := runCLI(t.Context(), []string{"--error-format=json", "dashboard", "--no-open", "--host", "0.0.0.0"}, nil, io.Discard, &stderr); got != 125 || !strings.Contains(stderr.String(), `"code":"invalid_input"`) {
 		t.Fatalf("status %d, stderr %q", got, stderr.String())
+	}
+}
+
+func TestDashboardSandboxesMatchListJSON(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	t.Setenv("KARIBAKO_HOME", home)
+	api := dashboardAPI()
+	get := func() string {
+		t.Helper()
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/sandboxes", nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/sandboxes = %d %s", response.Code, response.Body)
+		}
+		return response.Body.String()
+	}
+	if body := get(); !strings.Contains(body, `"items": []`) {
+		t.Fatalf("new data home = %s", body)
+	}
+	dir := filepath.Join(home, "instances", "stopped-box")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	record := `{"name":"stopped-box","id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cpus":2,"memory_mib":2048,"imported":true,"repo":"/src/app","initial_head":"0123456789abcdef","labels":{"ticket":"334"},"created_at":"2026-01-02T03:04:05Z"}`
+	if err := os.WriteFile(filepath.Join(dir, "instance.json"), []byte(record), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var list strings.Builder
+	if err := cli(t.Context(), []string{"list", "--json"}, nil, &list, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	body := get()
+	if body != list.String() {
+		t.Fatalf("API %s differs from list --json %s", body, list.String())
+	}
+	var got struct {
+		Items []listRow `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil || len(got.Items) != 1 {
+		t.Fatalf("decode %s: %v", body, err)
+	}
+	want := listRow{Name: "stopped-box", Imported: true, Labels: map[string]string{"ticket": "334"}, BootStage: "stopped", Repo: "/src/app",
+		Commit: "0123456789abcdef", CPUs: 2, MemoryMiB: 2048, CreatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	if !reflect.DeepEqual(got.Items[0], want) {
+		t.Fatalf("row %+v, want %+v", got.Items[0], want)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("listing changed the stopped sandbox: %v %v", entries, err)
 	}
 }

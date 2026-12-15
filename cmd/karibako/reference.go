@@ -60,7 +60,7 @@ var referenceNotes = map[string]referenceNote{
 	"restore":              {json: true, output: "The JSON record of the new sandbox."},
 	"grow":                 {json: true, output: "A JSON result."},
 	"compact":              {json: true, output: "A JSON result."},
-	"list":                 {json: true, output: "A table, or JSON with `--json`."},
+	"list":                 {json: true, output: "A table, or JSON with `--json`. Each JSON item has `name`, `running`, `imported`, `labels`, `boot_stage`, `repo`, `commit`, `cpus`, `memory_mib`, `disk_gib`, and `created_at`, read from saved state without starting a sandbox. Sandboxes created by earlier versions have no `created_at`."},
 	"inspect":              {json: true, output: "A JSON record."},
 	"disk-usage":           {json: true, output: "A JSON report."},
 	"browse":               {experimental: true},

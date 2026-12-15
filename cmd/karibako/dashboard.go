@@ -12,11 +12,12 @@ import (
 
 	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/dashboard"
+	"github.com/junzhengca/karibako/internal/vm"
 )
 
 const dashboardUsage = "usage: dashboard [--port PORT] [--no-open] [--host ADDRESS] [--unsafe-allow-remote]"
 
-// dashboardCLI serves the dashboard until ctx ends. It holds no sandbox lock and writes no files.
+// dashboardCLI serves the dashboard until ctx ends. It holds no sandbox lock and, like list, writes nothing but a missing data home.
 func dashboardCLI(ctx context.Context, args []string, out, errout io.Writer) error {
 	fs := flag.NewFlagSet("dashboard", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -51,6 +52,18 @@ func dashboardAPI() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/version", func(w http.ResponseWriter, r *http.Request) {
 		apiJSON(w, http.StatusOK, currentBuildInfo())
+	})
+	mux.HandleFunc("GET /api/v1/sandboxes", func(w http.ResponseWriter, r *http.Request) {
+		s, err := vm.Open()
+		var rows []listRow
+		if err == nil {
+			rows, err = listRows(s, "", nil, "")
+		}
+		if err != nil {
+			apiJSON(w, http.StatusInternalServerError, apiError{clierr.Of(err), err.Error()})
+			return
+		}
+		apiJSON(w, http.StatusOK, rows)
 	})
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		apiJSON(w, http.StatusNotFound, apiError{clierr.InvalidInput, "unknown API endpoint " + r.Method + " " + r.URL.Path})

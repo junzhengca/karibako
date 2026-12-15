@@ -1323,7 +1323,7 @@ List sandboxes. Filters combine.
 
 **Exit status:** 0 on success, 125 on failure.
 
-**Output:** A table, or JSON with `--json`.
+**Output:** A table, or JSON with `--json`. Each JSON item has `name`, `running`, `imported`, `labels`, `boot_stage`, `repo`, `commit`, `cpus`, `memory_mib`, `disk_gib`, and `created_at`, read from saved state without starting a sandbox. Sandboxes created by earlier versions have no `created_at`.
 
 ## inspect
 
@@ -1411,7 +1411,7 @@ Browse local sandboxes interactively and inspect their resources and latest expo
 karibako dashboard [--port PORT] [--no-open] [--host ADDRESS] [--unsafe-allow-remote]
 ```
 
-Serve the web dashboard on loopback, print a one-time sign-in URL, and open it in the default browser. Only that browser session can use the dashboard. Ctrl-C stops the server.
+Serve the web dashboard on loopback, print a one-time sign-in URL, and open it in the default browser. Only that browser session can use the dashboard. It lists every sandbox with the same data as `list --json` and updates every few seconds. Ctrl-C stops the server.
 
 | Flag | Default | Description |
 | --- | --- | --- |

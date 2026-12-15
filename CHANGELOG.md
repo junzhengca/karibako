@@ -9,6 +9,8 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 ### Added
 
 - `karibako dashboard` serves a local web dashboard from the CLI on `127.0.0.1` and opens it in the default browser. It needs no extra download, works offline, and serves only the browser that opens its one-time sign-in URL.
+- The dashboard home page lists every sandbox with its state, boot stage, labels, repository, commit, resources, and age, updates live, and filters by state, label, and repository or by name. Stopped sandboxes are shown from saved state without starting them.
+- `karibako list --json` items also report `boot_stage`, `repo`, `commit`, `cpus`, `memory_mib`, `disk_gib`, and `created_at`. Sandboxes created by earlier versions have no `created_at`.
 - New `--error-format json` error codes: `timeout`, `guest_unreachable`, `quota_exceeded`, `integrity_mismatch`, `invalid_input`, and `unsupported_platform`. The [CLI reference](docs/cli.md#exit-status-and-errors) lists every code.
 - Every command that reports state or results accepts `--json` and prints one JSON document, following the [JSON output contract](docs/json-output.md). New `--json` support includes `create`, `recreate`, `idle`, `wait`, `verify-export`, `check offline`, `inspect-checkpoint`, `compare-checkpoints`, and `destroy --check`.
 - Experimental `karibako mcp` serves create, exec, task, export, review, and guarded destroy tools to MCP clients over stdio. The [agent harness guide](docs/agent-harness.md#connect-an-mcp-client) shows client configuration.

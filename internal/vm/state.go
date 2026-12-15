@@ -90,6 +90,8 @@ type Spec struct {
 	ArtifactsMiB int `json:"artifacts_mib,omitempty"`
 
 	WorkspacePaths []string `json:"workspace_paths,omitempty"`
+	// CreatedAt is unset in records from earlier releases.
+	CreatedAt time.Time `json:"created_at,omitzero"`
 }
 
 func (sp Spec) EffectiveGuestOS() string {
