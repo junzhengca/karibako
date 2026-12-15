@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -249,6 +250,48 @@ func TestShutdownGraceForInstructionTimedRecovery(t *testing.T) {
 	server.Close()
 	if got := s.ShutdownGrace(sp); got != 0 {
 		t.Fatalf("unavailable supervisor gets a longer shutdown grace: %v", got)
+	}
+}
+
+func TestStopAcceptsSupervisorThatExitsDuringForce(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	sp := Spec{Name: "box", ID: "instance-id"}
+	dir, err := s.Dir(sp.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	status := controlHandler("secret", sp.ID, func(bool) {}, nil, nil, nil)
+	// The supervisor exits while handling /force, so the client sees EOF.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/force" {
+			status.ServeHTTP(w, r)
+			return
+		}
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			conn.Close()
+		}
+	}))
+	defer server.Close()
+	info := runtimeInfo{Control: strings.TrimPrefix(server.URL, "http://"), Token: "secret", Instance: sp.ID}
+	if err := writeJSON(filepath.Join(dir, "runtime.json"), info); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Stop(t.Context(), sp, true); err != nil {
+		t.Fatalf("stopped supervisor reported %v", err)
+	}
+	lock, err := acquire(filepath.Join(dir, "running.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if err := s.Stop(ctx, sp, true); err == nil {
+		t.Fatal("a supervisor that still holds the disk was reported stopped")
 	}
 }
 

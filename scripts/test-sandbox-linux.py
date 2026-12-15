@@ -477,6 +477,9 @@ bystander-check = {bystander_argv}
         live = run(binary, "checkpoint", "one", "during-boot", status=125)
         assert b"sandbox is running" in live.stderr and not (checkpoint.parent / "during-boot").exists(), live
         assert uuid.UUID(guest("one", "cat", boot_id).decode()) != boots["one"]
+        if distro == "alpine" and os.uname().machine == "x86_64":
+            # The first boot's user-data skips the IO-APIC timer check on later boots.
+            assert b"no_timer_check" in guest("one", "cat", "/proc/cmdline").split()
         assert guest("one", "git", "rev-parse", "HEAD") == head
         assert cli("logs", "one"), "missing guest logs"
         if distro == "alpine":

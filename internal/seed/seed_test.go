@@ -69,6 +69,9 @@ func TestSeedBindsClientAndServerKeys(t *testing.T) {
 		if bytes.Contains(contents["user-data"], []byte{13}) {
 			t.Fatal("guest shell script contains a carriage return")
 		}
+		if !bytes.Contains(contents["user-data"], []byte("APPEND .*\\)$/\\1 no_timer_check/' /boot/extlinux.conf")) {
+			t.Fatal("x86 guests do not skip the kernel's IO-APIC timer check after the first boot")
+		}
 		if !bytes.HasPrefix(contents["user-data"], []byte("#!/bin/sh\n")) || len(contents["meta-data"]) == 0 || string(contents["guestbridge"]) != "linux binary" {
 			t.Fatal("missing NoCloud bootstrap or bridge")
 		}

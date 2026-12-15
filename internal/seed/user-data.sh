@@ -18,6 +18,13 @@ fi
 for program in git sshd tar; do
     command -v "$program" >/dev/null || { echo "Karibako requires $program" >&2; exit 1; }
 done
+# Nested or slow hypervisors, such as HVF on hosted Intel Macs, can fail the kernel's
+# IO-APIC timer check and panic at boot. Skip the check on later boots, as other VM tools
+# do; the image's own bootloader still sets the first boot's command line.
+if [ "$(uname -m)" = x86_64 ] && [ -f /boot/extlinux.conf ] && ! grep -q no_timer_check /boot/extlinux.conf; then
+    sed -i 's/^\([[:space:]]*APPEND .*\)$/\1 no_timer_check/' /boot/extlinux.conf
+    [ ! -f /etc/update-extlinux.conf ] || sed -i 's/^default_kernel_opts="/&no_timer_check /' /etc/update-extlinux.conf
+fi
 if id agent >/dev/null 2>&1; then
     echo "Karibako requires a base image without an existing agent account" >&2
     exit 1

@@ -652,14 +652,18 @@ func (s Store) Stop(ctx context.Context, sp Spec, force bool) error {
 	if force {
 		op = "/force"
 	}
-	if err = callControl(info, "POST", op); err != nil {
-		return err
-	}
+	// A supervisor that is already exiting, such as after a guest panic, can drop the
+	// request (EOF); its running lock still tells whether it stopped.
+	controlErr := callControl(info, "POST", op)
+	settled := time.Now().Add(5 * time.Second)
 	for {
 		lock, err := acquire(filepath.Join(dir, "running.lock"))
 		if err == nil {
 			lock.Close()
 			return nil
+		}
+		if controlErr != nil && time.Now().After(settled) {
+			return controlErr
 		}
 		select {
 		case <-ctx.Done():
