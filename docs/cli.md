@@ -1403,6 +1403,27 @@ Browse local sandboxes interactively and inspect their resources and latest expo
 
 **Exit status:** 0 on success, 125 on failure.
 
+## dashboard
+
+**Experimental:** this command may change in a 1.x release.
+
+```sh
+karibako dashboard [--port PORT] [--no-open] [--host ADDRESS] [--unsafe-allow-remote]
+```
+
+Serve the web dashboard on loopback, print its URL, and open it in the default browser. Ctrl-C stops the server.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--port PORT` | `0` | listen port; 0 picks a free port |
+| `--no-open` |  | print the URL without opening a browser |
+| `--host ADDRESS` | `127.0.0.1` | listen address |
+| `--unsafe-allow-remote` |  | allow an address that is not loopback |
+
+**Exit status:** 0 after Ctrl-C stops the server.
+
+**Output:** The dashboard URL.
+
 ## cleanup preview
 
 **JSON:** accepts `--json` and prints one versioned document.

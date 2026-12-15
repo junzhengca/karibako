@@ -330,6 +330,14 @@ var commands = []commandHelp{
 		"Report host disk allocation for sandbox overlays, exports, and backing images as JSON.", nil},
 	{"browse", []string{"browse"},
 		"Browse local sandboxes interactively and inspect their resources and latest export.", nil},
+	{"dashboard", []string{"dashboard [--port PORT] [--no-open] [--host ADDRESS] [--unsafe-allow-remote]"},
+		"Serve the web dashboard on loopback, print its URL, and open it in the default browser. Ctrl-C stops the server.",
+		[]commandFlag{
+			flagHelp("port", "PORT", "0", "listen port; 0 picks a free port"),
+			flagHelp("no-open", "", "", "print the URL without opening a browser"),
+			flagHelp("host", "ADDRESS", "127.0.0.1", "listen address"),
+			flagHelp("unsafe-allow-remote", "", "", "allow an address that is not loopback"),
+		}},
 	{"cleanup preview", []string{"cleanup preview --older-than DURATION [--repo PATH] [--label KEY=VALUE]"},
 		"Write a JSON selection of sandboxes whose disks have not changed for the given time.",
 		[]commandFlag{
