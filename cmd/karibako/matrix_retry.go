@@ -62,11 +62,14 @@ func retryMatrix(ctx context.Context, s vm.Store, path string, out, errout io.Wr
 		return errors.New("matrix manifest is missing recorded retry inputs")
 	}
 	flags := matrixOptions{recorded: &result}
-	o, err := parseSandboxOptions(result.Inputs.Args, s.Home, nil, nil, &flags)
+	o, err := parseSandboxOptionsWithPolicy(result.Inputs.Args, s.Home, nil, nil, &flags, true)
 	if err != nil {
 		return fmt.Errorf("reload recorded matrix inputs: %w", err)
 	}
 	if err := checkMatrixOptions(o, flags); err != nil {
+		return err
+	}
+	if err := checkOptionsPolicy(s.Home, o); err != nil {
 		return err
 	}
 	digest, err := matrixConfigDigest(o)

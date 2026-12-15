@@ -981,6 +981,19 @@ OpenSSH alias of the Mac that runs the iOS simulator. Omit when Karibako runs on
 ssh_host = "karibako-build-mac"
 ```
 
+### `policy`
+
+Absolute path of a team policy TOML file outside every checkout. `create`, `run`, `start`, `matrix`, `replay`, `reproduce`, `restore`, and `plan` check it unless `--policy` selects another file.
+
+- Type: string
+- Default: unset
+- Allowed values: any string
+- Stability: stable in 1.x
+
+```toml
+policy = "/etc/karibako/team-policy.toml"
+```
+
 <!-- /reference -->
 
 ## Host `limits.toml`

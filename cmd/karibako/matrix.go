@@ -83,11 +83,14 @@ func runMatrix(ctx context.Context, s vm.Store, args []string, out, errout io.Wr
 		return retryMatrix(ctx, s, args[1], out, errout)
 	}
 	var flags matrixOptions
-	o, err := parseSandboxOptions(args, s.Home, nil, nil, &flags)
+	o, err := parseSandboxOptionsWithPolicy(args, s.Home, nil, nil, &flags, true)
 	if err != nil {
 		return err
 	}
 	if err := checkMatrixOptions(o, flags); err != nil {
+		return err
+	}
+	if err := checkOptionsPolicy(s.Home, o); err != nil {
 		return err
 	}
 	shards, err := loadMatrixShards(flags.casesPath, flags.shards)

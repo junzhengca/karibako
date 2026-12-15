@@ -266,6 +266,7 @@ type grant struct {
 }
 
 type hostGrants struct {
+	Policy string  `toml:"policy,omitempty"`
 	Grants []grant `toml:"grants"`
 }
 

@@ -174,7 +174,7 @@ To report a vulnerability, follow [SECURITY.md](../SECURITY.md). Do not open a p
 **Residual risk**
 
 - A digest proves integrity only. You still trust whoever gave you the digest ([#414](https://github.com/junzhengca/karibako/issues/414)).
-- A team policy is checked only by `karibako plan --policy`, so `create` and `run` can use any pack or resources ([#410](https://github.com/junzhengca/karibako/issues/410)).
+- A [team policy](setup.md#enforce-a-team-policy) applies only on hosts whose `config.toml` names one or to commands given `--policy`. Anyone who can edit `KARIBAKO_HOME/config.toml` can remove it.
 
 ## Installers
 

@@ -350,6 +350,8 @@ var keyDocs = map[string]map[string]keyDoc{
 		"tasks.<name>.needs": {text: "Tasks that run first, once per invocation.", example: `needs = ["build"]`, pattern: validName.String()},
 	},
 	"config.toml": {
+		"policy": {text: "Absolute path of a team policy TOML file outside every checkout. `create`, `run`, `start`, `matrix`, `replay`, `reproduce`, `restore`, and `plan` check it unless `--policy` selects another file.",
+			example: `policy = "/etc/karibako/team-policy.toml"`},
 		"grants": {text: "Host services granted to one checkout each. Keep this file outside every checkout.",
 			example: "[[grants]]\nrepo = \"/home/me/src/app\"\nname = \"bazel-cache\"\nkind = \"bazel-http\"\nport = 9092\nmethods = [\"GET\", \"HEAD\"]\nendpoint = \"http://127.0.0.1:8080/cache\""},
 		"grants.repo": {text: "Absolute path of the checkout this grant applies to.", example: `repo = "/home/me/src/app"`, required: true},

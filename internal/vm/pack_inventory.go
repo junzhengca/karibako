@@ -28,6 +28,15 @@ func readRecordedPacks(dir, name string) ([]project.PackPin, error) {
 	return record.Packs, nil
 }
 
+// RecordedPacks returns the pack recipes a sandbox was created with.
+func (s Store) RecordedPacks(sp Spec) ([]project.PackPin, error) {
+	dir, err := s.Dir(sp.Name)
+	if err != nil {
+		return nil, err
+	}
+	return readRecordedPacks(dir, sp.Name)
+}
+
 func writeRecordedPacks(dir string, pins []project.PackPin) error {
 	if len(pins) == 0 {
 		return nil

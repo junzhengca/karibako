@@ -116,14 +116,25 @@ For the lifecycle probe, we verified the published x64 ZIP and ran the CLI under
 
 To reproduce on the same kind of runner, run `.\install.ps1 -Check` from ARM64 PowerShell. Use the [manual ZIP instructions](#verify-and-install-a-release) and the [QEMU setup steps](#point-karibako-at-qemu) to stage the x64 CLI, then run `karibako doctor --json` and `.\scripts\test-sandbox.ps1 -Karibako PATH_TO_X64_CLI -BaseImage PATH_TO_VERIFIED_ALPINE_IMAGE`. The [probe workflow and results](https://github.com/junzhengca/karibako/actions/runs/47128057328/job/144329824719) record the native API and x64 emulation results. The run qualifies this hosted configuration. A physical Windows Arm host with virtualization available still needs its own lifecycle result.
 
-## Check a plan against team policy
+## Enforce a team policy
 
-Keep the policy TOML outside the project checkout and select it explicitly with `karibako plan --repo . --policy /path/to/team-policy.toml`. The plan checks the final CPU and memory values, including CLI overrides, and the SHA-256 digests of the selected pack recipes. A rejected plan reports all violations and the limits or allowed digests that would satisfy them.
+Keep the policy TOML outside every project checkout. Name it in `KARIBAKO_HOME/config.toml` to apply it on this host:
+
+```toml
+policy = "/etc/karibako/team-policy.toml"
+```
+
+`create`, `run`, `start`, `matrix`, `matrix retry`, `replay`, `reproduce`, `restore`, `recreate`, and `plan` check the policy before they create a disk or start a VM. `--policy FILE` on those commands (except `matrix retry` and `recreate`) uses FILE instead of the host policy. Run `karibako plan --repo . --policy /path/to/team-policy.toml` to check a plan without creating anything.
 
 ```toml
 max_vcpus = 4
 max_memory_mib = 4096
+max_disk_gib = 32
 allowed_pack_sha256 = []
+allowed_image_digests = ["<base_sha256 or base_sha512 from karibako plan>"]
+allowed_service_kinds = ["go-proxy", "pypi-cache"]
 ```
 
-An empty `allowed_pack_sha256` denies every pack. Omit a field to leave that rule unrestricted. List a pack's `pack.toml` SHA-256 in `allowed_pack_sha256` to permit that recipe.
+The policy checks the final CPU, memory, and disk values, including CLI overrides, the guest base image digest, the kinds of the requested host services, and the SHA-256 digests of the selected pack recipes. `start` and `restore` check the recorded resources, services, and packs of the sandbox or checkpoint. Its base image was checked when it was created. A rejected command fails with the `policy_violation` error code and lists every violation with the limits or allowed values that would satisfy it.
+
+An empty list denies everything of that kind, so an empty `allowed_pack_sha256` denies every pack. Omit a field to leave that rule unrestricted. List a pack's `pack.toml` SHA-256 in `allowed_pack_sha256` to permit that recipe.

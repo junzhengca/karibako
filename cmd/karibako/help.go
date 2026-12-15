@@ -37,16 +37,13 @@ func flagHelp(name, value, def, usage string) commandFlag {
 // one command, so sandbox help follows the real parser.
 func sandboxFlags(receipt, policy bool, matrix *matrixOptions, register ...func(*flag.FlagSet)) []commandFlag {
 	var fs *flag.FlagSet
-	var receiptPath, policyPath *string
+	var receiptPath *string
 	if receipt {
 		receiptPath = new(string)
 	}
-	if policy {
-		policyPath = new(string)
-	}
 	register = append(register, func(f *flag.FlagSet) { fs = f })
 	// -help stops parsing after every flag is registered.
-	_, _ = parseSandboxOptionsWithPolicy([]string{"-help"}, "", nil, receiptPath, matrix, policyPath, register...)
+	_, _ = parseSandboxOptionsWithPolicy([]string{"-help"}, "", nil, receiptPath, matrix, policy, register...)
 	var flags []commandFlag
 	fs.VisitAll(func(f *flag.Flag) {
 		value, usage := flag.UnquoteUsage(f)
@@ -141,16 +138,16 @@ var commands = []commandHelp{
 		sandboxFlags(false, true, nil, (&projectLockFlags{}).register)},
 	{"create", []string{"create NAME [--repo PATH] [--config PATH] [--ref HEAD] [--snapshot | --tracked-worktree | --index] [--offline] [--guest linux|windows] [--image FILE --image-sha256 HEX | --image-alias NAME]"},
 		"Create and boot a sandbox named NAME. It imports a committed Git ref from --repo, a snapshot of a directory, or an empty repository, then runs the project's setup.",
-		sandboxFlags(false, false, nil, (&projectLockFlags{}).register)},
+		sandboxFlags(false, true, nil, (&projectLockFlags{}).register)},
 	{"run", []string{"run [--repo PATH] [--config PATH] [--tracked-worktree | --index] [--offline] -- COMMAND [ARG...]"},
 		"Create a fresh sandbox, run COMMAND in its workspace, and exit with the command's status. The VM is retained for export and recovery; use destroy to remove it.",
-		sandboxFlags(true, false, nil, (&projectLockFlags{}).register)},
+		sandboxFlags(true, true, nil, (&projectLockFlags{}).register)},
 	{"replay", []string{"replay ORIGINAL.json --repo CHECKOUT --lock FILE --receipt FILE [--offline]"},
 		"Run the command from a saved run receipt again in a fresh sandbox, using the recorded commit and a matching project lock.",
-		sandboxFlags(true, false, nil, (&projectLockFlags{}).register)},
+		sandboxFlags(true, true, nil, (&projectLockFlags{}).register)},
 	{"reproduce", []string{"reproduce ORIGINAL.json --repo CHECKOUT --lock FILE --artifact PATH [--artifact PATH ...]"},
 		"Replay a saved run twice and compare the digests of the selected artifacts. Both sandboxes are stopped and kept for inspection.",
-		sandboxFlags(true, false, nil, (&projectLockFlags{}).register, func(fs *flag.FlagSet) {
+		sandboxFlags(true, true, nil, (&projectLockFlags{}).register, func(fs *flag.FlagSet) {
 			fs.Func("artifact", "relative output path, repeat to compare multiple files", func(string) error { return nil })
 		})},
 	{"recreate", []string{"recreate NAME INSTANCE_ID [--offline]"},
@@ -181,7 +178,7 @@ var commands = []commandHelp{
 		}},
 	{"matrix", []string{"matrix --repo CHECKOUT --ref REF --task TASK [--ref REF] [--task TASK] [--workers N] [--fail-fast] [--cases FILE --shards N]"},
 		"Run every selected task against every selected ref, each in a fresh sandbox, and print a JSON manifest of the results.",
-		sandboxFlags(false, false, &matrixOptions{})},
+		sandboxFlags(false, true, &matrixOptions{})},
 	{"matrix retry", []string{"matrix retry MATRIX.json"},
 		"Run the unsuccessful cells of a matrix manifest again in fresh sandboxes, using the recorded commits.", nil},
 	{"forward", []string{
@@ -279,6 +276,7 @@ var commands = []commandHelp{
 		[]commandFlag{
 			flagHelp("wait", "", "", "wait for a host memory reservation"),
 			flagHelp("image-sha256", "ORIGINAL_SHA256", "", "trusted SHA-256 of the original Windows base"),
+			flagHelp("policy", "VALUE", "", "apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml"),
 		}},
 	{"destroy", []string{"destroy NAME [--discard | --check]"},
 		"Stop and remove a sandbox. Refuses while it has unexported work unless --discard is given.",
@@ -288,8 +286,9 @@ var commands = []commandHelp{
 		}},
 	{"checkpoint", []string{"checkpoint NAME CHECKPOINT"},
 		"Save a copy of a stopped sandbox's disk as a named checkpoint.", nil},
-	{"restore", []string{"restore CHECKPOINT NAME"},
-		"Create a new stopped sandbox from a checkpoint, with a fresh instance ID and SSH keys.", nil},
+	{"restore", []string{"restore [--policy FILE] CHECKPOINT NAME"},
+		"Create a new stopped sandbox from a checkpoint, with a fresh instance ID and SSH keys.",
+		[]commandFlag{flagHelp("policy", "VALUE", "", "apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml")}},
 	{"compact", []string{"compact NAME"},
 		"Reduce the host disk use of a stopped sandbox.", nil},
 	{"grow", []string{"grow NAME SIZE_GIB"},

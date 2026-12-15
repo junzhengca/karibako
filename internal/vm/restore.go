@@ -90,6 +90,21 @@ func (s Store) Restore(ctx context.Context, checkpoint, name string) (Spec, erro
 	return s.publishRestore(ctx, stage, destination, saved.Source, saved.Backing, saved.Packs)
 }
 
+// CheckpointSource returns the settings and packs a restore of checkpoint would use, without changing anything.
+func (s Store) CheckpointSource(checkpoint string) (Spec, []project.PackPin, error) {
+	if !ValidName(checkpoint) {
+		return Spec{}, nil, fmt.Errorf("invalid checkpoint name %q", checkpoint)
+	}
+	var saved checkpointManifest
+	if err := readJSON(filepath.Join(s.Home, "checkpoints", checkpoint, "checkpoint.json"), &saved); err != nil {
+		return Spec{}, nil, err
+	}
+	if saved.Version != checkpointVersion {
+		return Spec{}, nil, fmt.Errorf("unsupported checkpoint version %d", saved.Version)
+	}
+	return saved.Source, saved.Packs, nil
+}
+
 func (s Store) restoreDestination(name string) (string, *os.File, error) {
 	destination, err := s.Dir(name)
 	if err != nil {

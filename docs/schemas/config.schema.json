@@ -109,6 +109,10 @@
         "type": "object"
       },
       "type": "array"
+    },
+    "policy": {
+      "description": "Absolute path of a team policy TOML file outside every checkout. `create`, `run`, `start`, `matrix`, `replay`, `reproduce`, `restore`, and `plan` check it unless `--policy` selects another file.",
+      "type": "string"
     }
   },
   "title": "Karibako host grants (KARIBAKO_HOME/config.toml)",
