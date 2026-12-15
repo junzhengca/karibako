@@ -8,71 +8,78 @@
 <script src="app.js" defer></script>
 </head>
 <body>
-<header><h1>Karibako</h1></header>
-<main>
-<p id="status" role="status">Connecting to the Karibako CLI…</p>
-<section id="fleet">
-<h2>Sandboxes</h2>
-<form id="filters">
-<label>Name <input id="search" type="search" placeholder="Search by name"></label>
+<a class="skip" href="#main">Skip to sandboxes</a>
+<header>
+<h1>Karibako</h1>
+<label>Theme <select id="theme"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<button id="show-shortcuts" type="button" aria-keyshortcuts="?" aria-haspopup="dialog">Keyboard shortcuts</button>
+</header>
+<main id="main" tabindex="-1">
+<p><span id="status" role="status">Connecting to the Karibako CLI…</span> <span id="updated"></span></p>
+<p id="changes" class="visually-hidden" role="log" aria-live="polite"></p>
+<section id="fleet" aria-labelledby="sandboxes-heading">
+<h2 id="sandboxes-heading" tabindex="-1">Sandboxes</h2>
+<form id="filters" role="search" aria-label="Filter sandboxes">
+<label>Name <input id="search" type="search" placeholder="Search by name" aria-keyshortcuts="/"></label>
 <label>State <select id="state"><option value="">Any</option><option value="running">Running</option><option value="stopped">Stopped</option></select></label>
 <label>Label <input id="label" type="search" placeholder="key=value"></label>
 <label>Repository <select id="repo"><option value="">Any</option></select></label>
 </form>
-<table id="sandboxes">
-<thead><tr><th>Name</th><th>State</th><th>Boot stage</th><th>Labels</th><th>Repository</th><th>Commit</th><th>Resources</th><th>Age</th></tr></thead>
+<table id="sandboxes" aria-labelledby="sandboxes-heading" aria-describedby="table-help">
+<thead><tr><th scope="col">Name</th><th scope="col">State</th><th scope="col">Boot stage</th><th scope="col">Labels</th><th scope="col">Repository</th><th scope="col">Commit</th><th scope="col">Resources</th><th scope="col">Age</th></tr></thead>
 <tbody></tbody>
 </table>
+<p id="table-help" class="visually-hidden">Use the up and down arrow keys, Home, and End to move between sandboxes, and Enter to open one.</p>
 <p id="empty" hidden>No sandboxes match.</p>
 </section>
 <!-- Shown for #/sandboxes/NAME. Later sections (actions, logs, exports, forwards) go inside #detail-found. -->
-<section id="detail" hidden>
+<section id="detail" aria-labelledby="detail-name" hidden>
 <p><a href="#">All sandboxes</a></p>
-<h2 id="detail-name"></h2>
+<h2 id="detail-name" tabindex="-1"></h2>
 <p id="detail-status" role="status"></p>
 <div id="detail-found" hidden>
 <p><button type="button" id="detail-refresh">Refresh</button> <button type="button" id="copy-id">Copy instance ID</button> <button type="button" id="copy-ssh">Copy SSH config</button></p>
-<section>
-<h3>Overview</h3>
+<section aria-labelledby="detail-overview">
+<h3 id="detail-overview">Overview</h3>
 <dl id="detail-summary"></dl>
 </section>
-<section>
-<h3>Inspect</h3>
+<section aria-labelledby="detail-inspect-heading">
+<h3 id="detail-inspect-heading">Inspect</h3>
 <dl id="detail-inspect"></dl>
 </section>
-<section id="lifecycle">
-<h3>Lifecycle</h3>
+<section id="lifecycle" aria-labelledby="lifecycle-heading">
+<h3 id="lifecycle-heading">Lifecycle</h3>
 <p><button type="button" id="lifecycle-start">Start</button> <button type="button" id="lifecycle-stop">Stop</button> <button type="button" id="lifecycle-destroy">Destroy…</button></p>
 <p id="lifecycle-status" role="status"></p>
-<div id="destroy-guard" hidden>
+<div id="destroy-guard" role="group" aria-labelledby="destroy-summary" hidden>
 <p id="destroy-summary"></p>
 <ul id="destroy-blockers"></ul>
 <p><button type="button" id="destroy-export">Export first</button> <button type="button" id="destroy-confirm">Destroy</button> <button type="button" id="destroy-cancel">Cancel</button></p>
 <p id="destroy-discard" hidden><label>Type the sandbox name to discard this work <input id="destroy-name" autocomplete="off" spellcheck="false"></label> <button type="button" id="destroy-discard-confirm" disabled>Discard and destroy</button></p>
 </div>
 </section>
-<section id="forwards">
-<h3>Port forwards</h3>
+<section id="forwards" aria-labelledby="forwards-heading">
+<h3 id="forwards-heading" tabindex="-1">Port forwards</h3>
 <p id="forwards-status" role="status"></p>
-<table id="forwards-active">
-<thead><tr><th>Name</th><th>Host address</th><th>Guest port</th><th>Actions</th></tr></thead>
+<table id="forwards-active" aria-labelledby="forwards-heading">
+<thead><tr><th scope="col">Name</th><th scope="col">Host address</th><th scope="col">Guest port</th><th scope="col">Actions</th></tr></thead>
 <tbody></tbody>
 </table>
 <h4>Project forwards</h4>
 <ul id="forwards-project"></ul>
 </section>
-<section>
-<h3>Exports</h3>
+<section id="exports" aria-labelledby="exports-heading">
+<h3 id="exports-heading">Exports</h3>
 <ul id="exports-list"></ul>
 <div id="exports-generation" class="generation" hidden></div>
 </section>
-<section id="logs">
-<h3>Logs</h3>
+<section id="logs" aria-labelledby="logs-heading">
+<h3 id="logs-heading">Logs</h3>
 <p><label>Source <select id="log-source"><option value="console">Console</option><option value="supervisor">Supervisor</option><option value="android">Android</option></select></label>
 <label>Tail lines <input id="log-tail" type="number" min="0" value="200"></label>
 <button type="button" id="log-pause">Pause</button> <button type="button" id="log-download">Download tail</button></p>
 <p id="log-status" role="status"></p>
-<pre id="log-output" tabindex="0"></pre>
+<pre id="log-output" tabindex="0" role="region" aria-label="Log output"></pre>
 </section>
 </div>
 <div id="detail-missing" hidden>
@@ -84,5 +91,17 @@
 </div>
 </section>
 </main>
+<dialog id="shortcuts" aria-labelledby="shortcuts-heading">
+<h2 id="shortcuts-heading">Keyboard shortcuts</h2>
+<dl>
+<dt><kbd>?</kbd></dt><dd>Show this list</dd>
+<dt><kbd>/</kbd></dt><dd>Jump to sandbox search, also from a detail page</dd>
+<dt><kbd>Enter</kbd> in a filter</dt><dd>Move to the first matching sandbox</dd>
+<dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Move between sandboxes</dd>
+<dt><kbd>Enter</kbd> on a sandbox</dt><dd>Open its detail page</dd>
+<dt><kbd>Esc</kbd></dt><dd>Close this list</dd>
+</dl>
+<form method="dialog"><button>Close</button></form>
+</dialog>
 </body>
 </html>
