@@ -114,6 +114,21 @@ func dashboardAPI() http.Handler {
 		}
 	})
 	dashboardForwards(mux)
+	// One generation's review and verify-export result; it also answers for destroyed names.
+	mux.HandleFunc("GET /api/v1/sandboxes/{name}/exports/{generation}", func(w http.ResponseWriter, r *http.Request) {
+		name, generation := r.PathValue("name"), r.PathValue("generation")
+		s, err := vm.Open()
+		if err != nil {
+			apiJSON(w, http.StatusInternalServerError, apiError{clierr.Of(err), err.Error()})
+			return
+		}
+		review, err := exportReview(s, name, generation)
+		if err != nil {
+			apiJSON(w, http.StatusNotFound, apiError{clierr.InvalidInput, fmt.Sprintf("no export generation %q for %q: %v", generation, name, err)})
+			return
+		}
+		apiJSON(w, http.StatusOK, review)
+	})
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		apiJSON(w, http.StatusNotFound, apiError{clierr.InvalidInput, "unknown API endpoint " + r.Method + " " + r.URL.Path})
 	})
@@ -196,6 +211,60 @@ func apiStatus(code clierr.Code) int {
 		return http.StatusBadRequest
 	}
 	return http.StatusInternalServerError
+}
+
+// exportReviewDoc is one exports row with the verify-export result and the review output for its commits.
+type exportReviewDoc struct {
+	workspace.ExportGeneration
+	Verified    bool   `json:"verified"`
+	VerifyError string `json:"verify_error,omitempty"`
+	Review      string `json:"review"`
+	ReviewError string `json:"review_error,omitempty"`
+}
+
+// reviewLimit keeps one huge diff from exhausting the dashboard's memory.
+const reviewLimit = 16 << 20
+
+type reviewBuffer struct {
+	strings.Builder
+	full bool
+}
+
+func (b *reviewBuffer) Write(p []byte) (int, error) {
+	if b.Len()+len(p) > reviewLimit {
+		b.full = true
+		return 0, errors.New("review too large")
+	}
+	return b.Builder.Write(p)
+}
+
+// exportReview reads only saved exports and staging refs, so destroyed sandboxes keep their history.
+func exportReview(s vm.Store, name, generation string) (exportReviewDoc, error) {
+	row, err := workspace.ReadExportGeneration(s.Home, name, generation)
+	if err != nil {
+		return exportReviewDoc{}, err
+	}
+	doc := exportReviewDoc{ExportGeneration: row, Verified: true}
+	if err := workspace.VerifyExport(s.Home, name, generation); err != nil {
+		doc.Verified, doc.VerifyError = false, err.Error()
+	}
+	if !row.Commits {
+		return doc, nil
+	}
+	// Like review, fall back to the live sandbox's import for older exports, unless another instance made them.
+	var legacy string
+	if sp, err := s.Read(name); err == nil && (row.InstanceID == "" || sp.ID == row.InstanceID) {
+		legacy = sp.InitialHEAD
+	}
+	var review reviewBuffer
+	if err := workspace.ReviewGeneration(s.Home, name, generation, legacy, &review); err != nil {
+		doc.ReviewError = err.Error()
+	}
+	if review.full {
+		doc.ReviewError = fmt.Sprintf("the review is larger than %d MiB; run karibako review-worktree %s %s DEST to read it", reviewLimit>>20, name, generation)
+	}
+	doc.Review = review.String()
+	return doc, nil
 }
 
 type apiError struct {

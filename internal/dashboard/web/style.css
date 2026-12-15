@@ -38,3 +38,21 @@ th, td {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.generation pre {
+  overflow-x: auto;
+  padding: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.generation .added {
+  background: color-mix(in srgb, green 20%, transparent);
+}
+
+.generation .removed {
+  background: color-mix(in srgb, red 20%, transparent);
+}
+
+.generation .hunk {
+  color: color-mix(in srgb, currentColor 60%, transparent);
+}
