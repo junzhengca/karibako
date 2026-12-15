@@ -5,6 +5,22 @@
     "items": {
       "items": {
         "properties": {
+          "boot_stage": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "cpus": {
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "disk_gib": {
+            "type": "integer"
+          },
           "imported": {
             "type": "boolean"
           },
@@ -14,7 +30,13 @@
             },
             "type": "object"
           },
+          "memory_mib": {
+            "type": "integer"
+          },
           "name": {
+            "type": "string"
+          },
+          "repo": {
             "type": "string"
           },
           "running": {
@@ -24,7 +46,10 @@
         "required": [
           "name",
           "running",
-          "imported"
+          "imported",
+          "boot_stage",
+          "cpus",
+          "memory_mib"
         ],
         "type": "object"
       },

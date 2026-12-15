@@ -11,6 +11,18 @@
 <header><h1>Karibako</h1></header>
 <main>
 <p id="status" role="status">Connecting to the Karibako CLI…</p>
+<h2>Sandboxes</h2>
+<form id="filters">
+<label>Name <input id="search" type="search" placeholder="Search by name"></label>
+<label>State <select id="state"><option value="">Any</option><option value="running">Running</option><option value="stopped">Stopped</option></select></label>
+<label>Label <input id="label" type="search" placeholder="key=value"></label>
+<label>Repository <select id="repo"><option value="">Any</option></select></label>
+</form>
+<table id="sandboxes">
+<thead><tr><th>Name</th><th>State</th><th>Boot stage</th><th>Labels</th><th>Repository</th><th>Commit</th><th>Resources</th><th>Age</th></tr></thead>
+<tbody></tbody>
+</table>
+<p id="empty" hidden>No sandboxes match.</p>
 </main>
 </body>
 </html>
