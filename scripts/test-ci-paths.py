@@ -61,6 +61,9 @@ assert required(".github/workflows/release.yml") == always | {"release"}
 assert required("internal/broker/registry.go") >= always | {"changelog", "fuzz", "linux"}
 assert required("CHANGELOG.md", "scripts/changelog.py") == always | {"changelog"}
 assert "fuzz" not in required("internal/seed/windows.go")
+# The Linux job runs the dashboard browser tests, so dashboard and API changes must select it.
+for path in ("internal/dashboard/web/app.js", "cmd/karibako/dashboard.go", "cmd/karibako/testdata/dashboard/sandboxes.json"):
+    assert "linux" in required(path), path
 
 # ci-ok evaluates once per event: the newest run of each required workflow decides the status.
 def run(name, status, conclusion=None):
