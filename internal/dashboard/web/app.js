@@ -454,3 +454,86 @@ route();
 document.getElementById("filters").addEventListener("input", render);
 document.getElementById("filters").addEventListener("submit", (event) => event.preventDefault());
 refresh();
+
+// The logs section follows one log of the open sandbox. The server strips terminal escapes,
+// and guest output only ever reaches the page through textContent.
+const logLimit = 1 << 20;
+let logName = null;
+let logStream = null;
+let logTail = "";
+let logPaused = false;
+
+function showLogs() {
+  const output = document.getElementById("log-output");
+  output.textContent = logTail;
+  output.scrollTop = output.scrollHeight;
+}
+
+// Aborting the request, or closing the tab, ends the follower on the server.
+async function followLogs(name) {
+  logStream?.abort();
+  logName = name;
+  logTail = "";
+  showLogs();
+  if (!name) {
+    return;
+  }
+  const stream = new AbortController();
+  logStream = stream;
+  const status = document.getElementById("log-status");
+  const source = document.getElementById("log-source").value;
+  const tail = document.getElementById("log-tail").value || "0";
+  status.textContent = `Following the ${source} log…`;
+  try {
+    const query = new URLSearchParams({ source, tail });
+    const response = await fetch(`/api/v1/sandboxes/${encodeURIComponent(name)}/logs?${query}`, { signal: stream.signal });
+    if (!response.ok) {
+      const body = await response.json();
+      throw new Error(body.message || response.statusText);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      logTail = (logTail + decoder.decode(value, { stream: true })).slice(-logLimit);
+      if (!logPaused) {
+        showLogs();
+      }
+    }
+    status.textContent = `The ${source} log stream ended.`;
+  } catch (error) {
+    if (!stream.signal.aborted) {
+      status.textContent = `Cannot follow the ${source} log: ${error.message}`;
+    }
+  }
+}
+
+function routeLogs() {
+  const match = location.hash.match(/^#\/sandboxes\/([^/]+)$/);
+  const name = match ? decodeURIComponent(match[1]) : null;
+  if (name !== logName) {
+    followLogs(name);
+  }
+}
+
+document.getElementById("log-source").addEventListener("change", () => followLogs(logName));
+document.getElementById("log-tail").addEventListener("change", () => followLogs(logName));
+document.getElementById("log-pause").addEventListener("click", (event) => {
+  logPaused = !logPaused;
+  event.target.textContent = logPaused ? "Resume" : "Pause";
+  if (!logPaused) {
+    showLogs();
+  }
+});
+document.getElementById("log-download").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([logTail], { type: "text/plain" }));
+  link.download = `${logName}-${document.getElementById("log-source").value}.log`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+window.addEventListener("hashchange", routeLogs);
+routeLogs();

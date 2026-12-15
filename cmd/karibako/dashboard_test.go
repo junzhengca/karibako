@@ -276,3 +276,77 @@ func TestDashboardLifecycleActionsUseCLIGuardAndLocks(t *testing.T) {
 		t.Fatalf("sandbox after discard: %v", err)
 	}
 }
+
+func TestDashboardLogsFollowAsInertTextUntilTheBrowserLeaves(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	t.Setenv("KARIBAKO_HOME", home)
+	dir := filepath.Join(home, "instances", "box")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "instance.json"), []byte(`{"name":"box","id":"0123456789abcdef0123456789abcdef"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "console.log")
+	if err := os.WriteFile(file, []byte("old\n<b>bold</b> \x1b[1;31mred\x1b[0m\x1b]0;title\x07\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	api := dashboardAPI()
+	for path, want := range map[string]int{
+		"sandboxes/gone/logs?source=console&tail=1": http.StatusNotFound,
+		"sandboxes/box/logs?source=secrets&tail=1":  http.StatusBadRequest,
+		"sandboxes/box/logs?source=console&tail=-1": http.StatusBadRequest,
+		"sandboxes/box/logs?source=android&tail=1":  http.StatusNotFound,
+	} {
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/"+path, nil))
+		var failure apiError
+		if response.Code != want || json.Unmarshal(response.Body.Bytes(), &failure) != nil || failure.Message == "" {
+			t.Errorf("GET %s = %d %s, want %d", path, response.Code, response.Body, want)
+		}
+	}
+
+	finished := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		api.ServeHTTP(w, r)
+		close(finished)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, "GET", server.URL+"/api/v1/sandboxes/box/logs?source=console&tail=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || !strings.HasPrefix(response.Header.Get("Content-Type"), "text/plain") {
+		t.Fatalf("stream = %d %s", response.StatusCode, response.Header)
+	}
+	lines := bufio.NewReader(response.Body)
+	read := func(want string) {
+		t.Helper()
+		if got, err := lines.ReadString('\n'); err != nil || got != want {
+			t.Fatalf("streamed %q, err %v, want %q", got, err, want)
+		}
+	}
+	read("<b>bold</b> red\n")
+	log, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	if _, err := io.WriteString(log, "\x1b[32mappended\x1b[0m\n"); err != nil {
+		t.Fatal(err)
+	}
+	read("appended\n")
+	cancel()
+	select {
+	case <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the log follower kept running after the browser disconnected")
+	}
+}
