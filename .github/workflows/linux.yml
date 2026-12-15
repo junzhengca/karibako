@@ -70,6 +70,9 @@ jobs:
         with:
           go-version: '1.27.5'
       - name: Test Linux packages
+        env:
+          # The dashboard browser tests drive the Chrome preinstalled on the runner instead of skipping.
+          KARIBAKO_TEST_BROWSER: google-chrome
         run: |
           go test -race -mod=readonly -count=1 ./...
           go vet ./...

@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "name": "web",
+  "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "can_destroy": false,
+  "blockers": ["working tree changes. Commit the workspace changes you want to keep", "unexported Git commits or refs. Run karibako export web --commits"]
+}

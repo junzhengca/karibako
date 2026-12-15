@@ -22,6 +22,8 @@ go vet ./...
 
 The Linux and macOS CI jobs run the tests with the race detector (`go test -race`), which needs cgo and a C compiler. Add `-race` locally when you change concurrent code.
 
+The dashboard browser tests in `cmd/karibako/dashboard_browser_test.go` drive headless Chrome or Chromium against recorded API documents in `cmd/karibako/testdata/dashboard`, so they need no virtual machine. They skip when neither browser is on `PATH`. Set `KARIBAKO_TEST_BROWSER` to a browser command to require them, as the Linux workflow does. When an API document changes, update its recording; `TestDashboardFixturesMatchAPITypes` fails while a recording has a field the API no longer serves.
+
 Host parsers that read data sent by the guest have Go fuzz targets (`func Fuzz…` in `internal/broker`, `internal/workspace` and `internal/vm`). The [Fuzz workflow](.github/workflows/fuzz.yml) runs each target for 30 seconds on pull requests and for 15 minutes every night. To fuzz one locally, run `go test -run='^$' -fuzz='^FuzzReadRequest$' -fuzztime=1m ./internal/broker`. When it finds a failure, fix it and commit the input Go saved under `testdata/fuzz/`, so `go test` replays it from then on.
 
 CI also vets Windows-only files from Linux. Run `GOOS=windows go vet ./...` on Linux or macOS when you change a `*_windows.go` file.
