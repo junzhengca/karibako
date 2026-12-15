@@ -33,6 +33,7 @@ func TestIntelHVFBootPanicClassification(t *testing.T) {
 		{"[    0.016000] Kernel panic - not syncing: IO-APIC + timer doesn't work!  Boot with apic=debug", true, "IO-APIC timer"},
 		{"[    0.016000] Kernel panic - not syncing: VFS: Unable to mount root fs", false, "Unable to mount root fs"},
 		{"[    0.011000] ..MP-BIOS bug: 8254 timer not connected to IO-APIC", false, ""},
+		{"[    0.016000] Kernel panic - not syncing: IO-APIC + t", false, ""},
 	} {
 		if err := os.WriteFile(console, []byte(tc.line), 0600); err != nil {
 			t.Fatal(err)

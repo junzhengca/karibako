@@ -50,6 +50,7 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 
 ### Fixed
 
+- On Intel Macs, a sandbox whose guest hits the IO-APIC timer panic now always falls back to the timer recovery boot. Before, a boot could fail with `guest kernel panic during startup ("IO-APIC + t")` if Karibako read the console while the panic line was still being written.
 - CLI commands fail promptly when the guest stops responding.
 - An export or snapshot whose guest archive exceeds the 256 MiB transfer limit fails within seconds instead of hanging, even when `/artifacts` measured under the artifact quota.
 - Atomic renames sync their parent directory, so an interrupted write cannot lose a record after a power failure.

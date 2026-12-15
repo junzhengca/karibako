@@ -298,6 +298,10 @@ func intelHVFBootFailure(path string, rootMountQuiet time.Duration) error {
 			if bytes.HasPrefix(reason, []byte("IO-APIC + timer doesn't work!")) {
 				return errIntelHVFTimerPanic
 			}
+			// The console may be read mid-line; wait for the rest of a timer panic before deciding.
+			if bytes.HasPrefix([]byte("IO-APIC + timer doesn't work!"), bytes.TrimSpace(reason)) {
+				return nil
+			}
 			return fmt.Errorf("guest kernel panic during startup (%q)", bytes.TrimSpace(reason))
 		}
 		if rootMountQuiet <= 0 {
