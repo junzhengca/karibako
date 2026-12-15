@@ -54,13 +54,7 @@ func runCLI(ctx context.Context, args []string, in io.Reader, out, errout io.Wri
 	if machine {
 		// A failed guest command can leave stderr without a final newline.
 		fmt.Fprintln(errout)
-		record := struct {
-			Code    clierr.Code `json:"code"`
-			Message string      `json:"message"`
-			Status  int         `json:"exit_code"`
-			Path    string      `json:"path,omitempty"`
-			Needed  int64       `json:"bytes_needed,omitempty"`
-		}{Code: errorCode(err), Message: err.Error(), Status: status}
+		record := errorRecord{Code: errorCode(err), Message: err.Error(), Status: status}
 		if full := clierr.FullDisk(err); full != nil && record.Code == clierr.DiskFull {
 			record.Path, record.Needed = full.Path, full.Needed
 		}
@@ -69,6 +63,15 @@ func runCLI(ctx context.Context, args []string, in io.Reader, out, errout io.Wri
 		fmt.Fprintln(errout, "karibako:", err)
 	}
 	return status
+}
+
+// errorRecord is the --error-format=json line; docs/schemas/v1/error.schema.json is generated from it.
+type errorRecord struct {
+	Code    clierr.Code `json:"code"`
+	Message string      `json:"message"`
+	Status  int         `json:"exit_code"`
+	Path    string      `json:"path,omitempty"`
+	Needed  int64       `json:"bytes_needed,omitempty"`
 }
 
 func errorCode(err error) clierr.Code {

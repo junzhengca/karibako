@@ -1,0 +1,199 @@
+{
+  "$id": "https://junzhengca.github.io/karibako/schemas/v1/matrix.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "cells": {
+      "items": {
+        "properties": {
+          "argv": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "elapsed_ms": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "exit_status": {
+            "type": "integer"
+          },
+          "imported_commit": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "lock_sha256": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "replay_of": {
+            "properties": {
+              "instance_id": {
+                "type": "string"
+              },
+              "receipt_sha256": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "instance_id",
+              "receipt_sha256"
+            ],
+            "type": "object"
+          },
+          "replay_version": {
+            "type": "integer"
+          },
+          "retries": {
+            "items": {
+              "properties": {
+                "argv": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "elapsed_ms": {
+                  "type": "integer"
+                },
+                "error": {
+                  "type": "string"
+                },
+                "exit_status": {
+                  "type": "integer"
+                },
+                "imported_commit": {
+                  "type": "string"
+                },
+                "instance_id": {
+                  "type": "string"
+                },
+                "lock_sha256": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "replay_of": {
+                  "properties": {
+                    "instance_id": {
+                      "type": "string"
+                    },
+                    "receipt_sha256": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "instance_id",
+                    "receipt_sha256"
+                  ],
+                  "type": "object"
+                },
+                "replay_version": {
+                  "type": "integer"
+                },
+                "state": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "state",
+                "instance_id",
+                "name",
+                "imported_commit",
+                "exit_status",
+                "elapsed_ms"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "shard": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "task",
+          "state",
+          "instance_id",
+          "name",
+          "imported_commit",
+          "exit_status",
+          "elapsed_ms"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "inputs": {
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "config_path": {
+          "type": "string"
+        },
+        "config_sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "args",
+        "config_sha256"
+      ],
+      "type": "object"
+    },
+    "repo": {
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "version",
+    "repo",
+    "cells"
+  ],
+  "title": "Karibako matrix manifest",
+  "type": "object"
+}

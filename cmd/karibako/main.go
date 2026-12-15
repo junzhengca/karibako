@@ -62,11 +62,14 @@ func main() {
 // unsignedNotice warns that a passing verify proves integrity only: anyone can build a package that verifies.
 const unsignedNotice = "unsigned: origin not verified"
 
-func inspection(s vm.Store, sp vm.Spec) any {
-	return struct {
-		vm.Spec
-		Running bool `json:"running"`
-	}{sp, s.Running(sp)}
+// instanceInspection is the inspect document; docs/schemas/v1/inspect.schema.json is generated from it.
+type instanceInspection struct {
+	vm.Spec
+	Running bool `json:"running"`
+}
+
+func inspection(s vm.Store, sp vm.Spec) instanceInspection {
+	return instanceInspection{sp, s.Running(sp)}
 }
 func jsonOut(w io.Writer, value any) error {
 	e := json.NewEncoder(w)

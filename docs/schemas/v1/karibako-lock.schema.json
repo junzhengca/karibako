@@ -1,0 +1,181 @@
+{
+  "$id": "https://junzhengca.github.io/karibako/schemas/v1/karibako-lock.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "commit": {
+      "type": "string"
+    },
+    "guest": {
+      "properties": {
+        "arch": {
+          "type": "string"
+        },
+        "base_digest": {
+          "type": "string"
+        },
+        "base_image": {
+          "type": "string"
+        },
+        "distro": {
+          "type": "string"
+        },
+        "firmware": {
+          "type": "string"
+        },
+        "init": {
+          "type": "string"
+        },
+        "os": {
+          "type": "string"
+        },
+        "provisioning_sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "os",
+        "arch",
+        "firmware",
+        "base_image",
+        "base_digest",
+        "provisioning_sha256"
+      ],
+      "type": "object"
+    },
+    "lfs": {
+      "type": "boolean"
+    },
+    "packs": {
+      "items": {
+        "properties": {
+          "components": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "resources": {
+      "properties": {
+        "disk_gib": {
+          "type": "integer"
+        },
+        "memory_mib": {
+          "type": "integer"
+        },
+        "vcpus": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "vcpus",
+        "memory_mib",
+        "disk_gib"
+      ],
+      "type": "object"
+    },
+    "service_requests_sha256": {
+      "type": "string"
+    },
+    "setup_sha256": {
+      "type": "string"
+    },
+    "submodules": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tasks": {
+      "additionalProperties": {
+        "properties": {
+          "argv": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "environment_sha256": {
+            "type": "string"
+          },
+          "options": {
+            "properties": {
+              "cwd": {
+                "type": "string"
+              },
+              "env": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "needs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "result_token": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "argv",
+          "options"
+        ],
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "workspace_paths": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "commit",
+    "guest",
+    "resources",
+    "setup_sha256",
+    "service_requests_sha256"
+  ],
+  "title": "Karibako project lock (karibako.lock.json)",
+  "type": "object"
+}
