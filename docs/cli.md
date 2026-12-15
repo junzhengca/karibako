@@ -38,6 +38,7 @@ With `--error-format json`, a failed command appends a JSON record with `code`, 
 | `integrity_mismatch` | A base image, checkpoint, archive, pack, or kit did not match its recorded SHA-256 digest. |
 | `invalid_input` | The arguments are invalid. The message shows the usage. |
 | `unsupported_platform` | The host cannot run the requested guest, firmware, or archive. |
+| `policy_violation` | The team policy from `--policy` or `KARIBAKO_HOME/config.toml` rejected the sandbox. The message lists every violation. Nothing was created or started. |
 
 ## JSON output
 
@@ -472,7 +473,7 @@ Print as JSON what create would do: guest, resources, image, imported workspace,
 | `--memory INT` | `1024` | guest RAM in MiB |
 | `--offline` |  | use cached image |
 | `--path VALUE` |  | keep a root-relative file or directory in a committed import; repeat for each path |
-| `--policy VALUE` |  | apply a host team policy TOML file |
+| `--policy VALUE` |  | apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml |
 | `--profile STRING` |  | named project resource and task profile |
 | `--ref STRING` | `HEAD` | Git ref |
 | `--repo STRING` |  | host checkout |
@@ -516,6 +517,7 @@ Create and boot a sandbox named NAME. It imports a committed Git ref from --repo
 | `--memory INT` | `1024` | guest RAM in MiB |
 | `--offline` |  | use cached image |
 | `--path VALUE` |  | keep a root-relative file or directory in a committed import; repeat for each path |
+| `--policy VALUE` |  | apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml |
 | `--profile STRING` |  | named project resource and task profile |
 | `--ref STRING` | `HEAD` | Git ref |
 | `--repo STRING` |  | host checkout |
@@ -555,6 +557,7 @@ Create a fresh sandbox, run COMMAND in its workspace, and exit with the command'
 | `--memory INT` | `1024` | guest RAM in MiB |
 | `--offline` |  | use cached image |
 | `--path VALUE` |  | keep a root-relative file or directory in a committed import; repeat for each path |
+| `--policy VALUE` |  | apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml |
 | `--profile STRING` |  | named project resource and task profile |
 | `--receipt VALUE` |  | write a JSON run receipt to a new file |
 | `--ref STRING` | `HEAD` | Git ref |
@@ -599,6 +602,7 @@ Run the command from a saved run receipt again in a fresh sandbox, using the rec
 | `--memory INT` | `1024` | guest RAM in MiB |
 | `--offline` |  | use cached image |
 | `--path VALUE` |  | keep a root-relative file or directory in a committed import; repeat for each path |
+| `--policy VALUE` |  | apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml |
 | `--profile STRING` |  | named project resource and task profile |
 | `--receipt VALUE` |  | write a JSON run receipt to a new file |
 | `--ref STRING` | `HEAD` | Git ref |
@@ -646,6 +650,7 @@ Replay a saved run twice and compare the digests of the selected artifacts. Both
 | `--memory INT` | `1024` | guest RAM in MiB |
 | `--offline` |  | use cached image |
 | `--path VALUE` |  | keep a root-relative file or directory in a committed import; repeat for each path |
+| `--policy VALUE` |  | apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml |
 | `--profile STRING` |  | named project resource and task profile |
 | `--receipt VALUE` |  | write a JSON run receipt to a new file |
 | `--ref STRING` | `HEAD` | Git ref |
@@ -751,6 +756,7 @@ Run every selected task against every selected ref, each in a fresh sandbox, and
 | `--memory INT` | `1024` | guest RAM in MiB |
 | `--offline` |  | use cached image |
 | `--path VALUE` |  | keep a root-relative file or directory in a committed import; repeat for each path |
+| `--policy VALUE` |  | apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml |
 | `--profile STRING` |  | named project resource and task profile |
 | `--ref VALUE` |  | Git ref, repeat to add a matrix row |
 | `--repo STRING` |  | host checkout |
@@ -1180,6 +1186,7 @@ Boot a stopped sandbox.
 | --- | --- | --- |
 | `--wait` |  | wait for a host memory reservation |
 | `--image-sha256 ORIGINAL_SHA256` |  | trusted SHA-256 of the original Windows base |
+| `--policy VALUE` |  | apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml |
 
 **Exit status:** 0 on success, 125 on failure.
 
@@ -1215,10 +1222,14 @@ Save a copy of a stopped sandbox's disk as a named checkpoint.
 **JSON:** accepts `--json` and prints one versioned document.
 
 ```sh
-karibako restore CHECKPOINT NAME
+karibako restore [--policy FILE] CHECKPOINT NAME
 ```
 
 Create a new stopped sandbox from a checkpoint, with a fresh instance ID and SSH keys.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--policy VALUE` |  | apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml |
 
 **Exit status:** 0 on success, 125 on failure.
 

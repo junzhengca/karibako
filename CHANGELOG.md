@@ -21,6 +21,7 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 - Each release publishes signed copies of `install.sh` and `install.ps1` pinned to that release.
 - `karibako export` measures `/artifacts` in the guest and checks free space in `KARIBAKO_HOME` before copying, and refuses oversized artifacts without leaving a partial export. Projects can lower the 256 MiB artifact quota with `[limits] artifacts_mib`, and hosts can cap it with `max_artifacts_mib` in `limits.toml`.
 - `karibako doctor --repair` removes staging directories, transfer spools, and stale lock notes that killed commands left in the data home. Add `--dry-run` to list each item with its size and reason first. Items still used by a busy sandbox are kept.
+- A team policy named by `policy` in `KARIBAKO_HOME/config.toml`, or by `--policy`, is now enforced by `create`, `run`, `start`, `matrix`, `replay`, `reproduce`, `restore`, and `recreate`, not only `plan`. It can also limit the disk size, guest image digest, and host service kinds. A rejected command fails with the new error code `policy_violation` before it creates a disk or starts a VM. See [Enforce a team policy](docs/setup.md#enforce-a-team-policy).
 
 ### Changed
 

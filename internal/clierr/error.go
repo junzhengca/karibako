@@ -25,11 +25,12 @@ const (
 	IntegrityMismatch   Code = "integrity_mismatch"
 	InvalidInput        Code = "invalid_input"
 	UnsupportedPlatform Code = "unsupported_platform"
+	PolicyViolation     Code = "policy_violation"
 )
 
 // All lists every code Of can return.
 var All = []Code{UnknownInstance, BusyLock, MissingBase, DirtyDestroy, IncompatibleState, DiskFull, PortConflict, CommandFailed, GuestUnresponsive,
-	Timeout, GuestUnreachable, QuotaExceeded, IntegrityMismatch, InvalidInput, UnsupportedPlatform}
+	Timeout, GuestUnreachable, QuotaExceeded, IntegrityMismatch, InvalidInput, UnsupportedPlatform, PolicyViolation}
 
 type classified struct {
 	code Code

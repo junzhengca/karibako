@@ -173,6 +173,7 @@ type options struct {
 	bundle                 string
 	memoryQueue            context.Context
 	probeBoot              bool
+	policy                 string
 }
 
 func parseOptions(args []string, home string) (options, error) {
@@ -184,10 +185,10 @@ func parseOptionsWithPackReport(args []string, home string, report func(error)) 
 }
 
 func parseSandboxOptions(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions, registerFlags ...func(*flag.FlagSet)) (options, error) {
-	return parseSandboxOptionsWithPolicy(args, home, report, receiptPath, matrix, nil, registerFlags...)
+	return parseSandboxOptionsWithPolicy(args, home, report, receiptPath, matrix, false, registerFlags...)
 }
 
-func parseSandboxOptionsWithPolicy(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions, policyPath *string, registerFlags ...func(*flag.FlagSet)) (options, error) {
+func parseSandboxOptionsWithPolicy(args []string, home string, report func(error), receiptPath *string, matrix *matrixOptions, policy bool, registerFlags ...func(*flag.FlagSet)) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -263,12 +264,12 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 			return nil
 		})
 	}
-	if policyPath != nil {
-		fs.Func("policy", "apply a host team policy TOML file", func(path string) error {
+	if policy {
+		fs.Func("policy", "apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml", func(path string) error {
 			if path == "" {
 				return errors.New("team policy file path is empty")
 			}
-			*policyPath = path
+			o.policy = path
 			return nil
 		})
 	}
@@ -410,6 +411,31 @@ func parseSandboxOptionsWithPolicy(args []string, home string, report func(error
 	o.config = cfg
 	return o, nil
 }
+
+// checkOptionsPolicy applies the team policy from --policy or KARIBAKO_HOME/config.toml
+// to a resolved plan, before any disk or VM exists.
+func checkOptionsPolicy(home string, o options) error {
+	path, err := project.HostPolicyPath(home, o.policy)
+	if err != nil || path == "" {
+		return err
+	}
+	return o.config.CheckTeamPolicy(path, o.repo)
+}
+
+// checkSandboxPolicy applies the team policy to a recorded sandbox. Its base
+// image was checked when it was created.
+func checkSandboxPolicy(home, flagPath string, sp vm.Spec, packs func() ([]project.PackPin, error)) error {
+	path, err := project.HostPolicyPath(home, flagPath)
+	if err != nil || path == "" {
+		return err
+	}
+	pins, err := packs()
+	if err != nil {
+		return err
+	}
+	return project.CheckTeamPolicy(path, sp.Repo, project.PolicyRequest{CPUs: sp.CPUs, MemoryMiB: sp.MemoryMiB, DiskGiB: sp.DiskGiB, Services: sp.Services, Packs: pins})
+}
+
 func pullLinux(home string, guest project.Guest, offline bool) (string, error) {
 	image, err := guest.LinuxImage()
 	if err != nil {
@@ -990,21 +1016,15 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			receiptPath = new(string)
 		}
 		var locks projectLockFlags
-		var policyPath *string
-		if op == "plan" {
-			policyPath = new(string)
-		}
-		o, err := parseSandboxOptionsWithPolicy(a, s.Home, nil, receiptPath, nil, policyPath, locks.register)
+		o, err := parseSandboxOptionsWithPolicy(a, s.Home, nil, receiptPath, nil, true, locks.register)
 		if err != nil {
 			return err
 		}
 		if err := o.config.CheckPackCompatibility(); err != nil {
 			return err
 		}
-		if policyPath != nil && *policyPath != "" {
-			if err := o.config.CheckTeamPolicy(*policyPath, o.repo); err != nil {
-				return err
-			}
+		if err := checkOptionsPolicy(s.Home, o); err != nil {
+			return err
 		}
 		lockSHA256, err := locks.apply(op, &o)
 		if err != nil {
@@ -1163,8 +1183,19 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	case "service":
 		return serviceCLI(s, a, out, errout)
 	case "restore":
-		if len(a) != 2 {
-			return errors.New("usage: restore CHECKPOINT NAME")
+		fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		policy := fs.String("policy", "", "apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml")
+		if err := fs.Parse(a); err != nil || fs.NArg() != 2 {
+			return errors.New("usage: restore [--policy FILE] CHECKPOINT NAME")
+		}
+		a = fs.Args()
+		source, packs, err := s.CheckpointSource(a[0])
+		if err != nil {
+			return err
+		}
+		if err := checkSandboxPolicy(s.Home, *policy, source, func() ([]project.PackPin, error) { return packs, nil }); err != nil {
+			return err
 		}
 		sp, err := s.Restore(ctx, a[0], a[1])
 		if err == nil {
@@ -1341,8 +1372,12 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 			baseHash = value
 			return nil
 		})
+		policy := fs.String("policy", "", "apply this host team policy TOML file instead of the one in KARIBAKO_HOME/config.toml")
 		if err := fs.Parse(a); err != nil || fs.NArg() != 0 {
-			return errors.New("usage: start NAME [--wait] [--image-sha256 ORIGINAL_SHA256]")
+			return errors.New("usage: start NAME [--wait] [--image-sha256 ORIGINAL_SHA256] [--policy FILE]")
+		}
+		if err := checkSandboxPolicy(s.Home, *policy, sp, func() ([]project.PackPin, error) { return s.RecordedPacks(sp) }); err != nil {
+			return err
 		}
 		if baseHash != "" {
 			if err := s.PinLegacyWindowsBase(sp, baseHash); err != nil {

@@ -123,6 +123,7 @@ var errorCodeMeanings = []struct {
 	{clierr.IntegrityMismatch, "A base image, checkpoint, archive, pack, or kit did not match its recorded SHA-256 digest."},
 	{clierr.InvalidInput, "The arguments are invalid. The message shows the usage."},
 	{clierr.UnsupportedPlatform, "The host cannot run the requested guest, firmware, or archive."},
+	{clierr.PolicyViolation, "The team policy from `--policy` or `KARIBAKO_HOME/config.toml` rejected the sandbox. The message lists every violation. Nothing was created or started."},
 }
 
 const referenceJSON = `

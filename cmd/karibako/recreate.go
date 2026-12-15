@@ -49,6 +49,9 @@ func recreate(ctx context.Context, s vm.Store, args []string, out, errout io.Wri
 		return err
 	}
 	opts := options{repo: prior.Repo, ref: prior.InitialHEAD, configPath: prior.ConfigPath, offline: *offline, config: cfg}
+	if err := checkOptionsPolicy(s.Home, opts); err != nil {
+		return err
+	}
 	fmt.Fprintln(errout, "sandbox", name)
 	sp, err := create(ctx, s, name, opts, errout)
 	if err != nil {

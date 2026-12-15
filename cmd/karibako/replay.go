@@ -63,9 +63,12 @@ func prepareReplay(s vm.Store, args []string, registerFlags ...func(*flag.FlagSe
 	}
 	var locks projectLockFlags
 	registerFlags = append(registerFlags, locks.register)
-	o, err := parseSandboxOptions(args[1:], s.Home, nil, &plan.receiptPath, nil, registerFlags...)
+	o, err := parseSandboxOptionsWithPolicy(args[1:], s.Home, nil, &plan.receiptPath, nil, true, registerFlags...)
 	if err != nil {
 		return plan, fmt.Errorf("replay inputs for sandbox %s: %w", original.InstanceID, err)
+	}
+	if err := checkOptionsPolicy(s.Home, o); err != nil {
+		return plan, err
 	}
 	if locks.match == "" || locks.write != "" || o.repo == "" {
 		return plan, errors.New("replay requires --repo CHECKOUT and --lock FILE")
