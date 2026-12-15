@@ -64,7 +64,7 @@ var referenceNotes = map[string]referenceNote{
 	"inspect":              {json: true, output: "A JSON record."},
 	"disk-usage":           {json: true, output: "A JSON report."},
 	"browse":               {experimental: true},
-	"dashboard":            {experimental: true, exit: "0 after Ctrl-C stops the server.", output: "The dashboard URL."},
+	"dashboard":            {experimental: true, exit: "0 after Ctrl-C stops the server.", output: "The one-time sign-in URL of the dashboard."},
 	"cleanup preview":      {json: true, output: "A JSON selection."},
 	"cleanup apply":        {json: true, output: "A JSON result for each selected sandbox."},
 	"import-archive":       {json: true, output: "The JSON record of the new sandbox."},

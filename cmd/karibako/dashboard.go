@@ -34,7 +34,8 @@ func dashboardCLI(ctx context.Context, args []string, out, errout io.Writer) err
 	if err != nil {
 		return clierr.With(err, clierr.InvalidInput)
 	}
-	url := "http://" + ln.Addr().String() + "/"
+	auth := dashboard.NewAuth(ln.Addr())
+	url := auth.LaunchURL()
 	fmt.Fprintln(out, url)
 	if !*noOpen {
 		if err := dashboard.OpenBrowser(url); err != nil {
@@ -42,7 +43,7 @@ func dashboardCLI(ctx context.Context, args []string, out, errout io.Writer) err
 		}
 	}
 	fmt.Fprintln(errout, "Serving the dashboard. Press Ctrl-C to stop.")
-	return dashboard.Serve(ctx, ln, dashboard.Handler(dashboardAPI()))
+	return dashboard.Serve(ctx, ln, auth.Wrap(dashboard.Handler(dashboardAPI())))
 }
 
 // dashboardAPI serves /api/v1/ with the same versioned documents as --json.

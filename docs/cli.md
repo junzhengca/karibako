@@ -1411,7 +1411,7 @@ Browse local sandboxes interactively and inspect their resources and latest expo
 karibako dashboard [--port PORT] [--no-open] [--host ADDRESS] [--unsafe-allow-remote]
 ```
 
-Serve the web dashboard on loopback, print its URL, and open it in the default browser. Ctrl-C stops the server.
+Serve the web dashboard on loopback, print a one-time sign-in URL, and open it in the default browser. Only that browser session can use the dashboard. Ctrl-C stops the server.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -1422,7 +1422,7 @@ Serve the web dashboard on loopback, print its URL, and open it in the default b
 
 **Exit status:** 0 after Ctrl-C stops the server.
 
-**Output:** The dashboard URL.
+**Output:** The one-time sign-in URL of the dashboard.
 
 ## cleanup preview
 
