@@ -66,6 +66,14 @@
 <ul id="exports-list"></ul>
 <div id="exports-generation" class="generation" hidden></div>
 </section>
+<section id="logs">
+<h3>Logs</h3>
+<p><label>Source <select id="log-source"><option value="console">Console</option><option value="supervisor">Supervisor</option><option value="android">Android</option></select></label>
+<label>Tail lines <input id="log-tail" type="number" min="0" value="200"></label>
+<button type="button" id="log-pause">Pause</button> <button type="button" id="log-download">Download tail</button></p>
+<p id="log-status" role="status"></p>
+<pre id="log-output" tabindex="0"></pre>
+</section>
 </div>
 <div id="detail-missing" hidden>
 <p>This sandbox does not exist. It may have been destroyed.</p>

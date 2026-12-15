@@ -9,22 +9,33 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/junzhengca/karibako/internal/clierr"
+	"github.com/junzhengca/karibako/internal/vm"
 )
 
 const maxLogSnapshot = 2 << 20
 
+// ansiEscape matches CSI, OSC, and two-byte terminal escape sequences.
+var ansiEscape = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])`)
+
+// logText drops terminal escapes and control characters from untrusted guest output.
+// shortcut: a sequence split across two follow reads leaves its tail as text; hold back a partial escape if that shows up.
 func logText(data []byte) string {
 	return strings.Map(func(r rune) rune {
 		if (r < 32 && r != '\n' && r != '\t') || (r >= 127 && r <= 159) {
 			return -1
 		}
 		return r
-	}, string(data))
+	}, string(ansiEscape.ReplaceAll(data, nil)))
 }
 
 func readLogs(ctx context.Context, dir string, args []string, out, errout io.Writer) error {
@@ -166,4 +177,52 @@ func followLog(ctx context.Context, file *os.File, offset int64, out io.Writer) 
 		}
 	}
 	return nil
+}
+
+// dashboardLogs streams a log like logs NAME --source SOURCE --tail TAIL --follow as chunked text.
+// The follower stops when the browser closes the request, which cancels r.Context().
+func dashboardLogs(w http.ResponseWriter, r *http.Request) {
+	name, source, tail := r.PathValue("name"), r.URL.Query().Get("source"), r.URL.Query().Get("tail")
+	s, err := vm.Open()
+	if err == nil && vm.ValidName(name) {
+		_, err = s.Read(name)
+	}
+	if (err == nil && !vm.ValidName(name)) || clierr.Of(err) == clierr.UnknownInstance {
+		apiJSON(w, http.StatusNotFound, apiError{clierr.UnknownInstance, fmt.Sprintf("no sandbox named %q", name)})
+		return
+	}
+	if err != nil {
+		apiJSON(w, http.StatusInternalServerError, apiError{clierr.Of(err), err.Error()})
+		return
+	}
+	if lines, err := strconv.Atoi(tail); err != nil || lines < 0 || (source != "console" && source != "supervisor" && source != "android") {
+		apiJSON(w, http.StatusBadRequest, apiError{clierr.InvalidInput, "use ?source=console|supervisor|android&tail=LINES"})
+		return
+	}
+	dir, _ := s.Dir(name)
+	if _, err := os.Stat(filepath.Join(dir, source+".log")); err != nil {
+		apiJSON(w, http.StatusNotFound, apiError{clierr.InvalidInput, fmt.Sprintf("%s has no %s log yet", name, source)})
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	out := flushWriter{w, http.NewResponseController(w)}
+	if out.flush.Flush() != nil {
+		return
+	}
+	_ = readLogs(r.Context(), dir, []string{"--source", source, "--tail", tail, "--follow"}, out, io.Discard)
+}
+
+// flushWriter sends each write to the browser at once.
+type flushWriter struct {
+	io.Writer
+	flush *http.ResponseController
+}
+
+func (f flushWriter) Write(p []byte) (int, error) {
+	n, err := f.Writer.Write(p)
+	if err == nil {
+		err = f.flush.Flush()
+	}
+	return n, err
 }

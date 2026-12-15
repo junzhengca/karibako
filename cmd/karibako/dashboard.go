@@ -129,6 +129,7 @@ func dashboardAPI() http.Handler {
 		}
 		apiJSON(w, http.StatusOK, review)
 	})
+	mux.HandleFunc("GET /api/v1/sandboxes/{name}/logs", dashboardLogs)
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		apiJSON(w, http.StatusNotFound, apiError{clierr.InvalidInput, "unknown API endpoint " + r.Method + " " + r.URL.Path})
 	})

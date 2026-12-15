@@ -44,7 +44,8 @@ func Listen(host string, port int, allowRemote bool) (net.Listener, error) {
 
 // Serve answers requests on ln until ctx ends, then waits briefly for open requests.
 func Serve(ctx context.Context, ln net.Listener, h http.Handler) error {
-	server := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	// Requests inherit ctx so log streams end on Ctrl-C instead of holding up Shutdown.
+	server := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(ln) }()
 	select {
