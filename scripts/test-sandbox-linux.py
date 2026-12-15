@@ -31,7 +31,8 @@ def settle(limit=4 * (os.cpu_count() or 4), wait=300):
 def watchdog(budget):
     # Fail with the guest logs before the workflow's step limit kills the job without them.
     def expire():
-        print(f"Watchdog: no result after {budget:.0f}s; host processes:", file=sys.stderr, flush=True)
+        print(f"Watchdog: no result after {budget:.0f}s; host load and processes:", file=sys.stderr, flush=True)
+        subprocess.run(["uptime"], timeout=30)
         subprocess.run(["ps", "-axo", "pid,stat,etime,%cpu,rss,command"], timeout=30)
         os.kill(os.getpid(), signal.SIGINT)
         time.sleep(180)
