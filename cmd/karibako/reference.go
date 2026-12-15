@@ -44,6 +44,7 @@ var referenceNotes = map[string]referenceNote{
 	"service grant":        {json: true, experimental: true, output: "A JSON grant review."},
 	"service revoke":       {json: true, experimental: true},
 	"service usage":        {json: true, experimental: true, output: "JSON usage counters."},
+	"mcp":                  {experimental: true, output: "JSON-RPC 2.0 messages, one per line. Tool results carry the command's standard output and the tail of its standard error, each capped at 64 KiB."},
 	"shell":                {exit: "The shell's status."},
 	"export":               {json: true, output: "The export directory, or a JSON receipt with `--json`."},
 	"provenance record":    {json: true, experimental: true, output: "A JSON provenance record."},
