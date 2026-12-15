@@ -1,6 +1,7 @@
 package project
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,10 +48,11 @@ func TestHostPolicyPath(t *testing.T) {
 	if path, err := HostPolicyPath(home, ""); err != nil || path != "" {
 		t.Fatalf("no config.toml: %q %v", path, err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("policy = '/etc/karibako/policy.toml'\n"), 0o600); err != nil {
+	policy := filepath.Join(home, "policy.toml")
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(fmt.Sprintf("policy = %q\n", policy)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if path, err := HostPolicyPath(home, ""); err != nil || path != "/etc/karibako/policy.toml" {
+	if path, err := HostPolicyPath(home, ""); err != nil || path != policy {
 		t.Fatalf("config.toml policy: %q %v", path, err)
 	}
 	if path, err := HostPolicyPath(home, "flag.toml"); err != nil || path != "flag.toml" {

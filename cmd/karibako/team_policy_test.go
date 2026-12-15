@@ -4,7 +4,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/junzhengca/karibako/internal/clierr"
 	"github.com/junzhengca/karibako/internal/vm"
@@ -124,10 +122,9 @@ func TestHostTeamPolicyGuardsEverySandboxCommand(t *testing.T) {
 		t.Error("rejected run left a receipt behind")
 	}
 	// --policy replaces the host policy, so the same sandbox passes the policy check.
-	// The permissive policy lets start reach the boot, which the deadline ends.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	if err := cli(ctx, []string{"start", "box", "--policy", permissive}, strings.NewReader(""), io.Discard, io.Discard); err == nil || clierr.Of(err) == clierr.PolicyViolation {
+	// --policy replaces the host policy: a missing file is reported instead of the host policy's violation.
+	missing := filepath.Join(root, "missing.toml")
+	if err := cli(t.Context(), []string{"start", "box", "--policy", missing}, strings.NewReader(""), io.Discard, io.Discard); err == nil || clierr.Of(err) == clierr.PolicyViolation || !strings.Contains(err.Error(), "team policy") {
 		t.Fatalf("--policy did not replace the host policy: %v (%s)", err, clierr.Of(err))
 	}
 	write(filepath.Join(home, "config.toml"), "policy = \"relative.toml\"\n")
