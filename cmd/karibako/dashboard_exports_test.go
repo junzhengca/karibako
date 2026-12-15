@@ -23,7 +23,7 @@ func TestDashboardReviewsExportGenerationOfDestroyedSandbox(t *testing.T) {
 	t.Setenv("KARIBAKO_HOME", home)
 	git := func(dir string, args ...string) string {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgSign=false"}, args...)...)
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgSign=false", "-c", "core.longpaths=true"}, args...)...)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
@@ -35,6 +35,8 @@ func TestDashboardReviewsExportGenerationOfDestroyedSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	git(stage, "init", "-q", "--bare", "--object-format=sha1")
+	// Export refs exceed MAX_PATH on Windows.
+	git(stage, "config", "core.longpaths", "true")
 	git(work, "init", "-q", "--object-format=sha1")
 	if err := os.WriteFile(filepath.Join(work, "hello"), []byte("imported\n"), 0600); err != nil {
 		t.Fatal(err)
