@@ -46,6 +46,20 @@ func TestReviewUsesSavedImportAndExportedHead(t *testing.T) {
 	if after := git(t, src, "status", "--porcelain=v1"); after != before {
 		t.Fatalf("dirty checkout changed: %q -> %q", before, after)
 	}
+	first, err := ListExports(state, "box")
+	if err != nil || len(first) != 1 {
+		t.Fatalf("exports = %v, %v", first, err)
+	}
+	if err := ExportSelectedFor(run, state, "box", true, false, GuestLinux, initial); err != nil {
+		t.Fatal(err)
+	}
+	var older bytes.Buffer
+	if err := ReviewGeneration(state, "box", first[0].ID, "", &older); err != nil || older.String() != got {
+		t.Fatalf("first generation review = %q, %v; want %q", older.String(), err, got)
+	}
+	if err := ReviewGeneration(state, "box", strings.Repeat("0", 64), "", &older); err == nil {
+		t.Fatal("review of a missing generation unexpectedly succeeded")
+	}
 	if err := ExportSelectedFor(run, state, "legacy", true, false, GuestLinux, ""); err != nil {
 		t.Fatal(err)
 	}

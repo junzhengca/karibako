@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,6 +24,26 @@ func ReviewExport(stateDir, name, legacyInitialHEAD string, out io.Writer) error
 	if err != nil {
 		return err
 	}
+	return writeReview(stage, name, head, legacyInitialHEAD, out)
+}
+
+// ReviewGeneration is ReviewExport for one saved generation instead of the latest commit export.
+func ReviewGeneration(stateDir, name, generation, legacyInitialHEAD string, out io.Writer) error {
+	saved, err := ReadExportGeneration(stateDir, name, generation)
+	if err != nil {
+		return err
+	}
+	if !saved.Commits {
+		return errors.New("export generation contains no commit")
+	}
+	stage := stagingPath(stateDir, gitformat.FromOID(saved.Head))
+	if err := checkStagingFormat(stage, gitformat.FromOID(saved.Head)); err != nil {
+		return err
+	}
+	return writeReview(stage, name, saved.Head, legacyInitialHEAD, out)
+}
+
+func writeReview(stage, name, head, legacyInitialHEAD string, out io.Writer) error {
 	initial, err := hostQuery(stage, "rev-parse", "--verify", reviewRef(name, head)+"^{commit}")
 	if err != nil && gitformat.FromOID(legacyInitialHEAD) == gitformat.FromOID(head) {
 		initial, err = hostQuery(stage, "rev-parse", "--verify", legacyInitialHEAD+"^{commit}")

@@ -240,6 +240,7 @@ async function loadDetail(name) {
     found.hidden = false;
     gone.hidden = true;
     status.textContent = `Updated ${new Date().toLocaleTimeString()}.`;
+    loadExports(name, hash);
   } catch (error) {
     if (location.hash !== hash) {
       return;
@@ -255,17 +256,98 @@ async function loadDetail(name) {
     gone.hidden = false;
     try {
       const exports = (await api(path)).items;
-      document.getElementById("detail-exports").replaceChildren(...exports.map((generation) => {
-        const item = document.createElement("li");
-        item.textContent = `${generation.id} (instance ${generation.instance_id}` + (generation.head ? `, HEAD ${generation.head.slice(0, 12)})` : ")");
-        return item;
-      }));
-      if (exports.length === 0) {
-        document.getElementById("detail-exports").replaceChildren(Object.assign(document.createElement("li"), { textContent: "None." }));
-      }
+      showExports(document.getElementById("detail-exports"), document.getElementById("detail-generation"), name, exports);
     } catch (exportsError) {
       status.textContent = `Not found. Cannot read its exports: ${exportsError.message}`;
     }
+  }
+}
+
+function textElement(tag, text) {
+  return Object.assign(document.createElement(tag), { textContent: text });
+}
+
+// Export generations as karibako exports lists them; they outlive the sandbox.
+function showExports(list, viewer, name, exports) {
+  if (viewer.dataset.name !== name) {
+    viewer.hidden = true;
+    viewer.replaceChildren();
+  }
+  list.replaceChildren(...exports.map((generation) => {
+    const item = document.createElement("li");
+    const open = textElement("button", generation.id.slice(0, 12));
+    open.type = "button";
+    open.title = `Review export ${generation.id}`;
+    open.addEventListener("click", () => openGeneration(viewer, name, generation.id));
+    item.append(open, ` instance ${generation.instance_id}` + (generation.head ? `, HEAD ${generation.head.slice(0, 12)}` : "") +
+      `, commits: ${generation.commits ? "yes" : "no"}, artifacts: ${generation.artifacts ? "yes" : "no"}`);
+    return item;
+  }));
+  if (exports.length === 0) {
+    list.replaceChildren(textElement("li", "None."));
+  }
+}
+
+async function loadExports(name, hash) {
+  const list = document.getElementById("exports-list");
+  try {
+    const exports = (await api(`sandboxes/${encodeURIComponent(name)}/exports`)).items;
+    if (location.hash === hash) {
+      showExports(list, document.getElementById("exports-generation"), name, exports);
+    }
+  } catch (error) {
+    list.replaceChildren(textElement("li", `Cannot read exports: ${error.message}`));
+  }
+}
+
+// Shows karibako review and verify-export output for one generation. The diff is set as text, never as markup.
+async function openGeneration(viewer, name, id) {
+  viewer.hidden = false;
+  viewer.dataset.name = name;
+  viewer.dataset.id = id;
+  viewer.replaceChildren(textElement("p", `Loading export ${id}…`));
+  let generation;
+  try {
+    generation = await api(`sandboxes/${encodeURIComponent(name)}/exports/${id}`);
+  } catch (error) {
+    generation = { error };
+  }
+  if (viewer.dataset.id !== id || viewer.dataset.name !== name) {
+    return;
+  }
+  if (generation.error) {
+    viewer.replaceChildren(textElement("p", `Cannot read export ${id}: ${generation.error.message}`));
+    return;
+  }
+  const summary = document.createElement("dl");
+  fill(summary, [
+    ["Generation", generation.id],
+    ["Instance ID", generation.instance_id || "unattributed"],
+    ["HEAD", generation.head || "none"],
+    ["Commits", generation.commits ? "yes" : "no"],
+    ["Artifacts", generation.artifacts ? "yes" : "no"],
+    ["Verification", generation.verified ? "verified" : `failed: ${generation.verify_error}`],
+  ]);
+  const review = document.createElement("pre");
+  for (const line of generation.review.split("\n")) {
+    const span = textElement("span", line + "\n");
+    if (/^\+(?!\+\+ )/.test(line)) {
+      span.className = "added";
+    } else if (/^-(?!-- )/.test(line)) {
+      span.className = "removed";
+    } else if (line.startsWith("@@")) {
+      span.className = "hunk";
+    }
+    review.append(span);
+  }
+  viewer.replaceChildren(textElement("h4", `Export ${id.slice(0, 12)}`), summary);
+  if (generation.review_error) {
+    viewer.append(textElement("p", `Cannot show the diff: ${generation.review_error}`));
+  }
+  if (generation.commits) {
+    viewer.append(review);
+  } else {
+    viewer.append(textElement("p", "This generation has no commits to review."));
   }
 }
 
