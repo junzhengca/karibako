@@ -656,6 +656,9 @@ func cli(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if op == "browse" {
 		return browseSandboxes(a, in, out)
 	}
+	if op == "dashboard" {
+		return dashboardCLI(ctx, a, out, errout)
+	}
 	if op == "version" || op == "--version" {
 		if asJSON {
 			return printJSON(out, currentBuildInfo())

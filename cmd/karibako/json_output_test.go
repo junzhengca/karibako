@@ -128,6 +128,7 @@ func TestReportingCommandsPrintOneJSONDocument(t *testing.T) {
 		"wait":                 {{"wait", "box", "--id", id, "--state", "stopped", "--timeout", "1s"}},
 		"disk-usage":           {{"disk-usage"}},
 		"browse":               nil,
+		"dashboard":            nil,
 		"cleanup preview":      {{"cleanup", "preview", "--older-than", "1h"}},
 		"cleanup apply":        {{"cleanup", "apply", "missing.json"}},
 		"archive":              nil,
