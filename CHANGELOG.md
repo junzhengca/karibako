@@ -50,6 +50,10 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 
 ### Fixed
 
+- x86_64 Alpine guests no longer panic at boot with `IO-APIC + timer doesn't work!` on hosts with unreliable timers, such as nested HVF on Intel Macs. New sandboxes boot with `no_timer_check` after their first boot. Existing sandboxes keep their current kernel command line.
+- On an Intel Mac that is itself a virtual machine, such as a hosted CI runner, a guest that hits the IO-APIC timer panic now recovers directly with software acceleration. The HVF retry without HPET ran the same timer probe and could freeze the whole host.
+- A forced stop no longer fails with `EOF` when the supervisor exits while handling it. Before, this could abort the Intel HVF timer recovery boot.
+- On Intel Macs, a sandbox whose guest hits the IO-APIC timer panic now always falls back to the timer recovery boot. Before, a boot could fail with `guest kernel panic during startup ("IO-APIC + t")` if Karibako read the console while the panic line was still being written.
 - CLI commands fail promptly when the guest stops responding.
 - An export or snapshot whose guest archive exceeds the 256 MiB transfer limit fails within seconds instead of hanging, even when `/artifacts` measured under the artifact quota.
 - Atomic renames sync their parent directory, so an interrupted write cannot lose a record after a power failure.

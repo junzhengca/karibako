@@ -298,6 +298,10 @@ func intelHVFBootFailure(path string, rootMountQuiet time.Duration) error {
 			if bytes.HasPrefix(reason, []byte("IO-APIC + timer doesn't work!")) {
 				return errIntelHVFTimerPanic
 			}
+			// The console may be read mid-line; wait for the rest of a timer panic before deciding.
+			if bytes.HasPrefix([]byte("IO-APIC + timer doesn't work!"), bytes.TrimSpace(reason)) {
+				return nil
+			}
 			return fmt.Errorf("guest kernel panic during startup (%q)", bytes.TrimSpace(reason))
 		}
 		if rootMountQuiet <= 0 {
@@ -381,12 +385,18 @@ func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(strin
 		if mode == bootSoftware || bootCtx.Err() != nil {
 			return err
 		}
-		if timerPanic && mode == bootDefault {
-			mode = bootWithoutHPET
-		} else {
-			mode = bootSoftware
-		}
+		mode = nextBootMode(mode, timerPanic, hostIsVirtualMachine())
 	}
+}
+
+// nextBootMode picks the recovery boot after a failed Intel HVF boot. Inside a macOS VM
+// (nested HVF, such as hosted CI runners) the HPET-less HVF retry repeats the timer probe
+// that just failed and has frozen the whole host, so recovery goes straight to TCG.
+func nextBootMode(mode bootMode, timerPanic, nested bool) bootMode {
+	if timerPanic && mode == bootDefault && !nested {
+		return bootWithoutHPET
+	}
+	return bootSoftware
 }
 
 func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge bool, mode bootMode, memoryTicket string) error {
@@ -648,14 +658,18 @@ func (s Store) Stop(ctx context.Context, sp Spec, force bool) error {
 	if force {
 		op = "/force"
 	}
-	if err = callControl(info, "POST", op); err != nil {
-		return err
-	}
+	// A supervisor that is already exiting, such as after a guest panic, can drop the
+	// request (EOF); its running lock still tells whether it stopped.
+	controlErr := callControl(info, "POST", op)
+	settled := time.Now().Add(5 * time.Second)
 	for {
 		lock, err := acquire(filepath.Join(dir, "running.lock"))
 		if err == nil {
 			lock.Close()
 			return nil
+		}
+		if controlErr != nil && time.Now().After(settled) {
+			return controlErr
 		}
 		select {
 		case <-ctx.Done():

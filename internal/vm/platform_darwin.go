@@ -15,6 +15,12 @@ import (
 
 var privateStoreDirs = []string{"", "instances", "locks"}
 
+// hostIsVirtualMachine reports whether macOS itself runs in a VM, so HVF is nested.
+func hostIsVirtualMachine() bool {
+	present, err := unix.SysctlUint32("kern.hv_vmm_present")
+	return err == nil && present == 1
+}
+
 func startAndroidProcess(*exec.Cmd) (func(), func(int) bool, error) {
 	return nil, nil, errors.New("Android emulators require an x64 Windows or Linux host")
 }

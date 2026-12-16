@@ -12,8 +12,34 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
+
+
+def settle(limit=4 * (os.cpu_count() or 4), wait=300):
+    # A hosted Intel Mac turns I/O-bound for minutes (load averages in the hundreds); a guest
+    # booted into that starves and can take the whole runner down. Linux runners skip this.
+    if sys.platform != "darwin":
+        return
+    deadline = time.monotonic() + wait
+    while (load := os.getloadavg()[0]) > limit and time.monotonic() < deadline:
+        time.sleep(10)
+    print(f"Host load average {load:.0f} (limit {limit})", flush=True)
+
+
+def watchdog(budget):
+    # Fail with the guest logs before the workflow's step limit kills the job without them.
+    def expire():
+        print(f"Watchdog: no result after {budget:.0f}s; host load and processes:", file=sys.stderr, flush=True)
+        subprocess.run(["uptime"], timeout=30)
+        subprocess.run(["ps", "-axo", "pid,stat,etime,%cpu,rss,command"], timeout=30)
+        os.kill(os.getpid(), signal.SIGINT)
+        time.sleep(180)
+        os._exit(124)
+    timer = threading.Timer(budget, expire)
+    timer.daemon = True
+    timer.start()
 
 
 def check_forward(binary, env, fixture, check_active):
@@ -102,13 +128,16 @@ else:
     subprocess.run([binary, "stop", "one", "--force"], cwd=fixture, env=boot_env, check=True, timeout=35)
     attempts.unlink()
 
+    settle()
     recovered = subprocess.run([binary, "start", "one"], cwd=fixture, capture_output=True, timeout=330,
                                env={**boot_env, "KARIBAKO_TEST_HVF_CONSOLE": panic + "IO-APIC + timer doesn't work!\n"})
     assert recovered.returncode == 0, recovered.stderr
     launches = [json.loads(line) for line in attempts.read_text().splitlines()]
+    # Nested HVF (macOS in a VM, like hosted runners) skips the HPET-less retry.
+    nested = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True).stdout.strip() == "1"
     assert launches == [
         ["q35", "hvf", "host", None, *expected],
-        ["q35,hpet=off", "hvf", "host", None, *expected],
+        *([] if nested else [["q35,hpet=off", "hvf", "host", None, *expected]]),
         ["q35", "tcg,thread=single", "max", "shift=3", *expected],
     ], launches
     interrupts = subprocess.check_output(
@@ -125,6 +154,7 @@ else:
     subprocess.run([binary, "stop", "one"], cwd=fixture, env=env, check=True, timeout=130)
     attempts.unlink()
     stall = "[    5.040414] Mounting root...\n[    5.323136] virtio_blk virtio1: [vda] 4194304 512-byte logical blocks\n"
+    settle()
     recovered = subprocess.run([binary, "start", "one"], cwd=fixture, capture_output=True, timeout=370,
                                env={**boot_env, "KARIBAKO_TEST_HVF_CONSOLE": stall})
     assert recovered.returncode == 0, recovered.stderr
@@ -137,12 +167,14 @@ else:
     print("Intel HVF root mount recovery booted the same sandbox under instruction-timed TCG", flush=True)
 
 
-def smoke(binary, image, cpus=None, sequential=False, distro="alpine", qualification_boots=None):
+def smoke(binary, image, cpus=None, sequential=False, distro="alpine", qualification_boots=None, budget=None):
     if sys.platform not in ("linux", "darwin") or os.geteuid() == 0:
         raise SystemExit("Run the smoke test as a non-root Linux or macOS user with hypervisor access.")
     if not __debug__:
         raise SystemExit("Run Python with assertions enabled.")
     binary, image = binary.resolve(strict=True), image.resolve(strict=True)
+    if budget:
+        watchdog(budget)
     fixture = Path(tempfile.mkdtemp(prefix="karibako-kvm-")).resolve()
     print(f"Fixture: {fixture}", flush=True)
     home, repo = fixture / "state", fixture / "source checkout"
@@ -150,6 +182,8 @@ def smoke(binary, image, cpus=None, sequential=False, distro="alpine", qualifica
     env.update(KARIBAKO_HOME=str(home), GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
     def run(*args, data=b"", status=0):
+        if args[0] == binary and (args[1] in ("create", "start") or "--boot-test" in args):
+            settle()
         p = subprocess.run(args, input=data, capture_output=True, cwd=fixture, env=env, timeout=330)
         if p.returncode != status:
             raise RuntimeError(f"{args} exited {p.returncode}, expected {status}\n{p.stdout!r}\n{p.stderr!r}")
@@ -445,6 +479,9 @@ bystander-check = {bystander_argv}
         live = run(binary, "checkpoint", "one", "during-boot", status=125)
         assert b"sandbox is running" in live.stderr and not (checkpoint.parent / "during-boot").exists(), live
         assert uuid.UUID(guest("one", "cat", boot_id).decode()) != boots["one"]
+        if distro == "alpine" and os.uname().machine == "x86_64":
+            # The first boot's user-data skips the IO-APIC timer check on later boots.
+            assert b"no_timer_check" in guest("one", "cat", "/proc/cmdline").split()
         assert guest("one", "git", "rev-parse", "HEAD") == head
         assert cli("logs", "one"), "missing guest logs"
         if distro == "alpine":
@@ -563,4 +600,5 @@ if __name__ == "__main__":
     parser.add_argument("--sequential", action="store_true", help="run sandboxes sequentially (for nested CI VMs that cannot host concurrent VMs)")
     parser.add_argument("--distro", choices=("alpine", "ubuntu", "debian"), default="alpine")
     parser.add_argument("--qualification-boots", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--budget", type=float, help="seconds before the test fails with diagnostics")
     smoke(**vars(parser.parse_args()))
