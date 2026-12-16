@@ -94,7 +94,7 @@ jobs:
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     # Intel full runs take 25-42 minutes; the step limits below catch a frozen runner sooner.
-    timeout-minutes: ${{ matrix.arch == 'amd64' && needs.changes.outputs.lifecycle == 'true' && 70 || 35 }}
+    timeout-minutes: ${{ matrix.arch == 'amd64' && needs.changes.outputs.lifecycle == 'true' && 80 || 35 }}
     strategy:
       fail-fast: false
       matrix:
@@ -292,7 +292,8 @@ jobs:
         run: python3 scripts/test-services.py "$INSTALLED_CLI" "$BASE_IMAGE"
       - name: Run HVF upgrade test from the previous published release
         if: steps.probe.outputs.hv == '1' && needs.changes.outputs.upgrade == 'true'
-        timeout-minutes: 15
+        # Each boot can fall back to TCG after an Intel HVF timer panic.
+        timeout-minutes: 22
         run: |
           # The public installer always names the last published release.
           previous=$(mktemp -d)

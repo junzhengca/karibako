@@ -20,7 +20,8 @@ def verify(previous, candidate, image, install):
     state.mkdir(mode=0o700)
     env = dict(os.environ, KARIBAKO_HOME=str(state))
 
-    def run(*argv, expected=0, timeout=240):
+    # An Intel HVF timer panic sends a boot to TCG, which can take five minutes on its own.
+    def run(*argv, expected=0, timeout=540):
         print("+", *argv, flush=True)  # The last command names the step that failed or timed out.
         result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=timeout)
         if result.returncode != expected:
