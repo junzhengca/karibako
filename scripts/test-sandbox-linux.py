@@ -133,9 +133,11 @@ else:
                                env={**boot_env, "KARIBAKO_TEST_HVF_CONSOLE": panic + "IO-APIC + timer doesn't work!\n"})
     assert recovered.returncode == 0, recovered.stderr
     launches = [json.loads(line) for line in attempts.read_text().splitlines()]
+    # Nested HVF (macOS in a VM, like hosted runners) skips the HPET-less retry.
+    nested = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True).stdout.strip() == "1"
     assert launches == [
         ["q35", "hvf", "host", None, *expected],
-        ["q35,hpet=off", "hvf", "host", None, *expected],
+        *([] if nested else [["q35,hpet=off", "hvf", "host", None, *expected]]),
         ["q35", "tcg,thread=single", "max", "shift=3", *expected],
     ], launches
     interrupts = subprocess.check_output(

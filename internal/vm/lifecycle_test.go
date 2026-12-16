@@ -253,6 +253,23 @@ func TestShutdownGraceForInstructionTimedRecovery(t *testing.T) {
 	}
 }
 
+func TestNextBootModeSkipsHPETRetryOnNestedHVF(t *testing.T) {
+	for _, tc := range []struct {
+		mode               bootMode
+		timerPanic, nested bool
+		want               bootMode
+	}{
+		{bootDefault, true, false, bootWithoutHPET},
+		{bootDefault, true, true, bootSoftware},
+		{bootDefault, false, false, bootSoftware},
+		{bootWithoutHPET, true, false, bootSoftware},
+	} {
+		if got := nextBootMode(tc.mode, tc.timerPanic, tc.nested); got != tc.want {
+			t.Errorf("nextBootMode(%q, %v, %v) = %q, want %q", tc.mode, tc.timerPanic, tc.nested, got, tc.want)
+		}
+	}
+}
+
 func TestStopAcceptsSupervisorThatExitsDuringForce(t *testing.T) {
 	s := Store{Home: t.TempDir()}
 	sp := Spec{Name: "box", ID: "instance-id"}

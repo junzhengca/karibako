@@ -385,12 +385,18 @@ func (s Store) startWithProgress(ctx context.Context, sp Spec, report func(strin
 		if mode == bootSoftware || bootCtx.Err() != nil {
 			return err
 		}
-		if timerPanic && mode == bootDefault {
-			mode = bootWithoutHPET
-		} else {
-			mode = bootSoftware
-		}
+		mode = nextBootMode(mode, timerPanic, hostIsVirtualMachine())
 	}
+}
+
+// nextBootMode picks the recovery boot after a failed Intel HVF boot. Inside a macOS VM
+// (nested HVF, such as hosted CI runners) the HPET-less HVF retry repeats the timer probe
+// that just failed and has frozen the whole host, so recovery goes straight to TCG.
+func nextBootMode(mode bootMode, timerPanic, nested bool) bootMode {
+	if timerPanic && mode == bootDefault && !nested {
+		return bootWithoutHPET
+	}
+	return bootSoftware
 }
 
 func (s Store) startOnce(ctx context.Context, sp Spec, progress func(int), probeBridge bool, mode bootMode, memoryTicket string) error {
