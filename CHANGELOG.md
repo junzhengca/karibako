@@ -57,6 +57,7 @@ Add an entry under **Unreleased** in the same pull request as a change to the CL
 - CLI commands fail promptly when the guest stops responding.
 - An export or snapshot whose guest archive exceeds the 256 MiB transfer limit fails within seconds instead of hanging, even when `/artifacts` measured under the artifact quota.
 - Atomic renames sync their parent directory, so an interrupted write cannot lose a record after a power failure.
+- When Karibako cannot reach a Linux guest to kill what is left of a cancelled command's process group, it now prints a warning naming the group instead of failing silently.
 
 ### Security
 

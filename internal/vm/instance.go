@@ -507,7 +507,7 @@ func (s Store) Run(ctx context.Context, sp Spec, argv []string, stdin io.Reader,
 		case <-ctx.Done():
 		}
 		stopGuestCommand(session, done, runCancelGrace)
-		s.killGuestGroup(sp, leader.pid())
+		s.killGuestGroup(sp, leader.pid(), stderr)
 		return ctx.Err()
 	})
 	if flushErr := leader.flush(); err == nil {
