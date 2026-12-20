@@ -4,6 +4,7 @@ package vm
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -31,21 +32,35 @@ func stopGuestCommand(session *ssh.Session, done <-chan error, grace time.Durati
 
 // killGuestGroup kills what remains of a Linux guest command's process group.
 // sshd starts each command in a new session, so the leader's PID is the group ID.
-func (s Store) killGuestGroup(sp Spec, pid int) {
+// If the kill cannot be sent, it warns on stderr that the group may still be running.
+func (s Store) killGuestGroup(sp Spec, pid int, stderr io.Writer) {
 	if pid <= 1 {
 		return
 	}
+	if err := s.sendGroupKill(sp, pid); err != nil && stderr != nil {
+		fmt.Fprintf(stderr, "Warning: could not kill guest process group %d in %s: %v. Processes started by the cancelled command may still be running.\n", pid, sp.Name, err)
+	}
+}
+
+// sendGroupKill runs kill in the guest. A non-zero exit from kill means the
+// group had no process left, so only failures to reach the guest are errors.
+func (s Store) sendGroupKill(sp Spec, pid int) error {
 	c, err := s.client(sp, 3*time.Second)
 	if err != nil {
-		return
+		return err
 	}
 	defer c.Close()
 	session, err := c.NewSession()
 	if err != nil {
-		return
+		return err
 	}
 	defer session.Close()
-	_ = session.Run(fmt.Sprintf("kill -s KILL -%d 2>/dev/null", pid))
+	err = session.Run(fmt.Sprintf("kill -s KILL -%d 2>/dev/null", pid))
+	var exit *ssh.ExitError
+	if errors.As(err, &exit) {
+		return nil
+	}
+	return err
 }
 
 // leaderWriter removes the record in which the guest shell reports its PID

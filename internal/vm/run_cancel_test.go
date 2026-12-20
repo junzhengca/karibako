@@ -46,3 +46,18 @@ func TestLeaderWriterFlushesPartialMarker(t *testing.T) {
 		t.Fatal("nil leader writer must be inert")
 	}
 }
+
+func TestKillGuestGroupWarnsWhenGuestUnreachable(t *testing.T) {
+	var out bytes.Buffer
+	s := Store{Home: t.TempDir()}
+	sp := Spec{Name: "demo", ID: "inst"}
+	s.killGuestGroup(sp, 4242, &out)
+	if got := out.String(); !strings.HasPrefix(got, "Warning: could not kill guest process group 4242 in demo: ") || !strings.HasSuffix(got, "may still be running.\n") {
+		t.Fatalf("stderr = %q", got)
+	}
+	out.Reset()
+	s.killGuestGroup(sp, 1, &out)
+	if out.Len() != 0 {
+		t.Fatalf("no group to kill, stderr = %q", out.String())
+	}
+}
