@@ -74,10 +74,17 @@ jobs:
           # The dashboard browser tests drive the Chrome preinstalled on the runner instead of skipping.
           KARIBAKO_TEST_BROWSER: google-chrome
         run: |
-          go test -race -mod=readonly -count=1 ./...
+          go test -race -mod=readonly -count=1 -coverprofile=coverage.out ./...
           go vet ./...
           GOOS=windows go vet ./...
           go mod verify
+      - name: Post per-package coverage summary
+        if: always() && hashFiles('coverage.out') != ''
+        continue-on-error: true
+        uses: shoubhitroy-create/coverwhy@025280ccfa6357d0bfce32b8f032ce2af0e984c0 # v0.3.0
+        with:
+          head: coverage.out
+          by-package: 'true'
       - name: Build and run the bundled Linux CLI
         run: |
           sh scripts/build-linux.sh --version "$BUILD_VERSION"
